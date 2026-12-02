@@ -130,3 +130,33 @@ class ReferenceAppearanceProtectionTest(unittest.TestCase):
         self.assertFalse(reference_appearance_keeps(.78,None))
         self.assertFalse(reference_appearance_keeps(.78,float("nan")))
         self.assertTrue(reference_appearance_keeps(None,None))
+
+
+class RobustReferenceFitTest(unittest.TestCase):
+    def row(self, energy=5., coherence=.4):
+        return {name: {"energy": energy, "edge": .3, "dark": .2,
+                       "contrast": 10., "coherence": coherence}
+                for name in ("moustache", "chin", "jaw_l", "jaw_r")}
+
+    def test_extreme_reference_cannot_make_all_texture_levels_acceptable(self):
+        from tools.portrait_evidence import robust_reference_fit
+        refs = [self.row() for _ in range(7)] + [self.row(energy=40.)]
+        self.assertAlmostEqual(robust_reference_fit(self.row(), refs), 1.)
+        self.assertLess(robust_reference_fit(self.row(energy=40.), refs), .6)
+
+    def test_missing_optional_orientation_is_not_a_failure(self):
+        from tools.portrait_evidence import robust_reference_fit
+        refs = [self.row(coherence=None), self.row(), self.row(), self.row(), self.row()]
+        self.assertAlmostEqual(robust_reference_fit(self.row(), refs), 1.)
+        self.assertIsNone(robust_reference_fit(self.row(), refs[:1]))
+
+    def test_sparse_region_evidence_does_not_claim_good_fit(self):
+        from tools.portrait_evidence import robust_reference_fit
+        sparse = {"chin": self.row()["chin"]}
+        self.assertIsNone(robust_reference_fit(sparse, [sparse] * 6))
+
+    def test_reference_fit_cannot_drift_over_multiple_finishing_steps(self):
+        from tools.portrait_evidence import reference_appearance_keeps
+        self.assertTrue(reference_appearance_keeps(.80, .78))
+        self.assertTrue(reference_appearance_keeps(.78, .76))
+        self.assertFalse(reference_appearance_keeps(.80, .76))

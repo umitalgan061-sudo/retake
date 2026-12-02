@@ -153,7 +153,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261127-r13"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261202-r14"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -1099,17 +1099,39 @@ def run_realism(
             except json.JSONDecodeError:
                 report = None
             break
-    if completed.returncode != 0 or not report or not report.get("ok"):
+    if completed.returncode != 0 or not isinstance(report, dict) or report.get("ok") is not True:
         detail = (completed.stderr or completed.stdout or "").strip().splitlines()[-3:]
         print(f"[Gerçekçilik] Başarısız (kod {completed.returncode}): {' | '.join(detail)}", flush=True)
         return []
+    outputs = validated_realism_outputs(report, temp_dir / "realism")
     print(
-        f"[Gerçekçilik] {len(report['outputs'])} sürüm üretildi ({report.get('device')}, "
+        f"[Gerçekçilik] {len(outputs)} sürüm üretildi ({report.get('device')}, "
         f"{'kişisel model' if report.get('personal') else 'genel model + kimlik'}, "
         f"yükleme {report.get('load_seconds')} sn, işleme {report.get('render_seconds')} sn).",
         flush=True
     )
-    return [Path(item["path"]) for item in report["outputs"] if Path(item["path"]).is_file()]
+    return outputs
+
+
+def validated_realism_outputs(report, output_dir):
+    """Accept only distinct PNG paths inside this job's own output folder."""
+    root = output_dir.resolve()
+    rows = report.get("outputs") if isinstance(report, dict) else None
+    if not isinstance(rows, list):
+        return []
+    output = []
+    for item in rows[:32]:
+        try:
+            raw = item.get("path") if isinstance(item, dict) else None
+            if not isinstance(raw, str) or not raw:
+                continue
+            path = Path(raw).resolve()
+            if path.parent != root or path.suffix.lower() != ".png" or not path.is_file() or path in output:
+                continue
+            output.append(path)
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return output
 
 
 def head_fitted_landmarks(

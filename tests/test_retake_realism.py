@@ -250,3 +250,33 @@ class TextureOnlyRealismTest(unittest.TestCase):
                                {"path":str(invalid)},None,{"path":123}]}
             self.assertEqual(validated_realism_outputs(report,out),[good.resolve()])
             self.assertEqual(validated_realism_outputs({"outputs":None},out),[])
+
+
+class AnatomyProtectedSkinTest(unittest.TestCase):
+    def test_only_changed_interior_pixels_receive_bounded_texture(self):
+        target=np.full((480,400,3),100,np.uint8)
+        swapped=target.copy()
+        cv2.ellipse(swapped,(200,220),(78,98),0,0,360,(120,135,150),-1)
+        rendered=swapped.copy()
+        rendered[140:315,125:275:3]=60
+        pts=face_points()
+        out=rr.skin_texture_candidate(swapped,rendered,target,pts)
+        self.assertGreater(np.count_nonzero(out!=swapped),0)
+        self.assertLessEqual(np.max(np.abs(out.astype(np.int16)-swapped.astype(np.int16))),4)
+        np.testing.assert_array_equal(out[:100],swapped[:100])
+        np.testing.assert_array_equal(out[215:225,195:205],swapped[215:225,195:205])
+        np.testing.assert_array_equal(out[rr.changed_mask(swapped,target)==0],
+                                      swapped[rr.changed_mask(swapped,target)==0])
+
+    def test_flat_render_does_not_transfer_broad_colour(self):
+        swapped=np.full((480,400,3),120,np.uint8)
+        rendered=np.full_like(swapped,60)
+        target=np.full_like(swapped,90)
+        np.testing.assert_array_equal(rr.skin_texture_candidate(swapped,rendered,target,face_points()),swapped)
+
+    def test_unchanged_target_and_invalid_geometry(self):
+        swapped=np.full((480,400,3),120,np.uint8)
+        rendered=textured(22)
+        np.testing.assert_array_equal(rr.skin_texture_candidate(swapped,rendered,swapped,face_points()),swapped)
+        with self.assertRaises(ValueError):
+            rr.skin_texture_candidate(swapped,rendered,swapped,np.zeros((10,2)))

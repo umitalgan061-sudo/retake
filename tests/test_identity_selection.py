@@ -119,3 +119,30 @@ class SourcePoolExplorationTests(unittest.TestCase):
         choices={select_texture_reference(weights,report,poses,excluded_index=7,variation=i)
                  for i in (0,3,7,11,15,19,23)}
         self.assertEqual(choices,{5,6,8})
+
+
+class ReferenceEvidenceIntegrityTest(unittest.TestCase):
+    def test_invalid_cosines_do_not_generate_ranked_sources(self):
+        from tools.identity_selection import select_texture_reference
+        for bad in (True, 1.2, -1.5, float("nan")):
+            report = {"reference_median_similarities": [bad] + [.8] * 24}
+            self.assertEqual(plan_identity_source_sets([1]*25, report), [("all-25",tuple(range(25)))])
+            self.assertIsNone(select_texture_reference([1]*25, report))
+
+    def test_malformed_outliers_cannot_crash_or_exclude_boolean_index(self):
+        report = {"reference_median_similarities": [.8]*25,
+                  "outlier_indices": [None, True, [], 24, -1, 100]}
+        pools = dict(plan_identity_source_sets([1]*25, report))
+        self.assertIn(1, pools["trusted-24"])
+        self.assertNotIn(24, pools["trusted-24"])
+
+    def test_duplicate_consensus_and_trusted_pool_are_not_reprocessed(self):
+        report = {"reference_median_similarities": [.8]*25,
+                  "outlier_indices": list(range(12,25))}
+        pools = plan_identity_source_sets([1]*25, report)
+        self.assertEqual([name for name,_ in pools], ["all-25","trusted-12"])
+
+    def test_texture_rejects_invalid_weights(self):
+        from tools.identity_selection import select_texture_reference
+        report = {"reference_median_similarities": [.8]*25}
+        self.assertIsNone(select_texture_reference([1]*24+[4], report))

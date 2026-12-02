@@ -130,3 +130,101 @@ class ReferenceAppearanceProtectionTest(unittest.TestCase):
         self.assertFalse(reference_appearance_keeps(.78,None))
         self.assertFalse(reference_appearance_keeps(.78,float("nan")))
         self.assertTrue(reference_appearance_keeps(None,None))
+
+
+class RobustReferenceFitTest(unittest.TestCase):
+    def row(self, energy=5., coherence=.4):
+        return {name: {"energy": energy, "edge": .3, "dark": .2,
+                       "contrast": 10., "coherence": coherence}
+                for name in ("moustache", "chin", "jaw_l", "jaw_r")}
+
+    def test_extreme_reference_cannot_make_all_texture_levels_acceptable(self):
+        from tools.portrait_evidence import robust_reference_fit
+        refs = [self.row() for _ in range(7)] + [self.row(energy=40.)]
+        self.assertAlmostEqual(robust_reference_fit(self.row(), refs), 1.)
+        self.assertLess(robust_reference_fit(self.row(energy=40.), refs), .6)
+
+    def test_missing_optional_orientation_is_not_a_failure(self):
+        from tools.portrait_evidence import robust_reference_fit
+        refs = [self.row(coherence=None), self.row(), self.row(), self.row(), self.row()]
+        self.assertAlmostEqual(robust_reference_fit(self.row(), refs), 1.)
+        self.assertIsNone(robust_reference_fit(self.row(), refs[:1]))
+
+    def test_sparse_region_evidence_does_not_claim_good_fit(self):
+        from tools.portrait_evidence import robust_reference_fit
+        sparse = {"chin": self.row()["chin"]}
+        self.assertIsNone(robust_reference_fit(sparse, [sparse] * 6))
+
+    def test_reference_fit_cannot_drift_over_multiple_finishing_steps(self):
+        from tools.portrait_evidence import reference_appearance_keeps
+        self.assertTrue(reference_appearance_keeps(.80, .78))
+        self.assertTrue(reference_appearance_keeps(.78, .76))
+        self.assertFalse(reference_appearance_keeps(.80, .76))
+
+
+class DeliveredPixelQualityTest(unittest.TestCase):
+    def test_positive_alpha_does_not_apply_second_feather_to_reference_metrics(self):
+        import tempfile
+        from pathlib import Path
+        from tools.portrait_evidence import reference_evidence_file
+        from tools.facefusion_local_server import final_naturalness
+        rng = np.random.default_rng(41)
+        original = rng.integers(80, 160, (160, 160, 3), dtype=np.uint8)
+        changed = original.copy()
+        changed[35:125, 35:125] = 130
+        mask = np.zeros((160,160), np.uint8)
+        mask[35:125,35:125] = 1
+        bounds = {"x":20,"y":20,"width":120,"height":120}
+        with tempfile.TemporaryDirectory() as tmp:
+            a,b,c = [Path(tmp)/name for name in ("original.png","extent.png","visible.png")]
+            cv2.imwrite(str(a),original)
+            cv2.imwrite(str(b),np.dstack((changed,mask)))
+            cv2.imwrite(str(c),changed)
+            self.assertEqual(reference_evidence_file(a,b,bounds,None,None),
+                             reference_evidence_file(a,c,bounds,None,None))
+            self.assertEqual(final_naturalness(a,b,bounds),final_naturalness(a,c,bounds))
+
+    def test_hidden_rgb_has_no_effect_on_naturalness(self):
+        import tempfile
+        from pathlib import Path
+        from tools.facefusion_local_server import final_naturalness
+        original = np.full((160,160,3),130,np.uint8)
+        hidden = np.zeros((160,160,4),np.uint8)
+        bounds = {"x":20,"y":20,"width":120,"height":120}
+        with tempfile.TemporaryDirectory() as tmp:
+            a,b = Path(tmp)/"original.png",Path(tmp)/"hidden.png"
+            cv2.imwrite(str(a),original)
+            cv2.imwrite(str(b),hidden)
+            self.assertEqual(final_naturalness(a,b,bounds),final_naturalness(a,a,bounds))
+
+
+class ReferenceDescriptorCacheTest(unittest.TestCase):
+    def test_reuse_matches_uncached_metrics_and_recomputes_candidate(self):
+        from unittest.mock import patch
+        from tools import portrait_evidence as pe
+        rng = np.random.default_rng(19)
+        source = rng.integers(70, 180, (160,160,3), dtype=np.uint8)
+        altered = source.copy()
+        altered[70:130,30:110] = 115
+        bounds = dict(x=20,y=20,width=100,height=110)
+        refs = [(source,mesh()), (source.copy(),mesh())]
+        expected = [pe.reference_evidence(source,img,bounds,mesh(),refs) for img in (source,altered)]
+        cache = {}
+        with patch.object(pe,"reference_region_rows",wraps=pe.reference_region_rows) as measure:
+            actual = [pe.reference_evidence(source,img,bounds,mesh(),refs,reference_cache=cache)
+                      for img in (source,altered)]
+            self.assertEqual(measure.call_count,1)
+        self.assertEqual(actual,expected)
+        self.assertNotEqual(actual[0],actual[1])
+
+    def test_different_comparison_resolution_has_its_own_entry(self):
+        from unittest.mock import patch
+        from tools import portrait_evidence as pe
+        source=np.full((160,160,3),120,np.uint8)
+        refs=[(source,mesh()),(source.copy(),mesh())]
+        cache={}
+        with patch.object(pe,"reference_region_rows",wraps=pe.reference_region_rows) as measure:
+            for edge in (80,90,80):
+                pe.reference_evidence(source,source,dict(x=20,y=20,width=edge,height=110),mesh(),refs,reference_cache=cache)
+            self.assertEqual(measure.call_count,2)
+        self.assertEqual(set(cache),{80,90})

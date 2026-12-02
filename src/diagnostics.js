@@ -13,7 +13,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261127-r13";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261202-r14";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -101,6 +101,11 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (reasons.length && reasons.length <= 4 && reasons.every(reason => Object.hasOwn(names,reason))) {
     lines.push("Ek arama nedenleri: " + reasons.map(reason=>names[reason]).join(" · "));
   }
+  const searchStop = headers["x-retake-ultra-search-stop"];
+  if (searchStop === "verified-convergence") lines.push("Arama: kimlik ve görsel eşikler sağlandı; yakınsama ile durduruldu.");
+  else if (searchStop === "grid-or-budget") lines.push("Arama: varyasyon listesi veya süre bütçesi tamamlandı.");
+  const realism = describeRealismDiagnostics(headers);
+  if (realism) lines.push(realism);
   const evidence = summarizeQualityEvidence(headers);
   if (evidence) lines.push(evidence);
   const finishingFloor=headers["x-retake-finishing-floor"];
@@ -293,4 +298,25 @@ export function describeIdentityScoreCache(value) {
   const [hits,measured,failed]=match.slice(1).map(Number);
   return "ArcFace ölçüm önbelleği: "+hits+" tekrar ölçümü önlendi · "+
     measured+" benzersiz ölçüm isteği · "+failed+" geçersiz/başarısız sonuç";
+}
+
+
+export function describeRealismDiagnostics(headers) {
+  const labels = {"accepted":"seçildi", "local-winner":"yerel aday kazandı",
+    "not-attempted":"denenmedi", "not-configured":"kurulu değil", "no-output":"çıktı yok",
+    "quality-rejected":"görsel kalite kontrolünde elendi", "identity-rejected":"kimlik kontrolünde elendi",
+    "merge-rejected":"birleştirme kontrolünde elendi", "finalist-error":"finalist hatası", "unknown":"bilinmiyor"};
+  const status = headers["x-retake-realism-status"];
+  if (!Object.hasOwn(labels,status)) return "";
+  const rows = ["Gerçekçilik motoru: "+labels[status]];
+  const count = (key,label) => {
+    const raw = headers[key];
+    if (typeof raw === "string" && /^\d{1,5}$/.test(raw)) rows.push(Number(raw)+" "+label);
+  };
+  count("x-retake-realism-outputs","üretilen aday");
+  count("x-retake-realism-merge-attempts","birleştirme denemesi");
+  const statuses = String(headers["x-retake-realism-finalist-statuses"]||"").split(",").filter(Boolean);
+  if (statuses.length && statuses.length <= 24 && statuses.every(v=>Object.hasOwn(labels,v)))
+    rows.push("finalistler: "+statuses.map(v=>labels[v]).join(", "));
+  return rows.join(" · ");
 }

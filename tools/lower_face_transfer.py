@@ -166,3 +166,48 @@ def zoned_transfer_amount(weight, points, face_width, strength, moustache_scale=
     zone=cv2.GaussianBlur(region.astype(np.float32)/255.,(0,0),max(1.,face_width*.018))
     scale=jaw_scale+(moustache_scale-jaw_scale)*zone
     return np.clip(weight*strength*scale,0.,1.)
+
+
+def restore_reference_microtexture(composite, transferred, geometry_mask, alpha, face_width):
+    """Recover real warped beard/chin microdetail lost during compositing.
+
+    Use a bounded luminance residual, not artificial hair or source colour.
+    The actual delivered matte and eroded geometry gate every edited pixel.
+    If reference detail is absent, already retained, or badly misaligned,
+    the original composite is returned unchanged. ArcFace and photo gates
+    still evaluate the resulting candidate upstream.
+    """
+    if (composite.shape != transferred.shape or composite.ndim != 3
+            or composite.shape[2] != 3 or geometry_mask.shape != composite.shape[:2]
+            or alpha.shape != geometry_mask.shape or not np.isfinite(face_width)
+            or face_width <= 0 or not np.isfinite(geometry_mask).all()):
+        raise ValueError("Alt yüz mikro doku ölçüleri geçersiz.")
+    region = np.clip(geometry_mask.astype(np.float32), 0, 1)
+    matte = np.clip(alpha.astype(np.float32) / 255., 0, 1)
+    # Stay away from lips and jaw edges; the geometry's distance-transform
+    # feather already excludes them. Never expand the delivered matte.
+    weight = np.clip((region - .45) / .55, 0, 1) * np.clip((matte - .75) / .25, 0, 1)
+    weight = weight * weight * (3 - 2 * weight)
+    core = weight > .5
+    if np.count_nonzero(core) < 64:
+        return composite
+    def band(image):
+        gray = cv2.cvtColor(image.astype(np.float32), cv2.COLOR_BGR2GRAY)
+        return cv2.GaussianBlur(gray, (0, 0), .6) - cv2.GaussianBlur(
+            gray, (0, 0), min(3., max(1.3, face_width * .012)))
+    ref, current = band(transferred), band(composite)
+    ref_rms = float(np.sqrt(np.mean(ref[core] ** 2)))
+    out_rms = float(np.sqrt(np.mean(current[core] ** 2)))
+    if ref_rms < 1.5 or out_rms >= ref_rms * .90:
+        return composite
+    # A correlation check avoids adding conflicting hair edges; a very
+    # smooth current band has no meaningful orientation to contradict.
+    if out_rms >= 1.0:
+        agreement = float(np.mean(ref[core] * current[core]) / max(ref_rms * out_rms, 1e-6))
+        if agreement < .10:
+            return composite
+    gain = min(.65, max(0., 1. - out_rms / ref_rms))
+    delta = np.clip(ref - current, -12., 12.) * gain * weight
+    output = np.clip(np.rint(composite.astype(np.float32) + delta[:, :, None]), 0, 255).astype(np.uint8)
+    output[weight == 0] = composite[weight == 0]
+    return output

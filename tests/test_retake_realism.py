@@ -199,3 +199,54 @@ class PersonalModelTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TextureOnlyRealismTest(unittest.TestCase):
+    def test_texture_candidate_does_not_transfer_broad_darkness(self):
+        swap = np.full((480,400,3), 120, np.uint8)
+        dark = np.full_like(swap, 30)
+        points = face_points()
+        np.testing.assert_array_equal(rr.lower_face_texture_hybrid(swap, dark, points), swap)
+
+    def test_texture_candidate_keeps_upper_face_and_limits_delta(self):
+        swap = np.full((480,400,3), 120, np.uint8)
+        render = swap.copy()
+        render[260:310, 140:250:3] = 70
+        result = rr.lower_face_texture_hybrid(swap, render, face_points())
+        self.assertGreater(np.count_nonzero(result != swap), 0)
+        np.testing.assert_array_equal(result[:200],swap[:200])
+        self.assertLessEqual(np.max(np.abs(result.astype(np.int16)-swap.astype(np.int16))),5)
+
+    def test_no_edit_worker_does_not_load_renderer(self):
+        import tempfile, json
+        from pathlib import Path
+        from unittest.mock import patch
+        from tools import retake_realism_worker as worker
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in worker.model_paths(root).values():
+                path.touch()
+            image = np.full((480,400,3),120,np.uint8)
+            cv2.imwrite(str(root/"target.png"),image)
+            cv2.imwrite(str(root/"swap.png"),image)
+            (root/"identity.json").write_text(json.dumps([1.]*512))
+            argv=["worker","--models-dir",str(root),"--swapped",str(root/"swap.png"),
+                  "--target",str(root/"target.png"),"--bounds",json.dumps(BOUNDS),
+                  "--identity-file",str(root/"identity.json"),"--out-dir",str(root/"out")]
+            with patch("sys.argv",argv), patch.object(worker,"Renderer") as renderer:
+                self.assertEqual(worker.main(),1)
+                renderer.assert_not_called()
+
+    def test_worker_report_cannot_reference_files_outside_job(self):
+        import tempfile
+        from pathlib import Path
+        from tools.facefusion_local_server import validated_realism_outputs
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); out=root/"realism"; out.mkdir()
+            good=out/"a.png"; good.touch()
+            other=root/"b.png"; other.touch()
+            invalid=out/"c.txt"; invalid.touch()
+            report={"outputs":[{"path":str(good)},{"path":str(other)},{"path":str(good)},
+                               {"path":str(invalid)},None,{"path":123}]}
+            self.assertEqual(validated_realism_outputs(report,out),[good.resolve()])
+            self.assertEqual(validated_realism_outputs({"outputs":None},out),[])

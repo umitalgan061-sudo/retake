@@ -97,7 +97,7 @@ def describe_regions(gray):
     return result
 
 
-def reference_evidence(original, edited, bounds, landmarks=None, references=()):
+def reference_evidence(original, edited, bounds, landmarks=None, references=(), *, reference_cache=None):
     """Return absolute source/output measurements and optional reference fit.
 
     All pixels stay local. At least two valid reference crops are required;
@@ -117,39 +117,85 @@ def reference_evidence(original, edited, bounds, landmarks=None, references=()):
     target_box=mesh_bounds(landmarks,edited.shape)
     if target_box is None: return evidence,None
     edge=min(edge,int(target_box["width"]),int(target_box["height"]))
-    rows=[]
-    for image,points in references:
-        if image is None: continue
-        ref_box=mesh_bounds(points,image.shape)
-        if ref_box is None: continue
-        # Never invent high-resolution texture by upscaling a weak source.
-        if min(ref_box["width"],ref_box["height"])<edge: continue
-        row=describe_regions(_normalized_gray(image,ref_box,edge))
-        if row: rows.append(row)
+    # Same native comparison resolution and reference bank for all candidates
+    # in this invocation. Cache only descriptors, never candidate measurements.
+    rows = reference_cache.get(edge) if reference_cache is not None else None
+    if rows is None:
+        rows = reference_region_rows(references, edge)
+        if reference_cache is not None:
+            if len(reference_cache) >= 4:
+                reference_cache.clear()
+            reference_cache[edge] = rows
     if len(rows)<2: return evidence,None
     measured=describe_regions(_normalized_gray(edited,target_box,edge))
-    distances=[]
-    for name in ("moustache","chin","jaw_l","jaw_r"):
-        if name not in measured or any(name not in row for row in rows): continue
-        for metric,floor in (("energy",2.0),("edge",.10),("dark",.08),("contrast",12.0),("coherence",.20)):
-            if measured[name][metric] is None or any(row[name][metric] is None for row in rows): continue
-            values=np.array([row[name][metric] for row in rows],np.float32)
-            low,high=float(np.min(values)),float(np.max(values))
-            value=measured[name][metric]
-            distances.append(max(0.,low-value,value-high)/max(floor,high-low))
-    if len(distances)<8: return evidence,None
-    return evidence, float(np.exp(-np.mean(np.clip(distances,0,4))))
+    return evidence, robust_reference_fit(measured, rows)
+
+
+def reference_region_rows(references, edge):
+    rows = []
+    for image, points in references:
+        if image is None:
+            continue
+        ref_box = mesh_bounds(points, image.shape)
+        if ref_box is None or min(ref_box["width"], ref_box["height"]) < edge:
+            continue
+        row = describe_regions(_normalized_gray(image, ref_box, edge))
+        if row:
+            rows.append(row)
+    return rows
+
+
+def robust_reference_fit(measured, rows):
+    """Bound an appearance comparison by representative reference evidence.
+
+    Large reference banks use an inner quantile interval so a single sharp,
+    dark or blurred reference cannot make every output appear acceptable.
+    Missing orientation is unknown, not zero; balance measured regions
+    rather than letting the region with most available metrics dominate.
+    """
+    if len(rows) < 2:
+        return None
+    def valid(value):
+        return isinstance(value, (int, float, np.floating)) and not isinstance(value, bool) and math.isfinite(value)
+    regions, count = [], 0
+    minimum = max(2, math.ceil(len(rows) * .6))
+    for name in ("moustache", "chin", "jaw_l", "jaw_r"):
+        distances = []
+        for metric, floor in (("energy",2.),("edge",.10),("dark",.08),("contrast",12.),("coherence",.20)):
+            value = measured.get(name, {}).get(metric)
+            if not valid(value):
+                continue
+            values = [row.get(name, {}).get(metric) for row in rows]
+            values = np.asarray([v for v in values if valid(v)], dtype=np.float64)
+            if len(values) < minimum:
+                continue
+            if len(values) >= 5:
+                # Nearest order statistics, excluding at least one extreme
+                # at each end when enough independent measurements exist.
+                values.sort()
+                trim = max(1, int(len(values) * .15))
+                low, high = values[trim], values[-trim-1]
+            else:
+                low, high = np.min(values), np.max(values)
+            distances.append(min(4., max(0.,low-value,value-high)/max(floor,high-low)))
+        if len(distances) >= 2:
+            regions.append(float(np.mean(distances)))
+            count += len(distances)
+    if len(regions) < 3 or count < 8:
+        return None
+    return float(np.exp(-np.mean(regions)))
 
 
 def reference_evidence_file(original_path, edited_path, bounds, landmarks, real_face):
-    original=cv2.imread(str(original_path),cv2.IMREAD_COLOR)
-    edited=cv2.imread(str(edited_path),cv2.IMREAD_UNCHANGED)
-    # Measure the RGB actually delivered by binary-alpha transport, not
-    # undefined RGB hidden outside the authorized edit extent.
-    if original is not None and edited is not None and edited.ndim==3 and edited.shape[2]==4 and original.shape[:2]==edited.shape[:2]:
-        alpha=edited[:,:,3:4].astype(np.float32)/255.
-        edited=np.clip(np.rint(edited[:,:,:3]*alpha+original*(1-alpha)),0,255).astype(np.uint8)
+    # Share the actual transport contract with the detail gate. RGB is
+    # already preblended, so positive alpha is an extent, not opacity.
+    try:
+        from .ultra_quality import read_delivered_pair
+    except ImportError:
+        from ultra_quality import read_delivered_pair
+    original, edited = read_delivered_pair(original_path, edited_path)
     refs=[]
+    descriptor_cache = None
     if real_face:
         # The dict is owned by this single process_swap invocation; reuse
         # decoded reference crops for its bounded ties, never across jobs.
@@ -160,7 +206,9 @@ def reference_evidence_file(original_path, edited_path, bounds, landmarks, real_
                 image=cv2.imdecode(np.frombuffer(payload,np.uint8),cv2.IMREAD_COLOR)
                 refs.append((image,ref.get("landmarks")))
             real_face["_portrait_evidence_refs"]=refs
-    return reference_evidence(original,edited,bounds,landmarks,refs)
+            real_face["_portrait_evidence_rows"] = {}
+        descriptor_cache = real_face.setdefault("_portrait_evidence_rows", {})
+    return reference_evidence(original,edited,bounds,landmarks,refs,reference_cache=descriptor_cache)
 
 
 def format_evidence(evidence):

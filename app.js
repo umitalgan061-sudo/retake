@@ -730,6 +730,7 @@ function selectResult(index) {
     describeSimilarity(item.similarity, item.before, item.referenceMedian),
     describeNaturalness(item.naturalness),
     item.identityModel ? "kimlik modeli: " + ({ hyperswap_1b_256: "HyperSwap 1b", alphaface_256: "AlphaFace" }[item.identityModel] || item.identityModel) : "",
+    item.shapeTwin === "applied" ? "yüz şekli (çene hattı) referans kişiye uyarlandı" : item.shapeTwin === "kept-unshaped" ? "yüz şekli uyarlaması benzerliği düşürdüğü için uygulanmadı" : "",
     item.diagnostics?.['x-retake-identity-pixel-scope']==='visible-engine-crop' ? 'kimlik ölçümü: motorun görünür yüz kırpımı (tarayıcı ölçekleme öncesi)' : '',
     item.faceEdit ? `yüz içi değişim %${(item.faceEdit.changedRatio*100).toFixed(1).replace('.',',')} · ortalama en büyük RGB kanal farkı ${item.faceEdit.meanDelta.toFixed(1).replace('.',',')}/255` : "",
     describeAdaptiveQuality(item.similarity, item.before, item.identityAspiration, item.finalistAttempts),
@@ -849,7 +850,8 @@ function addResult(blob, label, scores = {}) {
     texture: scores.texture || "average",
     referenceMedian: scores.referenceMedian ?? null,
     naturalness: scores.naturalness ?? null,
-    identityModel: scores.identityModel || ""
+    identityModel: scores.identityModel || "",
+    shapeTwin: scores.shapeTwin || ""
   };
   state.results.push(item);
   while (state.results.length > MAX_RESULT_HISTORY) {
@@ -2560,6 +2562,7 @@ async function runFaceFusionEdit(options = {}) {
       naturalness: parseNaturalness(
         response.headers.get("X-Retake-Naturalness"), response.headers.get("X-Retake-Naturalness-Checks")
       ),
+      shapeTwin: response.headers.get("X-Retake-Shape-Twin") || "",
       identityModel: /^[a-z0-9_]{3,40}$/.test(response.headers.get("X-Retake-Identity-Model") || "")
         ? response.headers.get("X-Retake-Identity-Model") : ""
     };

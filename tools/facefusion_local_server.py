@@ -1126,6 +1126,23 @@ def head_fitted_landmarks(
     return [[cx + (x - cx) * scale_x, cy + (y - cy) * scale_y] for x, y in landmarks]
 
 
+def ranked_realism_renders(base_similarity, renders, similarities, limit=3):
+    """Bound retry work to distinct, finite, identity-eligible render paths."""
+    if (not isinstance(base_similarity, (int, float)) or isinstance(base_similarity, bool)
+            or not math.isfinite(base_similarity) or not -1 <= base_similarity <= 1):
+        return []
+    ranked = sorted(((path, float(value)) for path, value in zip(renders, similarities)
+                     if isinstance(value, (int, float)) and not isinstance(value, bool)
+                     and math.isfinite(value) and -1 <= value <= 1
+                     and value >= base_similarity - REALISM_MAX_IDENTITY_LOSS),
+                    key=lambda row: row[1], reverse=True)
+    distinct = []
+    for row in ranked:
+        if not any(row[0] == previous[0] for previous in distinct):
+            distinct.append(row)
+    return distinct[:max(0, limit)]
+
+
 def choose_realism_render(
     base_similarity: float | None,
     renders: list[Path],
@@ -1136,15 +1153,8 @@ def choose_realism_render(
     Without a score for the FaceFusion result nothing can be verified, so no
     render is used.
     """
-    if base_similarity is None:
-        return None
-    scored = [(value, path) for path, value in zip(renders, similarities) if value is not None]
-    if not scored:
-        return None
-    best_value, best_path = max(scored, key=lambda item: item[0])
-    if best_value < base_similarity - REALISM_MAX_IDENTITY_LOSS:
-        return None
-    return best_path, best_value
+    ranked = ranked_realism_renders(base_similarity, renders, similarities, limit=1)
+    return ranked[0] if ranked else None
 
 
 def apply_realism_render(final_output: Path, render_path: Path) -> None:
@@ -2100,10 +2110,14 @@ def process_swap(
                 acceptable_scores.append(render_score)
             else:
                 print(f"Gerçekçilik adayı elendi ({render_path.name}): {reason}.", flush=True)
-        chosen = choose_realism_render(result_similarity, acceptable_renders, acceptable_scores)
-        if chosen is not None:
-            render_path, render_similarity = chosen
-            merged_render=temp_dir/"retake-verified-realism.png"
+        realism_ranked = ranked_realism_renders(result_similarity, acceptable_renders, acceptable_scores)
+        realism_merge_attempts = 0
+        realism_status = ("not-configured" if not realism else "no-output" if not renders
+                          else "quality-rejected" if not acceptable_renders
+                          else "identity-rejected" if not realism_ranked else "merge-rejected")
+        for render_path, render_similarity in realism_ranked:
+            realism_merge_attempts += 1
+            merged_render = temp_dir / f"retake-verified-realism-{realism_merge_attempts}.png"
             try:
                 shutil.copyfile(final_output,merged_render)
                 apply_realism_render(merged_render,render_path)
@@ -2119,15 +2133,17 @@ def process_swap(
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(merged_render)
                     used_realism=True
+                    realism_status = "accepted"
                     advance_visual()
+                    break
                 else:
                     print("[Retake] Birleştirilmiş gerçekçilik adayı doğrulanamadı; önceki sonuç korundu.",flush=True)
             except (ValueError,OSError,RuntimeError,cv2.error) as error:
                 print(f"[Retake] Gerçekçilik birleştirmesi atlandı: {type(error).__name__}",flush=True)
-        elif renders:
+        if renders and not used_realism:
             listed = ", ".join("—" if value is None else f"{value:.3f}" for value in render_scores)
             print(
-                "Fotoğraf gerçekçiliği kullanılmadı: kimlik benzerliği seçilen sonucun altında kaldı "
+                "Fotoğraf gerçekçiliği kullanılmadı: " + realism_status + " "
                 f"({listed}; FaceFusion {result_similarity:.3f}).",
                 flush=True
             )
@@ -2542,7 +2558,10 @@ def process_swap(
             "X-Retake-Texture-Source": chosen_texture,
             "X-Retake-Compositing": "preblended",
             "X-Retake-Alpha-Transport": "binary",
-            "X-Retake-Realism": "on" if used_realism else ("off" if realism else "unavailable")
+            "X-Retake-Realism": "on" if used_realism else ("off" if realism else "unavailable"),
+            "X-Retake-Realism-Status": realism_status,
+            "X-Retake-Realism-Outputs": str(len(renders)),
+            "X-Retake-Realism-Merge-Attempts": str(realism_merge_attempts)
         }
         print(
             "İşlem tamamlandı: AlphaFace kimlik geçişi + UniFace yüksek frekanslı alt yüz detay "
@@ -2657,6 +2676,32 @@ def engine_stats(pass_cache: Any, cache_start: dict[str, Any] | None,
     except Exception:
         pass
     return ";".join(parts)
+
+
+def summarize_realism_attempts(winner, configured, reports):
+    """Do not confuse a local winner with an uninstalled diffusion engine."""
+    if not configured:
+        return {}
+    allowed = {"accepted", "no-output", "quality-rejected", "identity-rejected",
+               "merge-rejected", "finalist-error", "not-configured"}
+    statuses = [row.get("X-Retake-Realism-Status", "unknown") for row in reports]
+    statuses = [value if value in allowed else "unknown" for value in statuses]
+    def total(key):
+        result = 0
+        for row in reports:
+            try:
+                result += max(0, min(1000, int(row.get(key, "0"))))
+            except (TypeError, ValueError):
+                continue
+        return str(result)
+    used = winner.get("X-Retake-Realism") == "on"
+    return {
+        "X-Retake-Realism": "on" if used else "off",
+        "X-Retake-Realism-Status": "accepted" if used else ("local-winner" if reports else "not-attempted"),
+        "X-Retake-Realism-Finalist-Statuses": ",".join(statuses),
+        "X-Retake-Realism-Outputs": total("X-Retake-Realism-Outputs"),
+        "X-Retake-Realism-Merge-Attempts": total("X-Retake-Realism-Merge-Attempts"),
+    }
 
 
 def run_ultra_search(
@@ -2905,6 +2950,7 @@ def run_ultra_search(
     flux_diagnostics = {}
     finalist_attempts = 0
     realism_finalists = 0
+    realism_reports = []
     editor_attempted = set()
     if has_realism or has_nim:
         specs = finalist_specs(records, best_spec, peak_identity, max(1, depth.realism_finalists))
@@ -2928,6 +2974,8 @@ def run_ultra_search(
                     )
                 finally:
                     timing["realism"].append(clock() - step_started)
+                if has_realism:
+                    realism_reports.append(upgraded_headers)
                 outcome = upgraded_headers.get("X-Retake-FLUX-Status", flux_outcome)
                 diagnostics = {key: value for key, value in upgraded_headers.items() if key.startswith("X-Retake-FLUX-") and key != "X-Retake-FLUX-Status"}
                 upgraded_identity = verified_candidate_score(upgraded_headers)
@@ -2953,6 +3001,8 @@ def run_ultra_search(
                 # Realism is optional: preserve a previously verified result.
                 if flux_outcome == "not-attempted":
                     flux_outcome = "finalist-error"
+                if has_realism:
+                    realism_reports.append({"X-Retake-Realism-Status": "finalist-error"})
                 print(f"[Ultra] Finalist gerçekçilik atlandı: {error}", flush=True)
 
     # An under-target result deserves a bounded second search, not lower
@@ -3148,11 +3198,13 @@ def run_ultra_search(
         flux_diagnostics = {k:v for k,v in best_headers.items() if k.startswith("X-Retake-FLUX-") and k != "X-Retake-FLUX-Status"}
     elif flux_outcome == "accepted" and best_headers.get("X-Retake-FLUX-Status") != "accepted":
         flux_outcome = "finalist-not-selected"
+    realism_summary = summarize_realism_attempts(best_headers, has_realism, realism_reports)
     target = identity_aspiration(best_headers)
     gain = identity_gain(best_headers)
     final = {
         **best_headers,
         **flux_diagnostics,
+        **realism_summary,
         "X-Retake-Finalist-Attempts": str(finalist_attempts),
         "X-Retake-Extra-Search-Reasons": ",".join(extra_reasons),
         "X-Retake-Identity-Aspiration": "" if target is None else f"{target:.4f}",
@@ -3443,7 +3495,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Schedule, X-Retake-Ultra-Order, X-Retake-Calibration-Samples, "
             "X-Retake-Pixel-Boost, X-Retake-Face-Enhancer, X-Retake-Identity-Weighted-Votes, "
             "X-Retake-Variation, X-Retake-Similarity, X-Retake-Similarity-Before, X-Retake-Real-Face, "
-            "X-Retake-Realism, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
+            "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
             "X-Retake-Identity-Source, X-Retake-Texture-Source, "
             "X-Retake-Quality-Revision, X-Retake-Identity-Pixel-Scope, X-Retake-Finishing-Floor, X-Retake-Ultra, X-Retake-Ultra-Rounds, X-Retake-Ultra-Attempted, X-Retake-Ultra-Peak-Identity, X-Retake-Ultra-Winner, X-Retake-Ultra-Elapsed, "
             "X-Retake-Detail-Score, X-Retake-Detail-Regions, X-Retake-Regional-Edit, X-Retake-Input-Preparation, X-Retake-Lower-Texture, X-Retake-Reference-Appearance, X-Retake-Neck-Status, X-Retake-Neck-Pixels, X-Retake-Neck-Evidence, X-Retake-Rim-Cleanup, X-Retake-Rim-Fraction, X-Retake-Upper-Seam, X-Retake-Upper-Seam-Border-Gain, "

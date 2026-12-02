@@ -97,7 +97,7 @@ def describe_regions(gray):
     return result
 
 
-def reference_evidence(original, edited, bounds, landmarks=None, references=()):
+def reference_evidence(original, edited, bounds, landmarks=None, references=(), *, reference_cache=None):
     """Return absolute source/output measurements and optional reference fit.
 
     All pixels stay local. At least two valid reference crops are required;
@@ -117,18 +117,32 @@ def reference_evidence(original, edited, bounds, landmarks=None, references=()):
     target_box=mesh_bounds(landmarks,edited.shape)
     if target_box is None: return evidence,None
     edge=min(edge,int(target_box["width"]),int(target_box["height"]))
-    rows=[]
-    for image,points in references:
-        if image is None: continue
-        ref_box=mesh_bounds(points,image.shape)
-        if ref_box is None: continue
-        # Never invent high-resolution texture by upscaling a weak source.
-        if min(ref_box["width"],ref_box["height"])<edge: continue
-        row=describe_regions(_normalized_gray(image,ref_box,edge))
-        if row: rows.append(row)
+    # Same native comparison resolution and reference bank for all candidates
+    # in this invocation. Cache only descriptors, never candidate measurements.
+    rows = reference_cache.get(edge) if reference_cache is not None else None
+    if rows is None:
+        rows = reference_region_rows(references, edge)
+        if reference_cache is not None:
+            if len(reference_cache) >= 4:
+                reference_cache.clear()
+            reference_cache[edge] = rows
     if len(rows)<2: return evidence,None
     measured=describe_regions(_normalized_gray(edited,target_box,edge))
     return evidence, robust_reference_fit(measured, rows)
+
+
+def reference_region_rows(references, edge):
+    rows = []
+    for image, points in references:
+        if image is None:
+            continue
+        ref_box = mesh_bounds(points, image.shape)
+        if ref_box is None or min(ref_box["width"], ref_box["height"]) < edge:
+            continue
+        row = describe_regions(_normalized_gray(image, ref_box, edge))
+        if row:
+            rows.append(row)
+    return rows
 
 
 def robust_reference_fit(measured, rows):
@@ -181,6 +195,7 @@ def reference_evidence_file(original_path, edited_path, bounds, landmarks, real_
         from ultra_quality import read_delivered_pair
     original, edited = read_delivered_pair(original_path, edited_path)
     refs=[]
+    descriptor_cache = None
     if real_face:
         # The dict is owned by this single process_swap invocation; reuse
         # decoded reference crops for its bounded ties, never across jobs.
@@ -191,7 +206,9 @@ def reference_evidence_file(original_path, edited_path, bounds, landmarks, real_
                 image=cv2.imdecode(np.frombuffer(payload,np.uint8),cv2.IMREAD_COLOR)
                 refs.append((image,ref.get("landmarks")))
             real_face["_portrait_evidence_refs"]=refs
-    return reference_evidence(original,edited,bounds,landmarks,refs)
+            real_face["_portrait_evidence_rows"] = {}
+        descriptor_cache = real_face.setdefault("_portrait_evidence_rows", {})
+    return reference_evidence(original,edited,bounds,landmarks,refs,reference_cache=descriptor_cache)
 
 
 def format_evidence(evidence):

@@ -296,6 +296,56 @@ class UltraSelectionTest(unittest.TestCase):
                 )
 
 
+
+class AdaptivePortraitQualityTest(unittest.TestCase):
+    def strong(self):
+        return {**score(.89), "X-Retake-Identity-Photo-Level": ".89",
+                "X-Retake-Detail-Gate": "passed", "X-Retake-Naturalness": "94",
+                "X-Retake-Detail-Score": ".92", "X-Retake-Reference-Appearance": ".85",
+                "X-Retake-Naturalness-Checks": "border=92,tone=95,grain=89,detail=94,light=97"}
+
+    def test_convergence_requires_identity_and_complete_visual_evidence(self):
+        from tools.ultra_mode import adaptive_search_stop
+        good = self.strong()
+        self.assertTrue(adaptive_search_stop(good, "max", 8, 4))
+        self.assertFalse(adaptive_search_stop(good, "standard", 24, 20))
+        self.assertFalse(adaptive_search_stop(good, "max", 7, 4))
+        self.assertFalse(adaptive_search_stop(good, "max", 8, 3))
+        self.assertFalse(adaptive_search_stop({**good, "X-Retake-Similarity": ".8439"}, "max", 24, 20))
+        self.assertFalse(adaptive_search_stop({**good, "X-Retake-Naturalness-Checks": "border=90,grain=71"}, "max", 24, 20))
+        self.assertFalse(adaptive_search_stop({**good, "X-Retake-Detail-Gate": "failed"}, "max", 24, 20))
+
+    def test_failed_detail_cannot_win_even_with_higher_cosine(self):
+        good = self.strong()
+        bad = {**good, "X-Retake-Similarity": ".99", "X-Retake-Detail-Gate": "failed"}
+        self.assertFalse(prefer_ultra_candidate(bad, good))
+        self.assertFalse(prefer_ultra_candidate(bad, None))
+
+    def test_measured_weak_grain_triggers_deep_visual_search(self):
+        from tools.ultra_mode import extra_search_reason
+        good = self.strong()
+        weak = {**good, "X-Retake-Naturalness": "82.4",
+                "X-Retake-Naturalness-Checks": "border=74,tone=87,grain=71,detail=88,light=93"}
+        self.assertEqual(extra_search_reason(weak, "max"), "grain")
+        self.assertEqual(extra_search_reason({**weak, "X-Retake-Similarity": ".8439"}, "max"), "identity")
+
+    def test_low_editor_gain_with_unmeasured_skin_defers_only_next_retry(self):
+        from tools.ultra_mode import defer_flux_retry
+        evidence = {"X-Retake-FLUX-Identity-Delta": ".00019",
+                    "X-Retake-FLUX-Detail-Delta": ".00024", "X-Retake-FLUX-Skin-Gain": ""}
+        self.assertTrue(defer_flux_retry("detail-gain-insufficient", evidence))
+        self.assertFalse(defer_flux_retry("accepted", evidence))
+        self.assertFalse(defer_flux_retry("detail-gain-insufficient", {**evidence, "X-Retake-FLUX-Identity-Delta": "nan"}))
+        self.assertFalse(defer_flux_retry("detail-gain-insufficient", {**evidence, "X-Retake-FLUX-Detail-Delta": ".02"}))
+
+    def test_near_tie_prefers_improved_weakest_component(self):
+        from tools.ultra_mode import component_preference
+        good = self.strong()
+        weak = {**good, "X-Retake-Naturalness-Checks": "border=74,tone=87,grain=71,detail=88,light=93"}
+        self.assertTrue(component_preference(good, weak))
+        self.assertFalse(component_preference(weak, good))
+        self.assertIsNone(component_preference(good, {}))
+
 if __name__ == "__main__":
     unittest.main()
 

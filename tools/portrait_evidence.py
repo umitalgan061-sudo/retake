@@ -173,13 +173,13 @@ def robust_reference_fit(measured, rows):
 
 
 def reference_evidence_file(original_path, edited_path, bounds, landmarks, real_face):
-    original=cv2.imread(str(original_path),cv2.IMREAD_COLOR)
-    edited=cv2.imread(str(edited_path),cv2.IMREAD_UNCHANGED)
-    # Measure the RGB actually delivered by binary-alpha transport, not
-    # undefined RGB hidden outside the authorized edit extent.
-    if original is not None and edited is not None and edited.ndim==3 and edited.shape[2]==4 and original.shape[:2]==edited.shape[:2]:
-        alpha=edited[:,:,3:4].astype(np.float32)/255.
-        edited=np.clip(np.rint(edited[:,:,:3]*alpha+original*(1-alpha)),0,255).astype(np.uint8)
+    # Share the actual transport contract with the detail gate. RGB is
+    # already preblended, so positive alpha is an extent, not opacity.
+    try:
+        from .ultra_quality import read_delivered_pair
+    except ImportError:
+        from ultra_quality import read_delivered_pair
+    original, edited = read_delivered_pair(original_path, edited_path)
     refs=[]
     if real_face:
         # The dict is owned by this single process_swap invocation; reuse

@@ -23,7 +23,7 @@ import numpy as np  # noqa: E402
 
 from retake_realism import (  # noqa: E402
     PERSONAL_PLANS, PERSONAL_WEIGHTS, PLANS, Renderer, lower_face_hybrid, lower_face_texture_hybrid,
-    refine_face, validated_identity, face_crop, face_mask, changed_mask
+    refine_face, validated_identity, face_crop, face_mask, changed_mask, skin_texture_candidate
 )
 
 CHECKPOINT = "Realistic_Vision_V6.0_NV_B1_inpainting_fp16.safetensors"
@@ -144,6 +144,15 @@ def main() -> int:
                     if cv2.imwrite(str(texture_path), texture):
                         outputs.append({"path": str(texture_path), "identity_scale": identity_scale,
                                         "strength": strength, "lower_face_only": True, "blend_mode": "texture"})
+                # Recover texture without replacing facial features, geometry,
+                # or broad colour. Reuse the diffusion output at no extra
+                # diffusion inference cost.
+                candidate = skin_texture_candidate(swapped, rendered, target, points)
+                if not np.array_equal(candidate, swapped):
+                    skin_path = args.out_dir / f"realism-{index}-skin-texture.png"
+                    if cv2.imwrite(str(skin_path), candidate):
+                        outputs.append({"path": str(skin_path), "identity_scale": identity_scale,
+                                        "strength": strength, "blend_mode": "skin-texture"})
         except Exception as error:
             failures.append({"plan": index, "type": type(error).__name__, "message": str(error)[:300]})
             print(f"[Gerçekçilik] Aday {index} atlandı: {error}", file=sys.stderr, flush=True)

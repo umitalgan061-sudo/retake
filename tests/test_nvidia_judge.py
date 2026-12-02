@@ -593,6 +593,25 @@ class ReviewSheetTest(unittest.TestCase):
                                  opener=RecordingOpener({}), layout="poster")
 
 
+class JuryIdentityBandTest(unittest.TestCase):
+    """Below the person's photo level the jury sees candidates within 0.010 ArcFace."""
+
+    def test_near_candidates_reach_the_jury_but_far_ones_do_not(self):
+        from tools.ultra_mode import JURY_IDENTITY_BAND, judge_quality_guard, jury_identity_acceptable
+        best = {"X-Retake-Similarity": "0.8450", "X-Retake-Detail-Gate": "passed"}
+        near = {"X-Retake-Similarity": "0.8390", "X-Retake-Detail-Gate": "passed"}
+        far = {"X-Retake-Similarity": "0.8300", "X-Retake-Detail-Gate": "passed"}
+        self.assertEqual(JURY_IDENTITY_BAND, 0.010)
+        self.assertTrue(jury_identity_acceptable(near, 0.845))
+        self.assertFalse(jury_identity_acceptable(far, 0.845))
+        self.assertTrue(judge_quality_guard(near, best)[0])
+        self.assertEqual(judge_quality_guard(far, best), (False, "identity-loss"))
+        pool = srv.judge_pool(b"best", best, 1, [(b"near", near, 2), (b"far", far, 3)], 0.845)
+        self.assertEqual([item[0] for item in pool], [b"best", b"near"])
+        kept = srv.retain_judge_finalists([], (b"near", near, 2), 0.845)
+        self.assertEqual(len(kept), 1)
+
+
 class JuryLocalQualityGuardTest(unittest.TestCase):
     def setUp(self):
         self.best={"X-Retake-Similarity":".832","X-Retake-Detail-Gate":"passed",

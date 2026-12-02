@@ -134,3 +134,42 @@ class LowerFaceReferenceResilienceTest(unittest.TestCase):
         self.assertEqual(len(fits),1)
         self.assertTrue(np.array_equal(result[174,120],self.swap[174,120]))
         self.assertGreater(np.count_nonzero(cv2.absdiff(result,self.swap)),50)
+
+
+class ReferenceMicrotextureTest(unittest.TestCase):
+    def setUp(self):
+        yy, xx = np.mgrid[:120, :120]
+        luminance = 110 + 24 * np.sin(xx * 1.5)
+        self.reference = np.repeat(luminance[:, :, None], 3, axis=2).astype(np.uint8)
+        self.soft = cv2.GaussianBlur(self.reference, (0, 0), 2.0)
+        self.region = np.zeros((120, 120), np.float32)
+        self.region[25:100, 20:100] = 1
+        self.region[48:56, 40:80] = 0
+        self.alpha = np.full((120, 120), 255, np.uint8)
+        self.alpha[80:, :] = 0
+
+    def test_restores_only_real_supported_detail(self):
+        from tools.lower_face_transfer import restore_reference_microtexture
+        result = restore_reference_microtexture(self.soft, self.reference, self.region, self.alpha, 140)
+        protected = (self.region == 0) | (self.alpha == 0)
+        self.assertTrue(np.array_equal(result[protected], self.soft[protected]))
+        self.assertGreater(np.std(result[30:45, 25:95]), np.std(self.soft[30:45, 25:95]))
+        self.assertLessEqual(np.max(np.abs(result.astype(np.int16) - self.soft.astype(np.int16))), 8)
+
+    def test_no_change_when_detail_already_present_or_reference_flat(self):
+        from tools.lower_face_transfer import restore_reference_microtexture
+        for original, reference in [(self.reference, self.reference),
+                                    (self.soft, np.full_like(self.reference, 110))]:
+            result = restore_reference_microtexture(original, reference, self.region, self.alpha, 140)
+            self.assertTrue(np.array_equal(result, original))
+
+    def test_rejects_opposing_hair_structure(self):
+        from tools.lower_face_transfer import restore_reference_microtexture
+        opposed = np.clip(110 - .4 * (self.reference.astype(np.float32) - 110), 0, 255).astype(np.uint8)
+        result = restore_reference_microtexture(opposed, self.reference, self.region, self.alpha, 140)
+        self.assertTrue(np.array_equal(result, opposed))
+
+    def test_rejects_invalid_mask(self):
+        from tools.lower_face_transfer import restore_reference_microtexture
+        with self.assertRaises(ValueError):
+            restore_reference_microtexture(self.soft, self.reference, self.region[:20], self.alpha, 140)

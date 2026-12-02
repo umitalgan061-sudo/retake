@@ -41,7 +41,7 @@ try:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -68,7 +68,7 @@ except ImportError:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -2047,6 +2047,21 @@ def process_swap(
         reference_level=identity_report.get("photo_level_similarity")
         finish_floor=advance_finishing_floor(None,result_similarity,reference_level,before_similarity)
         used_realism = False
+        # Establish a cumulative visual anchor. Optional finishing cannot
+        # spend a fresh seam/grain regression allowance at every stage.
+        visual_anchor = final_naturalness(target_path, final_output, metadata["faceBounds"])
+        visual_current = visual_anchor
+        def finishing_visual_ok(candidate_path):
+            proposed = final_naturalness(target_path, candidate_path, metadata["faceBounds"])
+            for baseline in (visual_anchor, visual_current):
+                ok, reason = finishing_visual_guard(baseline, proposed)
+                if not ok:
+                    print(f"[Retake] Son düzenleme görsel kontrolü: {reason}; önceki görüntü korundu.", flush=True)
+                    return False
+            return True
+        def advance_visual():
+            nonlocal visual_current
+            visual_current = final_naturalness(target_path, final_output, metadata["faceBounds"])
         render_scores = scores[len(rescue_candidates):-1]
         # ArcFace alone can reward an uncanny, waxy, over-sharpened or clipped
         # diffusion face. Retain only candidates that preserve natural cheek
@@ -2078,13 +2093,15 @@ def process_swap(
                 if (merged_score is not None
                         and merged_score>=finish_floor
                         and check_detail_gate(target_path,merged_render,metadata["faceBounds"])[0]
-                        and measure_final_face_edit(target_path,merged_render,metadata["faceBounds"])["meaningful"]):
+                        and measure_final_face_edit(target_path,merged_render,metadata["faceBounds"])["meaningful"]
+                        and finishing_visual_ok(merged_render)):
                     shutil.copyfile(merged_render,final_output)
                     print(f"Fotoğraf gerçekçiliği doğrulandı: {result_similarity:.3f} → {merged_score:.3f}.",flush=True)
                     result_similarity=merged_score
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(merged_render)
                     used_realism=True
+                    advance_visual()
                 else:
                     print("[Retake] Birleştirilmiş gerçekçilik adayı doğrulanamadı; önceki sonuç korundu.",flush=True)
             except (ValueError,OSError,RuntimeError,cv2.error) as error:
@@ -2180,7 +2197,8 @@ def process_swap(
                             delta > .001 or (detail_delta is not None and detail_delta > .06)
                             or (skin_gain is not None and skin_gain > .05 and detail_delta is not None and detail_delta >= -.01)
                         ):
-                            nim_candidates.append((value, detail or 0., model, candidate, strength, delta, detail_delta, blend_mode, skin_gain))
+                            if finishing_visual_ok(candidate):
+                                nim_candidates.append((value, detail or 0., model, candidate, strength, delta, detail_delta, blend_mode, skin_gain))
                     if model == flux_model and flux_delta is None:
                         flux_status = "identity-unmeasured"
                 except Exception as error:
@@ -2199,6 +2217,7 @@ def process_swap(
                     flux_skin_gain = skin_gain
                 elif any(row[2] == flux_model for row in nim_candidates):
                     flux_status = "candidate-not-selected"
+                advance_visual()
                 print(f"[NIM] Ölçümlerle kabul edilen yerel aday: {nim_used}", flush=True)
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
@@ -2226,8 +2245,11 @@ def process_swap(
                 )
                 if accepted_fine and fine_score < finish_floor:
                     accepted_fine, fine_decision = False, "identity-loss"
+                if accepted_fine and not finishing_visual_ok(fine_path):
+                    accepted_fine, fine_decision = False, "visual-regression"
                 if accepted_fine:
                     shutil.copyfile(fine_path, final_output)
+                    advance_visual()
                     result_similarity = fine_score
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(fine_path)
@@ -2271,12 +2293,13 @@ def process_swap(
             )
             if rim_stats.get("corrected_pixels", 0) > 0 and centroid:
                 corrected_score = score_visible([rim_candidate])[0]
-                if corrected_score is not None and corrected_score >= max(result_similarity - 0.004,finish_floor) and check_detail_gate(target_path, rim_candidate, metadata["faceBounds"])[0]:
+                if corrected_score is not None and corrected_score >= max(result_similarity - 0.004,finish_floor) and check_detail_gate(target_path, rim_candidate, metadata["faceBounds"])[0] and finishing_visual_ok(rim_candidate):
                     shutil.copyfile(rim_candidate, final_output)
                     result_similarity = corrected_score
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(rim_candidate)
                     rim_cleaned = True
+                    advance_visual()
                     print(
                         f"[Retake] Koyu yüz konturu temizlendi "
                         f"({rim_stats['corrected_pixels']:.0f} piksel; "
@@ -2296,7 +2319,7 @@ def process_swap(
         try:
             before_seam = final_naturalness(target_path, final_output, metadata["faceBounds"])
             border = before_seam.get("checks", {}).get("border")
-            if centroid and isinstance(border, (float, int)) and border < 70:
+            if centroid and isinstance(border, (float, int)) and border < 80:
                 seam_path = temp_dir / "retake-upper-seam.png"
                 seam_report = upper_seam_candidate_file(target_path, final_output, seam_path, metadata["faceBounds"])
                 upper_seam_status = seam_report.get("stage", "not-examined")
@@ -2306,12 +2329,14 @@ def process_swap(
                     if upper_seam_quality_guard(before_seam, after_seam):
                         seam_score = score_visible([seam_path])[0]
                         if (seam_score is not None and seam_score >= max(result_similarity - .002, finish_floor)
-                                and check_detail_gate(target_path, seam_path, metadata["faceBounds"])[0]):
+                                and check_detail_gate(target_path, seam_path, metadata["faceBounds"])[0]
+                                and finishing_visual_ok(seam_path)):
                             shutil.copyfile(seam_path, final_output)
                             result_similarity = seam_score
                             finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                             verified_probe = visible_probes.get(seam_path)
                             upper_seam_status = "applied"
+                            advance_visual()
                             upper_seam_gain = float(after_seam["checks"]["border"]) - float(border)
                 print(f"[Retake] Üst yüz geçişi: {upper_seam_status}; kenar kazanımı={upper_seam_gain}.", flush=True)
         except Exception as error:
@@ -2328,12 +2353,13 @@ def process_swap(
                 neck_status, neck_pixels = neck_candidate_file(target_path, final_output, neck_path, metadata['faceBounds'], metadata.get('targetLandmarks'))
                 if neck_status == 'applied':
                     neck_score = score_visible([neck_path])[0]
-                    if neck_score is not None and neck_score >= max(result_similarity - .001,finish_floor) and check_detail_gate(target_path, neck_path, metadata['faceBounds'])[0]:
+                    if neck_score is not None and neck_score >= max(result_similarity - .001,finish_floor) and check_detail_gate(target_path, neck_path, metadata['faceBounds'])[0] and finishing_visual_ok(neck_path):
                         neck_evidence = neck_delivery_evidence(target_path,final_output,neck_path,metadata["faceBounds"])
                         shutil.copyfile(neck_path, final_output)
                         result_similarity = neck_score
                         finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                         verified_probe=visible_probes.get(neck_path)
+                        advance_visual()
                     else:
                         neck_status, neck_pixels = 'quality-rejected', 0
             except Exception as error:
@@ -2805,7 +2831,7 @@ def run_ultra_search(
         planner = RefinePlanner(
             best_spec[1] or FACE_SWAP_VARIATIONS[base_variation],
             tried=[FACE_SWAP_VARIATIONS[variation] for variation in round_scores],
-            budget=depth.refinements
+            budget=depth.refinements, diagonal=depth.name == "max"
         )
         refine_started = clock()
         while clock() - refine_started < depth.refine_seconds:

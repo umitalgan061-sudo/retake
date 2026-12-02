@@ -208,6 +208,56 @@ def lower_face_texture_hybrid(swapped, rendered, points, strength=.45):
     return np.clip(np.rint(swapped.astype(np.float32) + delta[:, :, None]), 0, 255).astype(np.uint8)
 
 
+def skin_texture_candidate(swapped, rendered, target, points, strength=.40):
+    """Recover restrained fine skin detail while preserving colour and anatomy.
+
+    Only interior face pixels that were already edited are eligible. The
+    rendered face contributes a bounded high-frequency luminance residual,
+    never its low-frequency shading or eye/mouth/nose geometry.
+    """
+    if swapped.shape != rendered.shape or swapped.shape != target.shape:
+        raise ValueError("Skin texture shape mismatch")
+    if swapped.ndim != 3 or swapped.shape[2] != 3 or any(
+            image.dtype != np.uint8 for image in (swapped, rendered, target)):
+        raise ValueError("Expected matching BGR uint8 images")
+    pts = np.asarray(points, np.float32)
+    if pts.shape != (478, 2) or not np.isfinite(pts).all():
+        raise ValueError("Invalid face mesh")
+    if not math.isfinite(strength) or not 0 <= strength <= 1:
+        raise ValueError("Invalid texture strength")
+    width = float(np.ptp(pts[FACE_OVAL, 0]))
+    if width < 40:
+        return swapped.copy()
+    try:
+        from .retake_appearance import LIPS
+    except ImportError:
+        from retake_appearance import LIPS
+    mask = np.zeros(swapped.shape[:2], np.uint8)
+    cv2.fillPoly(mask, [np.rint(pts[FACE_OVAL]).astype(np.int32)], 1)
+    protected = np.zeros_like(mask)
+    # Eyelids, eyebrows, nose and mouth: convex hull plus safety margin.
+    groups = (LIPS, NOSE, [33,133,160,159,158,157,173,153,145,144,163,7,70,63,105,66,107],
+              [362,263,385,386,387,388,466,373,374,380,381,382,336,296,334,293,300])
+    for group in groups:
+        cv2.fillConvexPoly(protected, cv2.convexHull(np.rint(pts[group]).astype(np.int32)), 1)
+    radius = max(3, int(width * .055)) | 1
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius, radius))
+    mask = cv2.erode(mask, kernel)
+    protected = cv2.dilate(protected, kernel)
+    valid = (mask > 0) & (protected == 0) & (changed_mask(swapped, target) > 0)
+    weight = cv2.GaussianBlur(valid.astype(np.float32), (0,0), max(.8, width*.008)) * valid
+    def high(image):
+        gray = cv2.cvtColor(image.astype(np.float32), cv2.COLOR_BGR2GRAY)
+        return gray - cv2.GaussianBlur(gray, (0,0), max(.8,min(2.0,width*.008)))
+    base, proposal = high(swapped), high(rendered)
+    # Dampen mismatched edges rather than importing sharp generated contours.
+    agreement = np.clip((18.-np.abs(base))/12.,0.,1.)
+    delta = np.clip(proposal-base,-8.,8.) * strength * weight * agreement
+    result = np.clip(np.rint(swapped.astype(np.float32)+delta[:,:,None]),0,255).astype(np.uint8)
+    result[~valid] = swapped[~valid]
+    return result
+
+
 def changed_mask(swapped: np.ndarray, target: np.ndarray) -> np.ndarray:
     changed = (np.max(cv2.absdiff(swapped, target), axis=2) >= 3).astype(np.uint8)
     return cv2.morphologyEx(changed, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))

@@ -296,6 +296,56 @@ class UltraSelectionTest(unittest.TestCase):
                 )
 
 
+
+class AdaptivePortraitQualityTest(unittest.TestCase):
+    def strong(self):
+        return {**score(.89), "X-Retake-Identity-Photo-Level": ".89",
+                "X-Retake-Detail-Gate": "passed", "X-Retake-Naturalness": "94",
+                "X-Retake-Detail-Score": ".92", "X-Retake-Reference-Appearance": ".85",
+                "X-Retake-Naturalness-Checks": "border=92,tone=95,grain=89,detail=94,light=97"}
+
+    def test_convergence_requires_identity_and_complete_visual_evidence(self):
+        from tools.ultra_mode import adaptive_search_stop
+        good = self.strong()
+        self.assertTrue(adaptive_search_stop(good, "max", 8, 4))
+        self.assertFalse(adaptive_search_stop(good, "standard", 24, 20))
+        self.assertFalse(adaptive_search_stop(good, "max", 7, 4))
+        self.assertFalse(adaptive_search_stop(good, "max", 8, 3))
+        self.assertFalse(adaptive_search_stop({**good, "X-Retake-Similarity": ".8439"}, "max", 24, 20))
+        self.assertFalse(adaptive_search_stop({**good, "X-Retake-Naturalness-Checks": "border=90,grain=71"}, "max", 24, 20))
+        self.assertFalse(adaptive_search_stop({**good, "X-Retake-Detail-Gate": "failed"}, "max", 24, 20))
+
+    def test_failed_detail_cannot_win_even_with_higher_cosine(self):
+        good = self.strong()
+        bad = {**good, "X-Retake-Similarity": ".99", "X-Retake-Detail-Gate": "failed"}
+        self.assertFalse(prefer_ultra_candidate(bad, good))
+        self.assertFalse(prefer_ultra_candidate(bad, None))
+
+    def test_measured_weak_grain_triggers_deep_visual_search(self):
+        from tools.ultra_mode import extra_search_reason
+        good = self.strong()
+        weak = {**good, "X-Retake-Naturalness": "82.4",
+                "X-Retake-Naturalness-Checks": "border=74,tone=87,grain=71,detail=88,light=93"}
+        self.assertEqual(extra_search_reason(weak, "max"), "grain")
+        self.assertEqual(extra_search_reason({**weak, "X-Retake-Similarity": ".8439"}, "max"), "identity")
+
+    def test_low_editor_gain_with_unmeasured_skin_defers_only_next_retry(self):
+        from tools.ultra_mode import defer_flux_retry
+        evidence = {"X-Retake-FLUX-Identity-Delta": ".00019",
+                    "X-Retake-FLUX-Detail-Delta": ".00024", "X-Retake-FLUX-Skin-Gain": ""}
+        self.assertTrue(defer_flux_retry("detail-gain-insufficient", evidence))
+        self.assertFalse(defer_flux_retry("accepted", evidence))
+        self.assertFalse(defer_flux_retry("detail-gain-insufficient", {**evidence, "X-Retake-FLUX-Identity-Delta": "nan"}))
+        self.assertFalse(defer_flux_retry("detail-gain-insufficient", {**evidence, "X-Retake-FLUX-Detail-Delta": ".02"}))
+
+    def test_near_tie_prefers_improved_weakest_component(self):
+        from tools.ultra_mode import component_preference
+        good = self.strong()
+        weak = {**good, "X-Retake-Naturalness-Checks": "border=74,tone=87,grain=71,detail=88,light=93"}
+        self.assertTrue(component_preference(good, weak))
+        self.assertFalse(component_preference(weak, good))
+        self.assertIsNone(component_preference(good, {}))
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -657,3 +707,73 @@ class CumulativeFinishingBudgetTest(unittest.TestCase):
         self.assertAlmostEqual(advance_finishing_floor(None,.90,.89,.90),.898)
         self.assertAlmostEqual(advance_finishing_floor(None,.885,.89,.90),.881)
         self.assertAlmostEqual(advance_finishing_floor(.881,.90,.89,.90),.898)
+
+
+class CumulativeVisualFinishingTest(unittest.TestCase):
+    def test_cannot_hide_grain_or_seam_regression(self):
+        from tools.ultra_mode import finishing_visual_guard
+        base = {"score": 82.4, "checks": {"border": 74, "grain": 71, "light": 93}}
+        self.assertEqual(finishing_visual_guard(base, {"score": 90, "checks": {"border": 66, "grain": 90, "light": 98}}), (False, "border"))
+        self.assertEqual(finishing_visual_guard(base, {"score": 90, "checks": {"border": 85, "grain": 61, "light": 98}}), (False, "grain"))
+        self.assertEqual(finishing_visual_guard(base, {"score": 90, "checks": {"border": 85, "light": 98}}), (False, "grain"))
+        self.assertEqual(finishing_visual_guard(base, {"score": 90, "checks": {"border": 83, "grain": 80, "light": 94}}), (True, "passed"))
+
+    def test_anchor_prevents_cumulative_visual_drift(self):
+        from tools.ultra_mode import finishing_visual_guard
+        anchor = {"score": 90, "checks": {"grain": 90}}
+        step1 = {"score": 89, "checks": {"grain": 84}}
+        step2 = {"score": 88, "checks": {"grain": 78}}
+        self.assertTrue(finishing_visual_guard(anchor, step1)[0])
+        self.assertTrue(finishing_visual_guard(step1, step2)[0])
+        self.assertFalse(finishing_visual_guard(anchor, step2)[0])
+
+    def test_diagonal_refinement_explores_coupled_parameters(self):
+        from tools.ultra_mode import RefinePlanner
+        start = (1., .20, .75)
+        planner = RefinePlanner(start, budget=8, diagonal=True)
+        seen = []
+        for _ in range(8):
+            params = planner.next()
+            self.assertIsNotNone(params)
+            seen.append(params)
+            planner.feedback(params, False)
+        self.assertEqual(len(set(seen)), 8)
+        self.assertTrue(any(p[1] != start[1] and p[2] != start[2] for p in seen))
+        self.assertTrue(all(p[0] == start[0] for p in seen))
+
+    def test_invalid_detail_finalist_never_selected(self):
+        from tools.ultra_mode import finalist_specs
+        good = {"X-Retake-Similarity": ".84", "X-Retake-Detail-Gate": "passed"}
+        bad = {**good, "X-Retake-Similarity": ".841", "X-Retake-Detail-Gate": "failed"}
+        self.assertEqual(finalist_specs([((0,None),good),((1,None),bad)], (0,None), .84, 3), [(0,None)])
+
+
+class RealismRecoveryDiagnosticsTest(unittest.TestCase):
+    def test_ranked_realism_retries_only_distinct_eligible_renders(self):
+        paths = [Path(x) for x in ("a.png","b.png","a.png","c.png","d.png","e.png","f.png")]
+        values = [.845, .844, .843, .842, .81, float("nan"), 1.2]
+        self.assertEqual(srv.ranked_realism_renders(.844, paths, values),
+                         [(paths[0],.845),(paths[1],.844),(paths[3],.842)])
+        self.assertEqual(srv.ranked_realism_renders(float("nan"), paths, values), [])
+        self.assertEqual(srv.choose_realism_render(.844, paths, values), (paths[0],.845))
+
+    def test_configured_engine_is_not_reported_unavailable_when_local_wins(self):
+        local = {"X-Retake-Realism": "unavailable"}
+        reports = [
+            {"X-Retake-Realism-Status": "identity-rejected", "X-Retake-Realism-Outputs": "4"},
+            {"X-Retake-Realism-Status": "merge-rejected", "X-Retake-Realism-Outputs": "3",
+             "X-Retake-Realism-Merge-Attempts": "2"},
+        ]
+        result = srv.summarize_realism_attempts(local, True, reports)
+        self.assertEqual(result["X-Retake-Realism"], "off")
+        self.assertEqual(result["X-Retake-Realism-Status"], "local-winner")
+        self.assertEqual(result["X-Retake-Realism-Finalist-Statuses"], "identity-rejected,merge-rejected")
+        self.assertEqual(result["X-Retake-Realism-Outputs"], "7")
+        self.assertEqual(result["X-Retake-Realism-Merge-Attempts"], "2")
+
+    def test_realism_summary_never_claims_rejected_render_was_used(self):
+        reports = [{"X-Retake-Realism-Status": "accepted"}]
+        self.assertEqual(srv.summarize_realism_attempts({"X-Retake-Realism":"off"}, True, reports)["X-Retake-Realism"], "off")
+        self.assertEqual(srv.summarize_realism_attempts({"X-Retake-Realism":"on"}, True, reports)["X-Retake-Realism-Status"], "accepted")
+        self.assertEqual(srv.summarize_realism_attempts({}, False, []), {})
+        self.assertEqual(srv.summarize_realism_attempts({}, True, [])["X-Retake-Realism-Status"], "not-attempted")

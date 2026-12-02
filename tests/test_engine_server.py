@@ -979,7 +979,9 @@ class RealismChoiceTest(unittest.TestCase):
                     {"python": Path("py"), "models": temp}, temp / "f.png", temp / "t.png",
                     {"x": 1, "y": 1, "width": 10, "height": 10}, [1.0, 0.0], temp
                 ), [])
-            render = temp / "realism-1.png"
+            # The worker contract confines every candidate to --out-dir.
+            (temp / "realism").mkdir()
+            render = temp / "realism" / "realism-1.png"
             render.write_bytes(b"png")
             report = 'RETAKE_REALISM_REPORT={"ok": true, "device": "cuda", "outputs": [{"path": "%s"}]}' % (
                 str(render).replace("\\", "\\\\"))

@@ -22,7 +22,8 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from retake_realism import (  # noqa: E402
-    PERSONAL_PLANS, PERSONAL_WEIGHTS, PLANS, Renderer, lower_face_hybrid, refine_face, validated_identity
+    PERSONAL_PLANS, PERSONAL_WEIGHTS, PLANS, Renderer, lower_face_hybrid, lower_face_texture_hybrid,
+    refine_face, validated_identity, face_crop, face_mask, changed_mask
 )
 
 CHECKPOINT = "Realistic_Vision_V6.0_NV_B1_inpainting_fp16.safetensors"
@@ -86,6 +87,10 @@ def main() -> int:
             raise SystemExit(f"Gerçekçilik boyut uyuşmazlığı: sonuç={swapped.shape}, hedef={target.shape}.")
         bounds = json.loads(args.bounds)
         identity = validated_identity(np.asarray(json.loads(args.identity_file.read_text(encoding="utf-8")), np.float32))
+        crop = face_crop(swapped.shape[:2], bounds)
+        if float(face_mask(swapped.shape[:2], changed_mask(swapped, target), bounds, crop).max()) < .5:
+            print("RETAKE_REALISM_REPORT=" + json.dumps({"ok": False, "outputs": [], "reason": "no-edit-region"}), flush=True)
+            return 1
     personal = personal_model(args.models_dir)
     renderer = Renderer(
         str(paths["checkpoint"]), vae=str(paths["vae"]), faceid_dir=str(paths["faceid"]),
@@ -133,6 +138,12 @@ def main() -> int:
                         raise OSError("Alt yüz gerçekçilik sonucu yazılamadı.")
                     outputs.append({"path": str(hybrid), "identity_scale": identity_scale,
                                     "strength": strength, "lower_face_only": True, "blend": blend})
+                texture = lower_face_texture_hybrid(swapped, rendered, points)
+                if not np.array_equal(texture, swapped):
+                    texture_path = args.out_dir / f"realism-{index}-lower-texture.png"
+                    if cv2.imwrite(str(texture_path), texture):
+                        outputs.append({"path": str(texture_path), "identity_scale": identity_scale,
+                                        "strength": strength, "lower_face_only": True, "blend_mode": "texture"})
         except Exception as error:
             failures.append({"plan": index, "type": type(error).__name__, "message": str(error)[:300]})
             print(f"[Gerçekçilik] Aday {index} atlandı: {error}", file=sys.stderr, flush=True)

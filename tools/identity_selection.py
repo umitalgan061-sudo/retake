@@ -19,6 +19,19 @@ def _weighted(indices: Sequence[int], weights: Sequence[int]) -> tuple[int, ...]
     return tuple(index for index in indices for _ in range(int(weights[index])))
 
 
+def _valid_medians(values, count):
+    return (isinstance(values, (list, tuple)) and len(values) == count
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(v) and -1 <= v <= 1 for v in values))
+
+
+def _outliers(report, count):
+    values = report.get("outlier_indices", ())
+    if not isinstance(values, (tuple, list, set)):
+        return set()
+    return {i for i in values if type(i) is int and 0 <= i < count}
+
+
 def plan_identity_source_sets(
     weights: Sequence[int],
     identity_report: dict[str, Any],
@@ -40,12 +53,11 @@ def plan_identity_source_sets(
     pools: list[tuple[str, tuple[int, ...]]] = [("all-25", full)]
     medians = identity_report.get("reference_median_similarities")
     if (
-        not isinstance(medians, list) or len(medians) != count
-        or any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in medians)
+        not _valid_medians(medians, count)
     ):
         return pools
 
-    excluded = set(identity_report.get("outlier_indices", ()))
+    excluded = _outliers(identity_report, count)
     accepted = [i for i in range(count) if i not in excluded]
     # A coherent subset should contain enough diverse examples to avoid
     # turning one distinctive expression / age into the universal identity.
@@ -70,7 +82,7 @@ def plan_identity_source_sets(
     )
     trusted = sorted(sorted_consensus[:consensus_size])
     consensus = _weighted(trusted, weights)
-    if len(trusted) < count and consensus != full:
+    if len(trusted) < count and all(pool != consensus for _, pool in pools):
         pools.append(("consensus", consensus))
 
     if (
@@ -118,12 +130,12 @@ def select_texture_reference(
     count = len(weights)
     medians = identity_report.get("reference_median_similarities")
     if (
-        not isinstance(medians, list) or len(medians) != count
-        or any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in medians)
+        not _valid_medians(medians, count)
         or count < 6
+        or any(type(w) is not int or not 1 <= w <= 3 for w in weights)
     ):
         return None
-    outliers = set(identity_report.get("outlier_indices", ()))
+    outliers = _outliers(identity_report, count)
     accepted = [i for i in range(count) if i not in outliers and i != excluded_index]
     if not accepted:
         return None

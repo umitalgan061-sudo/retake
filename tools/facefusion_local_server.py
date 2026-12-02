@@ -41,7 +41,7 @@ try:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -68,7 +68,7 @@ except ImportError:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -153,7 +153,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261127-r13"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261202-r14"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -955,25 +955,19 @@ def naturalness_keeps(candidate: float | None, current: float | None, slack: flo
 
 
 def final_naturalness(target_path: Path, final_path: Path, face_bounds: dict[str, float]) -> dict[str, Any]:
-    """Naturalness report of the finished crop (RGBA matte over the target)."""
-    import cv2
-    import numpy as np
+    """Measure the exact visible preblended RGB, not a second alpha blend."""
     try:
         try:
             from .photo_naturalness import naturalness
+            from .ultra_quality import read_delivered_pair
         except ImportError:
             from photo_naturalness import naturalness
-        target = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
-        final = cv2.imread(str(final_path), cv2.IMREAD_UNCHANGED)
-        if target is None or final is None or final.shape[:2] != target.shape[:2]:
+            from ultra_quality import read_delivered_pair
+        target, color = read_delivered_pair(target_path, final_path)
+        if target is None or color is None or target.shape != color.shape:
             return {"score": None, "checks": {}}
-        if final.ndim == 3 and final.shape[2] == 4:
-            alpha = final[:, :, 3]
-            weight = alpha[:, :, None].astype(np.float32) / 255.0
-            color = np.clip(final[:, :, :3] * weight + target * (1.0 - weight), 0, 255).astype(np.uint8)
-            return naturalness(color, target, region=_face_box(face_bounds))
-        return naturalness(final[:, :, :3], target, region=_face_box(face_bounds))
-    except Exception as error:  # informative only
+        return naturalness(color, target, region=_face_box(face_bounds))
+    except Exception as error:
         print(f"Gerçeklik ölçümü atlandı: {error}", flush=True)
         return {"score": None, "checks": {}}
 
@@ -1099,17 +1093,39 @@ def run_realism(
             except json.JSONDecodeError:
                 report = None
             break
-    if completed.returncode != 0 or not report or not report.get("ok"):
+    if completed.returncode != 0 or not isinstance(report, dict) or report.get("ok") is not True:
         detail = (completed.stderr or completed.stdout or "").strip().splitlines()[-3:]
         print(f"[Gerçekçilik] Başarısız (kod {completed.returncode}): {' | '.join(detail)}", flush=True)
         return []
+    outputs = validated_realism_outputs(report, temp_dir / "realism")
     print(
-        f"[Gerçekçilik] {len(report['outputs'])} sürüm üretildi ({report.get('device')}, "
+        f"[Gerçekçilik] {len(outputs)} sürüm üretildi ({report.get('device')}, "
         f"{'kişisel model' if report.get('personal') else 'genel model + kimlik'}, "
         f"yükleme {report.get('load_seconds')} sn, işleme {report.get('render_seconds')} sn).",
         flush=True
     )
-    return [Path(item["path"]) for item in report["outputs"] if Path(item["path"]).is_file()]
+    return outputs
+
+
+def validated_realism_outputs(report, output_dir):
+    """Accept only distinct PNG paths inside this job's own output folder."""
+    root = output_dir.resolve()
+    rows = report.get("outputs") if isinstance(report, dict) else None
+    if not isinstance(rows, list):
+        return []
+    output = []
+    for item in rows[:32]:
+        try:
+            raw = item.get("path") if isinstance(item, dict) else None
+            if not isinstance(raw, str) or not raw:
+                continue
+            path = Path(raw).resolve()
+            if path.parent != root or path.suffix.lower() != ".png" or not path.is_file() or path in output:
+                continue
+            output.append(path)
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return output
 
 
 def head_fitted_landmarks(
@@ -1126,6 +1142,23 @@ def head_fitted_landmarks(
     return [[cx + (x - cx) * scale_x, cy + (y - cy) * scale_y] for x, y in landmarks]
 
 
+def ranked_realism_renders(base_similarity, renders, similarities, limit=3):
+    """Bound retry work to distinct, finite, identity-eligible render paths."""
+    if (not isinstance(base_similarity, (int, float)) or isinstance(base_similarity, bool)
+            or not math.isfinite(base_similarity) or not -1 <= base_similarity <= 1):
+        return []
+    ranked = sorted(((path, float(value)) for path, value in zip(renders, similarities)
+                     if isinstance(value, (int, float)) and not isinstance(value, bool)
+                     and math.isfinite(value) and -1 <= value <= 1
+                     and value >= base_similarity - REALISM_MAX_IDENTITY_LOSS),
+                    key=lambda row: row[1], reverse=True)
+    distinct = []
+    for row in ranked:
+        if not any(row[0] == previous[0] for previous in distinct):
+            distinct.append(row)
+    return distinct[:max(0, limit)]
+
+
 def choose_realism_render(
     base_similarity: float | None,
     renders: list[Path],
@@ -1136,15 +1169,8 @@ def choose_realism_render(
     Without a score for the FaceFusion result nothing can be verified, so no
     render is used.
     """
-    if base_similarity is None:
-        return None
-    scored = [(value, path) for path, value in zip(renders, similarities) if value is not None]
-    if not scored:
-        return None
-    best_value, best_path = max(scored, key=lambda item: item[0])
-    if best_value < base_similarity - REALISM_MAX_IDENTITY_LOSS:
-        return None
-    return best_path, best_value
+    ranked = ranked_realism_renders(base_similarity, renders, similarities, limit=1)
+    return ranked[0] if ranked else None
 
 
 def apply_realism_render(final_output: Path, render_path: Path) -> None:
@@ -1352,6 +1378,20 @@ def blend_lower_face(
         options["shading_strength"] = shading_strength
     options["harmonize_strength"] = HARMONIZE_STRENGTH if harmonize_strength is None else harmonize_strength
     composite, alpha = seamless_face_composite(target, result, face_bounds, **options)
+    # The global texture match can soften a correctly transplanted real beard
+    # when the old target had less facial hair. Recover only measured reference
+    # microcontrast in the inner lower face, before the candidate is scored.
+    if used_real_face and real_face is not None and real_face.get("mode") == "lower":
+        try:
+            try:
+                from .lower_face_transfer import lower_face_mask, restore_reference_microtexture
+            except ImportError:
+                from lower_face_transfer import lower_face_mask, restore_reference_microtexture
+            points = np.asarray(real_face["targetLandmarks"], np.float32)
+            region = lower_face_mask(points, points, target.shape[:2], face_width)
+            composite = restore_reference_microtexture(composite, result, region, alpha, face_width)
+        except (ValueError, TypeError, KeyError, cv2.error) as error:
+            print(f"[Retake] Alt yüz mikro doku geri kazanımı atlandı: {type(error).__name__}.", flush=True)
     if beard is not None:
         try:
             from .retake_appearance import match_beard
@@ -2033,6 +2073,42 @@ def process_swap(
         reference_level=identity_report.get("photo_level_similarity")
         finish_floor=advance_finishing_floor(None,result_similarity,reference_level,before_similarity)
         used_realism = False
+        # Establish a cumulative visual anchor. Optional finishing cannot
+        # spend a fresh seam/grain regression allowance at every stage.
+        visual_anchor = final_naturalness(target_path, final_output, metadata["faceBounds"])
+        visual_current = visual_anchor
+        def finishing_reference_fit(path):
+            if not real_face:
+                return None
+            try:
+                _, fit = reference_evidence_file(target_path, path, metadata["faceBounds"],
+                                                 metadata.get("targetLandmarks"), real_face)
+                return fit
+            except Exception as error:
+                print(f"[Retake] Son düzenleme referans ölçümü atlandı: {type(error).__name__}.", flush=True)
+                return None
+        appearance_anchor = finishing_reference_fit(final_output)
+        appearance_current = appearance_anchor
+        finishing_measurements = {}
+        def finishing_visual_ok(candidate_path):
+            proposed = final_naturalness(target_path, candidate_path, metadata["faceBounds"])
+            for baseline in (visual_anchor, visual_current):
+                ok, reason = finishing_visual_guard(baseline, proposed)
+                if not ok:
+                    print(f"[Retake] Son düzenleme görsel kontrolü: {reason}; önceki görüntü korundu.", flush=True)
+                    return False
+            fit = finishing_reference_fit(candidate_path)
+            if not all(reference_appearance_keeps(base, fit) for base in (appearance_anchor, appearance_current)):
+                print("[Retake] Son düzenleme sakal/çene referans uyumunu düşürdü; önceki görüntü korundu.", flush=True)
+                return False
+            finishing_measurements[candidate_path] = (proposed, fit)
+            return True
+        def advance_visual(candidate_path):
+            # Only called after copying a previously verified immutable
+            # candidate. Reuse measurements of those exact bytes.
+            nonlocal visual_current, appearance_current
+            visual_current, appearance_current = finishing_measurements[candidate_path]
+            finishing_measurements.clear()
         render_scores = scores[len(rescue_candidates):-1]
         # ArcFace alone can reward an uncanny, waxy, over-sharpened or clipped
         # diffusion face. Retain only candidates that preserve natural cheek
@@ -2053,10 +2129,15 @@ def process_swap(
                 acceptable_scores.append(render_score)
             else:
                 print(f"Gerçekçilik adayı elendi ({render_path.name}): {reason}.", flush=True)
-        chosen = choose_realism_render(result_similarity, acceptable_renders, acceptable_scores)
-        if chosen is not None:
-            render_path, render_similarity = chosen
-            merged_render=temp_dir/"retake-verified-realism.png"
+        realism_ranked = ranked_realism_renders(result_similarity, acceptable_renders, acceptable_scores)
+        realism_merge_attempts = 0
+        realism_status = ("not-configured" if not realism else "no-output" if not renders
+                          else "quality-rejected" if not acceptable_renders
+                          else "identity-rejected" if not realism_ranked else "merge-rejected")
+        for render_path, render_similarity in realism_ranked:
+            realism_merge_attempts += 1
+            merged_render = temp_dir / ("retake-verified-realism.png" if realism_merge_attempts == 1
+                                        else f"retake-verified-realism-{realism_merge_attempts}.png")
             try:
                 shutil.copyfile(final_output,merged_render)
                 apply_realism_render(merged_render,render_path)
@@ -2064,21 +2145,25 @@ def process_swap(
                 if (merged_score is not None
                         and merged_score>=finish_floor
                         and check_detail_gate(target_path,merged_render,metadata["faceBounds"])[0]
-                        and measure_final_face_edit(target_path,merged_render,metadata["faceBounds"])["meaningful"]):
+                        and measure_final_face_edit(target_path,merged_render,metadata["faceBounds"])["meaningful"]
+                        and finishing_visual_ok(merged_render)):
                     shutil.copyfile(merged_render,final_output)
                     print(f"Fotoğraf gerçekçiliği doğrulandı: {result_similarity:.3f} → {merged_score:.3f}.",flush=True)
                     result_similarity=merged_score
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(merged_render)
                     used_realism=True
+                    realism_status = "accepted"
+                    advance_visual(merged_render)
+                    break
                 else:
                     print("[Retake] Birleştirilmiş gerçekçilik adayı doğrulanamadı; önceki sonuç korundu.",flush=True)
             except (ValueError,OSError,RuntimeError,cv2.error) as error:
                 print(f"[Retake] Gerçekçilik birleştirmesi atlandı: {type(error).__name__}",flush=True)
-        elif renders:
+        if renders and not used_realism:
             listed = ", ".join("—" if value is None else f"{value:.3f}" for value in render_scores)
             print(
-                "Fotoğraf gerçekçiliği kullanılmadı: kimlik benzerliği seçilen sonucun altında kaldı "
+                "Fotoğraf gerçekçiliği kullanılmadı: " + realism_status + " "
                 f"({listed}; FaceFusion {result_similarity:.3f}).",
                 flush=True
             )
@@ -2166,7 +2251,8 @@ def process_swap(
                             delta > .001 or (detail_delta is not None and detail_delta > .06)
                             or (skin_gain is not None and skin_gain > .05 and detail_delta is not None and detail_delta >= -.01)
                         ):
-                            nim_candidates.append((value, detail or 0., model, candidate, strength, delta, detail_delta, blend_mode, skin_gain))
+                            if finishing_visual_ok(candidate):
+                                nim_candidates.append((value, detail or 0., model, candidate, strength, delta, detail_delta, blend_mode, skin_gain))
                     if model == flux_model and flux_delta is None:
                         flux_status = "identity-unmeasured"
                 except Exception as error:
@@ -2185,6 +2271,7 @@ def process_swap(
                     flux_skin_gain = skin_gain
                 elif any(row[2] == flux_model for row in nim_candidates):
                     flux_status = "candidate-not-selected"
+                advance_visual(path)
                 print(f"[NIM] Ölçümlerle kabul edilen yerel aday: {nim_used}", flush=True)
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
@@ -2212,8 +2299,11 @@ def process_swap(
                 )
                 if accepted_fine and fine_score < finish_floor:
                     accepted_fine, fine_decision = False, "identity-loss"
+                if accepted_fine and not finishing_visual_ok(fine_path):
+                    accepted_fine, fine_decision = False, "visual-regression"
                 if accepted_fine:
                     shutil.copyfile(fine_path, final_output)
+                    advance_visual(fine_path)
                     result_similarity = fine_score
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(fine_path)
@@ -2257,12 +2347,13 @@ def process_swap(
             )
             if rim_stats.get("corrected_pixels", 0) > 0 and centroid:
                 corrected_score = score_visible([rim_candidate])[0]
-                if corrected_score is not None and corrected_score >= max(result_similarity - 0.004,finish_floor) and check_detail_gate(target_path, rim_candidate, metadata["faceBounds"])[0]:
+                if corrected_score is not None and corrected_score >= max(result_similarity - 0.004,finish_floor) and check_detail_gate(target_path, rim_candidate, metadata["faceBounds"])[0] and finishing_visual_ok(rim_candidate):
                     shutil.copyfile(rim_candidate, final_output)
                     result_similarity = corrected_score
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(rim_candidate)
                     rim_cleaned = True
+                    advance_visual(rim_candidate)
                     print(
                         f"[Retake] Koyu yüz konturu temizlendi "
                         f"({rim_stats['corrected_pixels']:.0f} piksel; "
@@ -2282,7 +2373,7 @@ def process_swap(
         try:
             before_seam = final_naturalness(target_path, final_output, metadata["faceBounds"])
             border = before_seam.get("checks", {}).get("border")
-            if centroid and isinstance(border, (float, int)) and border < 70:
+            if centroid and isinstance(border, (float, int)) and border < 80:
                 seam_path = temp_dir / "retake-upper-seam.png"
                 seam_report = upper_seam_candidate_file(target_path, final_output, seam_path, metadata["faceBounds"])
                 upper_seam_status = seam_report.get("stage", "not-examined")
@@ -2292,12 +2383,14 @@ def process_swap(
                     if upper_seam_quality_guard(before_seam, after_seam):
                         seam_score = score_visible([seam_path])[0]
                         if (seam_score is not None and seam_score >= max(result_similarity - .002, finish_floor)
-                                and check_detail_gate(target_path, seam_path, metadata["faceBounds"])[0]):
+                                and check_detail_gate(target_path, seam_path, metadata["faceBounds"])[0]
+                                and finishing_visual_ok(seam_path)):
                             shutil.copyfile(seam_path, final_output)
                             result_similarity = seam_score
                             finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                             verified_probe = visible_probes.get(seam_path)
                             upper_seam_status = "applied"
+                            advance_visual(seam_path)
                             upper_seam_gain = float(after_seam["checks"]["border"]) - float(border)
                 print(f"[Retake] Üst yüz geçişi: {upper_seam_status}; kenar kazanımı={upper_seam_gain}.", flush=True)
         except Exception as error:
@@ -2314,12 +2407,13 @@ def process_swap(
                 neck_status, neck_pixels = neck_candidate_file(target_path, final_output, neck_path, metadata['faceBounds'], metadata.get('targetLandmarks'))
                 if neck_status == 'applied':
                     neck_score = score_visible([neck_path])[0]
-                    if neck_score is not None and neck_score >= max(result_similarity - .001,finish_floor) and check_detail_gate(target_path, neck_path, metadata['faceBounds'])[0]:
+                    if neck_score is not None and neck_score >= max(result_similarity - .001,finish_floor) and check_detail_gate(target_path, neck_path, metadata['faceBounds'])[0] and finishing_visual_ok(neck_path):
                         neck_evidence = neck_delivery_evidence(target_path,final_output,neck_path,metadata["faceBounds"])
                         shutil.copyfile(neck_path, final_output)
                         result_similarity = neck_score
                         finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                         verified_probe=visible_probes.get(neck_path)
+                        advance_visual(neck_path)
                     else:
                         neck_status, neck_pixels = 'quality-rejected', 0
             except Exception as error:
@@ -2368,19 +2462,6 @@ def process_swap(
             + (f", orijinal {before_similarity:.3f}" if before_similarity is not None else ""),
             flush=True
         )
-        try:
-            detail_score, detail_regions = check_photo_detail(
-                target_path, final_output, metadata["faceBounds"]
-            )
-        except Exception as error:
-            detail_score, detail_regions = None, {}
-            print(f"[Ultra] Bölgesel doku ölçümü atlandı: {error}", flush=True)
-        if detail_score is not None:
-            print(
-                f"[Ultra] Göz/burun/ağız/alt yüz detay korunumu: {detail_score:.3f}; "
-                f"bölgesel oranlar={detail_regions}.",
-                flush=True
-            )
         # The RGB has already been feathered and blended. Soft alpha is an
         # internal matte, not display opacity: browser canvas premultiplication
         # loses RGB precision at tiny alpha, causing colored contour lines.
@@ -2394,6 +2475,8 @@ def process_swap(
             portrait_evidence, reference_appearance = {}, None
         accepted, reason, detail_score, detail_regions = check_detail_gate(target_path, final_output, metadata["faceBounds"])
         detail_gate_status = reason if accepted else "failed:" + reason
+        if detail_score is not None:
+            print(f"[Ultra] Göz/burun/ağız/alt yüz detay korunumu: {detail_score:.3f}; bölgesel oranlar={detail_regions}.", flush=True)
         if not accepted:
             print("Uyarı: son fotoğraf bölgesel ayrıntı kontrolünü geçemedi (" + reason
                   + "); daha iyi bir aday yoktu, sonuç etiketlenerek teslim ediliyor.", flush=True)
@@ -2484,7 +2567,10 @@ def process_swap(
             "X-Retake-Texture-Source": chosen_texture,
             "X-Retake-Compositing": "preblended",
             "X-Retake-Alpha-Transport": "binary",
-            "X-Retake-Realism": "on" if used_realism else ("off" if realism else "unavailable")
+            "X-Retake-Realism": "on" if used_realism else ("off" if realism else "unavailable"),
+            "X-Retake-Realism-Status": realism_status,
+            "X-Retake-Realism-Outputs": str(len(renders)),
+            "X-Retake-Realism-Merge-Attempts": str(realism_merge_attempts)
         }
         print(
             "İşlem tamamlandı: AlphaFace kimlik geçişi + UniFace yüksek frekanslı alt yüz detay "
@@ -2534,7 +2620,7 @@ def diverse_finalists(rows, limit):
             selected.append(row)
     if rows:
         add(rows[0])
-    for measure in (reference_appearance_from_headers, fine_quality_from_headers, score_from_headers):
+    for measure in (reference_appearance_from_headers, fine_quality_from_headers, naturalness_from_headers, score_from_headers):
         measured = [(measure(row[1]), row) for row in rows]
         measured = [(value,row) for value,row in measured if value is not None]
         if len(measured) >= 2 and max(value for value,_ in measured)-min(value for value,_ in measured) > .001:
@@ -2599,6 +2685,32 @@ def engine_stats(pass_cache: Any, cache_start: dict[str, Any] | None,
     except Exception:
         pass
     return ";".join(parts)
+
+
+def summarize_realism_attempts(winner, configured, reports):
+    """Do not confuse a local winner with an uninstalled diffusion engine."""
+    if not configured:
+        return {}
+    allowed = {"accepted", "no-output", "quality-rejected", "identity-rejected",
+               "merge-rejected", "finalist-error", "not-configured"}
+    statuses = [row.get("X-Retake-Realism-Status", "unknown") for row in reports]
+    statuses = [value if value in allowed else "unknown" for value in statuses]
+    def total(key):
+        result = 0
+        for row in reports:
+            try:
+                result += max(0, min(1000, int(row.get(key, "0"))))
+            except (TypeError, ValueError):
+                continue
+        return str(result)
+    used = winner.get("X-Retake-Realism") == "on"
+    return {
+        "X-Retake-Realism": "on" if used else "off",
+        "X-Retake-Realism-Status": "accepted" if used else ("local-winner" if reports else "not-attempted"),
+        "X-Retake-Realism-Finalist-Statuses": ",".join(statuses),
+        "X-Retake-Realism-Outputs": total("X-Retake-Realism-Outputs"),
+        "X-Retake-Realism-Merge-Attempts": total("X-Retake-Realism-Merge-Attempts"),
+    }
 
 
 def run_ultra_search(
@@ -2712,6 +2824,8 @@ def run_ultra_search(
             best_result, best_headers, best_round, best_spec = strongest
 
     local_attempted = set()
+    stale_rounds = 0
+    search_stop = 'grid-or-budget'
     for index, variation in enumerate(schedule):
         if not should_continue_ultra(completed, clock() - started, budget_seconds=depth.search_seconds):
             break
@@ -2746,6 +2860,7 @@ def run_ultra_search(
             print('[Ultra] Adayın kimlik ölçümü geçersiz; doğrulanmış tur sayılmadı.', flush=True)
             continue
         completed += 1
+        previous_spec, previous_peak = best_spec, peak_identity
         round_scores[variation] = identity
         observations.append((variation, headers))
         records.append(((variation, None), headers))
@@ -2763,6 +2878,11 @@ def run_ultra_search(
             )
         if collect_finalists:
             finalists = retain_judge_finalists(finalists, (image, headers, round_number), peak_identity)
+        stale_rounds = stale_rounds + 1 if best_spec == previous_spec and peak_identity <= previous_peak + .001 else 0
+        if best_headers is not None and adaptive_search_stop(best_headers, depth.name, completed, stale_rounds):
+            search_stop = 'verified-convergence'
+            print('[Ultra] Kimlik ve tüm görsel ölçümler yeterli; ek grid turu durduruldu.', flush=True)
+            break
 
     if best_result is None or best_headers is None:
         learn()
@@ -2783,7 +2903,7 @@ def run_ultra_search(
         planner = RefinePlanner(
             best_spec[1] or FACE_SWAP_VARIATIONS[base_variation],
             tried=[FACE_SWAP_VARIATIONS[variation] for variation in round_scores],
-            budget=depth.refinements
+            budget=depth.refinements, diagonal=depth.name == "max"
         )
         refine_started = clock()
         while clock() - refine_started < depth.refine_seconds:
@@ -2839,6 +2959,7 @@ def run_ultra_search(
     flux_diagnostics = {}
     finalist_attempts = 0
     realism_finalists = 0
+    realism_reports = []
     editor_attempted = set()
     if has_realism or has_nim:
         specs = finalist_specs(records, best_spec, peak_identity, max(1, depth.realism_finalists))
@@ -2862,6 +2983,8 @@ def run_ultra_search(
                     )
                 finally:
                     timing["realism"].append(clock() - step_started)
+                if has_realism:
+                    realism_reports.append(upgraded_headers)
                 outcome = upgraded_headers.get("X-Retake-FLUX-Status", flux_outcome)
                 diagnostics = {key: value for key, value in upgraded_headers.items() if key.startswith("X-Retake-FLUX-") and key != "X-Retake-FLUX-Status"}
                 upgraded_identity = verified_candidate_score(upgraded_headers)
@@ -2887,6 +3010,8 @@ def run_ultra_search(
                 # Realism is optional: preserve a previously verified result.
                 if flux_outcome == "not-attempted":
                     flux_outcome = "finalist-error"
+                if has_realism:
+                    realism_reports.append({"X-Retake-Realism-Status": "finalist-error"})
                 print(f"[Ultra] Finalist gerçekçilik atlandı: {error}", flush=True)
 
     # An under-target result deserves a bounded second search, not lower
@@ -2959,6 +3084,11 @@ def run_ultra_search(
                     if flux_outcome == "accepted":
                         flux_outcome = "finalist-not-selected"
                     flux_diagnostics = {key: value for key, value in candidate_headers.items() if key.startswith("X-Retake-FLUX-") and key != "X-Retake-FLUX-Status"}
+                if not local_only:
+                    skip_flux_once = defer_flux_retry(
+                        candidate_headers.get("X-Retake-FLUX-Status", ""),
+                        candidate_headers
+                    )
                 keep_identity_anchor()
                 if collect_finalists:
                     finalists = retain_judge_finalists(finalists, (candidate_image, candidate_headers, ULTRA_VARIATIONS.index(variation) + 1), peak_identity)
@@ -3077,11 +3207,13 @@ def run_ultra_search(
         flux_diagnostics = {k:v for k,v in best_headers.items() if k.startswith("X-Retake-FLUX-") and k != "X-Retake-FLUX-Status"}
     elif flux_outcome == "accepted" and best_headers.get("X-Retake-FLUX-Status") != "accepted":
         flux_outcome = "finalist-not-selected"
+    realism_summary = summarize_realism_attempts(best_headers, has_realism, realism_reports)
     target = identity_aspiration(best_headers)
     gain = identity_gain(best_headers)
     final = {
         **best_headers,
         **flux_diagnostics,
+        **realism_summary,
         "X-Retake-Finalist-Attempts": str(finalist_attempts),
         "X-Retake-Extra-Search-Reasons": ",".join(extra_reasons),
         "X-Retake-Identity-Aspiration": "" if target is None else f"{target:.4f}",
@@ -3096,6 +3228,7 @@ def run_ultra_search(
         "X-Retake-Ultra": "on",
         "X-Retake-Ultra-Rounds": str(completed),
         "X-Retake-Ultra-Attempted": str(attempted),
+        "X-Retake-Ultra-Search-Stop": search_stop,
         "X-Retake-Ultra-Peak-Identity": str(max(peak_identity, score_from_headers(best_headers))),
         "X-Retake-Ultra-Winner": str(best_round),
         "X-Retake-Ultra-Elapsed": str(round(clock() - started, 1)),
@@ -3371,7 +3504,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Schedule, X-Retake-Ultra-Order, X-Retake-Calibration-Samples, "
             "X-Retake-Pixel-Boost, X-Retake-Face-Enhancer, X-Retake-Identity-Weighted-Votes, "
             "X-Retake-Variation, X-Retake-Similarity, X-Retake-Similarity-Before, X-Retake-Real-Face, "
-            "X-Retake-Realism, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
+            "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
             "X-Retake-Identity-Source, X-Retake-Texture-Source, "
             "X-Retake-Quality-Revision, X-Retake-Identity-Pixel-Scope, X-Retake-Finishing-Floor, X-Retake-Ultra, X-Retake-Ultra-Rounds, X-Retake-Ultra-Attempted, X-Retake-Ultra-Peak-Identity, X-Retake-Ultra-Winner, X-Retake-Ultra-Elapsed, "
             "X-Retake-Detail-Score, X-Retake-Detail-Regions, X-Retake-Regional-Edit, X-Retake-Input-Preparation, X-Retake-Lower-Texture, X-Retake-Reference-Appearance, X-Retake-Neck-Status, X-Retake-Neck-Pixels, X-Retake-Neck-Evidence, X-Retake-Rim-Cleanup, X-Retake-Rim-Fraction, X-Retake-Upper-Seam, X-Retake-Upper-Seam-Border-Gain, "
@@ -3384,7 +3517,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, "
             "X-Retake-Fine-Quality, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
         )

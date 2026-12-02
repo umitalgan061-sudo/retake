@@ -498,7 +498,9 @@ def defer_flux_retry(outcome, diagnostics):
     if raw_skin in ("", None):
         # The explicit insufficient-detail outcome plus two measured near-zero
         # deltas warrants a local attempt; missing skin is not a measured gain.
-        return abs(identity) <= .001 and 0 <= detail <= .001
+        # A pair of zero values may be an uninitialized report. Require
+        # a nonzero measured detail delta before acting without skin evidence.
+        return abs(identity) <= .001 and 0 < detail <= .001
     try:
         skin = float(raw_skin)
     except (TypeError,ValueError):

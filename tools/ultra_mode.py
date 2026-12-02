@@ -597,7 +597,7 @@ class RefinePlanner:
     """Compass search: keep a direction while it wins, halve the step when
     every neighbour has been measured. Pure bookkeeping, no image work."""
 
-    def __init__(self, start: Any, tried: Any = (), budget: int = 0) -> None:
+    def __init__(self, start: Any, tried: Any = (), budget: int = 0, *, diagonal: bool = False) -> None:
         best = normalize_refinement(start)
         if best is None:
             # Grid variants may sit outside the refinement box; clamp once.
@@ -614,13 +614,14 @@ class RefinePlanner:
             self.tried.add((round(weight, 2), round(detail, 3), round(head, 3)))
         self.budget = max(0, int(budget))
         self.used = 0
+        self.directions = REFINE_DIRECTIONS + (((1, 1), (-1, -1), (1, -1), (-1, 1)) if diagonal else ())
         self.direction = 0
         self.scale = 1.0
         self._pending: tuple[tuple[float, float, float], int] | None = None
 
     def _step(self, index: int) -> tuple[float, float, float]:
         weight, detail, head = self.best
-        d_sign, h_sign = REFINE_DIRECTIONS[index]
+        d_sign, h_sign = self.directions[index]
         return (
             weight,
             round(_clamp(detail + d_sign * REFINE_DETAIL_STEP * self.scale, REFINE_DETAIL_RANGE), 3),
@@ -631,8 +632,8 @@ class RefinePlanner:
         if self.used >= self.budget:
             return None
         while self.scale >= REFINE_MIN_SCALE:
-            for offset in range(len(REFINE_DIRECTIONS)):
-                index = (self.direction + offset) % len(REFINE_DIRECTIONS)
+            for offset in range(len(self.directions)):
+                index = (self.direction + offset) % len(self.directions)
                 candidate = self._step(index)
                 if candidate not in self.tried:
                     self.tried.add(candidate)
@@ -651,7 +652,7 @@ class RefinePlanner:
             self.best = candidate
             self.direction = index  # momentum: try further the same way
         else:
-            self.direction = (index + 1) % len(REFINE_DIRECTIONS)
+            self.direction = (index + 1) % len(self.directions)
 
 
 def with_refinement(parsed: tuple, variation: int, params: Any = None,
@@ -686,7 +687,7 @@ def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count:
     specs = [best_spec]
     remaining = [
         (spec, headers) for spec, headers in records
-        if spec != best_spec and score_from_headers(headers) is not None
+        if spec != best_spec and verified_candidate_score(headers) is not None
         and identity_acceptable(headers, peak_identity)
     ]
     # Spend a limited expensive realism pass on a genuinely distinct
@@ -695,7 +696,9 @@ def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count:
     incumbent = next((headers for spec,headers in records if spec == best_spec), {})
     if is_identity_sufficient(incumbent):
         remaining = [(spec,h) for spec,h in remaining if is_identity_sufficient(h)]
-    for measure in (reference_appearance_from_headers, fine_quality_from_headers):
+    for measure, minimum_gain in ((reference_appearance_from_headers, .075),
+                                  (fine_quality_from_headers, .075),
+                                  (naturalness_from_headers, 5.0)):
         if len(specs) >= count or not remaining:
             break
         baseline = measure(incumbent)
@@ -704,7 +707,7 @@ def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count:
         measured = [(measure(h),spec) for spec,h in remaining if measure(h) is not None]
         if measured:
             value,spec = max(measured,key=lambda row:row[0])
-            if value > baseline + .075:
+            if value > baseline + minimum_gain:
                 specs.append(spec)
                 remaining = [item for item in remaining if item[0]!=spec]
     while remaining and len(specs) < count:
@@ -842,6 +845,27 @@ def plan_extra_spec(round_scores, winner_spec, grid, records, attempted, editor_
 # vote. These are engineering guard bands, not calibrated identity scores.
 JURY_MAX_QUALITY_LOSS = .12
 JURY_MAX_RIM_INCREASE = .06
+
+def finishing_visual_guard(before, after):
+    """Optional finishing may improve one feature but not sacrifice another.
+
+    Compare only valid measured evidence; an established measurement must
+    remain available. No-op and identity gates are separate mandatory checks.
+    """
+    def valid(value):
+        return (isinstance(value, (int, float)) and not isinstance(value, bool)
+                and math.isfinite(value) and 0 <= value <= 100)
+    before, after = before or {}, after or {}
+    old, new = before.get("score"), after.get("score")
+    if valid(old) and (not valid(new) or new < old - 4):
+        return False, "naturalness"
+    old_checks, new_checks = before.get("checks") or {}, after.get("checks") or {}
+    for key, tolerance in (("border", 6), ("grain", 8), ("detail", 8), ("tone", 8), ("light", 8)):
+        old, new = old_checks.get(key), new_checks.get(key)
+        if valid(old) and (not valid(new) or new < old - tolerance):
+            return False, key
+    return True, "passed"
+
 
 def judge_quality_guard(candidate, incumbent):
     """Check local measurements before allowing an advisory jury switch.

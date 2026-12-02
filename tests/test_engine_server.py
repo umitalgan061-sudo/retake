@@ -506,6 +506,19 @@ class CachedPipelineTest(unittest.TestCase):
         self.assertEqual(self.scored[0], [1.0, 0.0], "scored against the cached centroid")
         self.assertEqual(kept["X-Retake-Variation"], "1")
 
+    def test_the_reshaped_twin_of_an_identity_winner_is_preferred_when_it_costs_little(self):
+        jaw = {"controls": [{"from": [195.0, 370.0], "to": [195.0, 388.0]}], "anchors": [[195.0, 200.0]]}
+        self.candidate_scores = {"retake-identity-only.png": 0.90, "retake-identity-jaw.png": 0.898}
+        headers = self.run_swap(0, [], jaw)
+        self.assertEqual(headers["X-Retake-Shape-Twin"], "applied")
+        self.assertEqual(headers["X-Retake-Identity-Selection"], "identity-jaw")
+        self.candidate_scores = {"retake-identity-only.png": 0.90, "retake-identity-jaw.png": 0.88}
+        headers = self.run_swap(0, [], jaw)
+        self.assertEqual(headers["X-Retake-Shape-Twin"], "kept-unshaped")
+        self.assertEqual(headers["X-Retake-Identity-Selection"], "identity-only")
+        self.candidate_scores = {"retake-identity-only.png": 0.90}
+        self.assertEqual(self.run_swap(0, [])["X-Retake-Shape-Twin"], "none", "no shape plan, no twin")
+
     def test_realism_render_is_used_when_it_keeps_the_identity(self):
         stages = []
         self.render_scores = [0.70, 0.79]

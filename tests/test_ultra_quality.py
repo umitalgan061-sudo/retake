@@ -259,3 +259,18 @@ class DeliveredQualityEvidenceTest(unittest.TestCase):
             self.assertEqual(quality,1.0)
             self.assertTrue(all(v==1.0 for v in ratios.values()))
             self.assertTrue(all(v==0 for v in regional_edit_statistics(a,b,bounds).values()))
+
+
+class ShapeTwinRuleTest(unittest.TestCase):
+    def test_twin_rule(self):
+        from tools import facefusion_local_server as srv
+        self.assertTrue(srv.prefer_shape_twin(0.848, 0.845, 85.0, 84.6))
+        self.assertFalse(srv.prefer_shape_twin(0.848, 0.841, 85.0, 86.0), "more than 0.004 ArcFace")
+        self.assertFalse(srv.prefer_shape_twin(0.848, 0.848, 85.0, 82.0), "more than 2 naturalness points")
+        self.assertTrue(srv.prefer_shape_twin(0.848, 0.849, None, None))
+        self.assertFalse(srv.prefer_shape_twin(0.848, 0.846, None, None), "unmeasured naturalness needs no loss")
+        self.assertFalse(srv.prefer_shape_twin(None, 0.9, 80.0, 80.0))
+        self.assertTrue(srv.has_face_geometry({"controls": [{"from": [0, 0], "to": [0, 5]}]}, 1.0))
+        self.assertFalse(srv.has_face_geometry({"controls": []}, 1.0))
+        self.assertFalse(srv.has_face_geometry(None, 1.0))
+        self.assertFalse(srv.has_face_geometry({"controls": [1]}, 0.0))

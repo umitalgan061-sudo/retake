@@ -153,7 +153,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261202-r14"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261202-r15"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -945,6 +945,26 @@ def photo_naturalness_score(composite, target, face_bounds: dict[str, float]) ->
     except Exception as error:  # informative only
         print(f"Gerçeklik ölçümü atlandı: {error}", flush=True)
         return None
+
+
+# A reshaped (head/jaw geometry) twin is preferred unless it clearly costs
+# likeness or realism: the user wants the person's face shape, not only
+# their features on the photo's own face outline.
+SHAPE_TWIN_IDENTITY_SLACK = 0.004
+SHAPE_TWIN_NATURALNESS_SLACK = 2.0
+
+
+def has_face_geometry(jaw_warp, jaw_scale: float) -> bool:
+    return bool(jaw_warp and jaw_warp.get("controls") and jaw_scale > 0)
+
+
+def prefer_shape_twin(score: float | None, twin_score: float | None,
+                      naturalness: float | None, twin_naturalness: float | None) -> bool:
+    if score is None or twin_score is None or twin_score < score - SHAPE_TWIN_IDENTITY_SLACK:
+        return False
+    if naturalness is not None and twin_naturalness is not None:
+        return twin_naturalness >= naturalness - SHAPE_TWIN_NATURALNESS_SLACK
+    return twin_score >= score
 
 
 def naturalness_keeps(candidate: float | None, current: float | None, slack: float = 1.5) -> bool:
@@ -1837,6 +1857,9 @@ def process_swap(
         # approve them, and a significantly worse matte border disqualifies
         # them before candidate selection.
         identity_regional_candidates: list[tuple[str, Path]] = []
+        shape_twins: dict[Path, Path] = {}
+        jaw_candidate_path: Path | None = None
+        shape_twin_status = "none"
         if identity_fallback is not None:
             original_border = float(identity_border_report.get("border", 0.0))
             max_regional_border = max(BORDER_STEP_FLOOR, original_border * 1.15)
@@ -1893,8 +1916,30 @@ def process_swap(
                         min(1.25, jaw_scale)
                     )
                     identity_regional_candidates.append(("identity-jaw", jaw_candidate))
+                    jaw_candidate_path = jaw_candidate
                 except Exception as error:
                     print(f"[Retake] Kimlik üstü çene uyarlaması atlandı: {error}", flush=True)
+            # Face-shape twins: the identity-first candidates are built
+            # without the head/jaw geometry, so a winner among them kept the
+            # photo's own chin and face outline (real GPU job: chin width
+            # 0.79 -> 0.81). Give each its reshaped twin: the jaw/chin
+            # contour moves to the person's, eyes/nose/mouth stay pinned (the
+            # swapper already draws them in the person's proportions). The
+            # whole-head scale is NOT used here: it also stretched those
+            # features and cost ~0.008 ArcFace on a real photo.
+            if has_face_geometry(jaw_warp, jaw_scale):
+                if jaw_candidate_path is not None:
+                    shape_twins[identity_fallback] = jaw_candidate_path
+                for label, source in [item for item in identity_regional_candidates
+                                      if item[0] in ("identity-beard", "identity-full")]:
+                    twin = temp_dir / f"{source.stem}-shaped.png"
+                    try:
+                        shutil.copyfile(source, twin)
+                        reshape_jawline(twin, jaw_warp, metadata["faceBounds"]["width"], jaw_scale)
+                        identity_regional_candidates.append((label, twin))
+                        shape_twins[source] = twin
+                    except Exception as error:
+                        print(f"[Retake] Yüz şekli ikizi atlandı ({label}): {error}", flush=True)
 
         # Photographic realism (optional): re-render the face with a diffusion
         # model steered by the person's ArcFace identity.
@@ -2036,6 +2081,21 @@ def process_swap(
             f"{label}={'—' if score is None else f'{score:.3f}'}/{'—' if nat is None else f'{nat:.0f}'}"
             for (label, _), score, nat in zip(rescue_candidates, candidate_scores, candidate_naturalness)
         ) + " (ArcFace/gerçeklik).", flush=True)
+        twin = shape_twins.get(rescue_candidates[chosen_index][1])
+        if twin is not None:
+            twin_index = next((i for i, item in enumerate(rescue_candidates) if item[1] == twin), None)
+            if twin_index is not None and prefer_shape_twin(
+                candidate_scores[chosen_index], candidate_scores[twin_index],
+                candidate_naturalness[chosen_index], candidate_naturalness[twin_index]
+            ):
+                print(f"Yüz şekli referans kişiye uyarlandı: {rescue_candidates[chosen_index][0]} şekilli ikizi seçildi "
+                      f"(ArcFace {candidate_scores[chosen_index]:.3f} → {candidate_scores[twin_index]:.3f}).", flush=True)
+                chosen_index = twin_index
+                shape_twin_status = "applied"
+            else:
+                shape_twin_status = "kept-unshaped"
+        elif rescue_candidates[chosen_index][1] in shape_twins.values():
+            shape_twin_status = "applied"
         if candidate_scores[chosen_index] is not None:
             best_score = candidate_scores[chosen_index]
         selected_identity = rescue_candidates[chosen_index][0]
@@ -2506,6 +2566,7 @@ def process_swap(
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
             'X-Retake-Self-Fidelity': (f"ssim:{self_test['ssim']:.4f},deltaE:{self_test['delta_e']:.3f}" if self_test else ""),
             'X-Retake-Neck-Status': neck_status,
+            'X-Retake-Shape-Twin': shape_twin_status,
             'X-Retake-Neck-Pixels': str(neck_pixels),
             'X-Retake-Neck-Evidence': neck_evidence,
             'X-Retake-NIM-Editor': nim_used,
@@ -3510,7 +3571,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Detail-Score, X-Retake-Detail-Regions, X-Retake-Regional-Edit, X-Retake-Input-Preparation, X-Retake-Lower-Texture, X-Retake-Reference-Appearance, X-Retake-Neck-Status, X-Retake-Neck-Pixels, X-Retake-Neck-Evidence, X-Retake-Rim-Cleanup, X-Retake-Rim-Fraction, X-Retake-Upper-Seam, X-Retake-Upper-Seam-Border-Gain, "
             "X-Retake-Lower-Face-Transfer, X-Retake-Jaw-Focused, X-Retake-Complete-Identity, "
             "X-Retake-Ultra-Realism-Policy, X-Retake-Face-Changed-Ratio, X-Retake-Face-Mean-Delta, X-Retake-NIM-Editor, "
-            "X-Retake-Naturalness, X-Retake-Naturalness-Checks, X-Retake-Identity-Model, "
+            "X-Retake-Naturalness, X-Retake-Naturalness-Checks, X-Retake-Identity-Model, X-Retake-Shape-Twin, "
             "X-Retake-FLUX-Status, X-Retake-FLUX-Identity-Delta, X-Retake-FLUX-Detail-Delta, X-Retake-FLUX-Strength, X-Retake-FLUX-Blend-Mode, X-Retake-FLUX-Skin-Gain, "
             "X-Retake-Finalist-Attempts, X-Retake-Extra-Search-Reasons, X-Retake-Identity-Aspiration, X-Retake-Identity-Gain, X-Retake-Photo-Balance, X-Retake-Detail-Gate, "
             "X-Retake-NVIDIA-Judge, X-Retake-NVIDIA-Judge-Finalists, X-Retake-NVIDIA-Judge-Retry-Attempts, X-Retake-NVIDIA-Judge-Votes, "

@@ -2139,7 +2139,8 @@ def process_swap(
                           else "identity-rejected" if not realism_ranked else "merge-rejected")
         for render_path, render_similarity in realism_ranked:
             realism_merge_attempts += 1
-            merged_render = temp_dir / f"retake-verified-realism-{realism_merge_attempts}.png"
+            merged_render = temp_dir / ("retake-verified-realism.png" if realism_merge_attempts == 1
+                                        else f"retake-verified-realism-{realism_merge_attempts}.png")
             try:
                 shutil.copyfile(final_output,merged_render)
                 apply_realism_render(merged_render,render_path)

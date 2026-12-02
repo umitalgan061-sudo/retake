@@ -707,3 +707,42 @@ class CumulativeFinishingBudgetTest(unittest.TestCase):
         self.assertAlmostEqual(advance_finishing_floor(None,.90,.89,.90),.898)
         self.assertAlmostEqual(advance_finishing_floor(None,.885,.89,.90),.881)
         self.assertAlmostEqual(advance_finishing_floor(.881,.90,.89,.90),.898)
+
+
+class CumulativeVisualFinishingTest(unittest.TestCase):
+    def test_cannot_hide_grain_or_seam_regression(self):
+        from tools.ultra_mode import finishing_visual_guard
+        base = {"score": 82.4, "checks": {"border": 74, "grain": 71, "light": 93}}
+        self.assertEqual(finishing_visual_guard(base, {"score": 90, "checks": {"border": 66, "grain": 90, "light": 98}}), (False, "border"))
+        self.assertEqual(finishing_visual_guard(base, {"score": 90, "checks": {"border": 85, "grain": 61, "light": 98}}), (False, "grain"))
+        self.assertEqual(finishing_visual_guard(base, {"score": 90, "checks": {"border": 85, "light": 98}}), (False, "grain"))
+        self.assertEqual(finishing_visual_guard(base, {"score": 90, "checks": {"border": 83, "grain": 80, "light": 94}}), (True, "passed"))
+
+    def test_anchor_prevents_cumulative_visual_drift(self):
+        from tools.ultra_mode import finishing_visual_guard
+        anchor = {"score": 90, "checks": {"grain": 90}}
+        step1 = {"score": 89, "checks": {"grain": 84}}
+        step2 = {"score": 88, "checks": {"grain": 78}}
+        self.assertTrue(finishing_visual_guard(anchor, step1)[0])
+        self.assertTrue(finishing_visual_guard(step1, step2)[0])
+        self.assertFalse(finishing_visual_guard(anchor, step2)[0])
+
+    def test_diagonal_refinement_explores_coupled_parameters(self):
+        from tools.ultra_mode import RefinePlanner
+        start = (1., .20, .75)
+        planner = RefinePlanner(start, budget=8, diagonal=True)
+        seen = []
+        for _ in range(8):
+            params = planner.next()
+            self.assertIsNotNone(params)
+            seen.append(params)
+            planner.feedback(params, False)
+        self.assertEqual(len(set(seen)), 8)
+        self.assertTrue(any(p[1] != start[1] and p[2] != start[2] for p in seen))
+        self.assertTrue(all(p[0] == start[0] for p in seen))
+
+    def test_invalid_detail_finalist_never_selected(self):
+        from tools.ultra_mode import finalist_specs
+        good = {"X-Retake-Similarity": ".84", "X-Retake-Detail-Gate": "passed"}
+        bad = {**good, "X-Retake-Similarity": ".841", "X-Retake-Detail-Gate": "failed"}
+        self.assertEqual(finalist_specs([((0,None),good),((1,None),bad)], (0,None), .84, 3), [(0,None)])

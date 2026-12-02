@@ -40,7 +40,7 @@ try:
     from .ultra_mode import (
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
-        identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
+        identity_acceptable, jury_identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
         identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
@@ -67,7 +67,7 @@ except ImportError:
     from ultra_mode import (
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
-        identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
+        identity_acceptable, jury_identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
         identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
@@ -2699,7 +2699,7 @@ def retain_judge_finalists(
     """Keep only verified candidates inside the current ArcFace tie band."""
     kept = [
         item for item in [*finalists, candidate]
-        if identity_acceptable(item[1], peak_identity)
+        if jury_identity_acceptable(item[1], peak_identity)
         and item[1].get("X-Retake-Detail-Gate") in DETAIL_GATE_OK
     ]
     def rank(item):
@@ -2716,7 +2716,7 @@ def judge_pool(
     """Local winner first, then the strongest distinct near-ties (max 4)."""
     pool = [(best_result, best_headers, best_round)]
     eligible = [item for item in finalists if item[0] != best_result
-                and identity_acceptable(item[1], peak_identity)
+                and jury_identity_acceptable(item[1], peak_identity)
                 and (not is_identity_sufficient(best_headers) or is_identity_sufficient(item[1]))
                 and judge_quality_guard(item[1],best_headers)[0]]
     return diverse_finalists(pool + eligible, JUDGE_MAX_CANDIDATES)

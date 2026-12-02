@@ -159,6 +159,19 @@ def is_identity_sufficient(headers: dict[str, str] | None) -> bool:
     return threshold is not None and score is not None and score >= threshold
 
 
+# The advisory jury compares candidates within this ArcFace distance of the
+# peak (below the person's photo level). With the 0.002 tie band it almost
+# never saw a second candidate (real GPU job: "kimliği eşit ikinci aday
+# çıkmadı" in both runs). 0.010 matches ULTRA_NATURALNESS_BAND: small enough
+# that the likeness stays, wide enough for the jury to actually choose.
+JURY_IDENTITY_BAND = 0.010
+
+
+def jury_identity_acceptable(headers: dict[str, str], peak_identity: float) -> bool:
+    score = score_from_headers(headers)
+    return score is not None and (score >= peak_identity - JURY_IDENTITY_BAND or is_identity_sufficient(headers))
+
+
 def identity_acceptable(headers: dict[str, str], peak_identity: float) -> bool:
     """Near the strongest candidate, or already at the person's photo level."""
     score = score_from_headers(headers)
@@ -886,7 +899,7 @@ def judge_quality_guard(candidate, incumbent):
         if a < threshold:
             return False,"identity-floor"
     else:
-        if a < b-ULTRA_REALISM_TIE_LOSS-1e-9:
+        if a < b-JURY_IDENTITY_BAND-1e-9:
             return False,"identity-loss"
     # The local winner can be sufficiently sharp overall while only one
     # region is poor. Require no large drop in measured quality dimensions.

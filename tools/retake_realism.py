@@ -174,6 +174,40 @@ def lower_face_hybrid(swapped: np.ndarray, rendered: np.ndarray, points: np.ndar
     return np.clip(np.rint(blended), 0, 255).astype(np.uint8)
 
 
+def lower_face_texture_hybrid(swapped, rendered, points, strength=.45):
+    """An additional conservative candidate from an existing diffusion render.
+
+    Transfer fine luminance texture, not generated facial geometry, lip colour
+    or broad beard darkness. The normal identity and reference gates still
+    decide whether this candidate is eligible.
+    """
+    if swapped.shape != rendered.shape or swapped.ndim != 3 or swapped.shape[2] != 3:
+        raise ValueError("Alt yüz doku adayı boyutu geçersiz.")
+    if not math.isfinite(strength) or not 0 <= strength <= 1:
+        raise ValueError("Alt yüz doku gücü geçersiz.")
+    points = np.asarray(points, np.float32)
+    if points.shape != (478, 2) or not np.isfinite(points).all():
+        raise ValueError("Alt yüz mesh noktaları geçersiz.")
+    try:
+        from .retake_appearance import LIPS
+    except ImportError:
+        from retake_appearance import LIPS
+    width = max(1., float(np.ptp(points[:, 0])))
+    weight = lower_face_weight(points, swapped.shape[:2])
+    # Restrict to the inside of the region and protect lip/teeth geometry.
+    weight = np.clip((weight - .5) * 2., 0., 1.)
+    mouth = np.zeros(weight.shape, np.uint8)
+    cv2.fillPoly(mouth, [np.round(points[LIPS]).astype(np.int32)], 1)
+    margin = max(3, int(width * .04)) | 1
+    mouth = cv2.dilate(mouth, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (margin, margin)))
+    weight[mouth > 0] = 0
+    def fine(image):
+        gray = cv2.cvtColor(image.astype(np.float32), cv2.COLOR_BGR2GRAY)
+        return gray - cv2.GaussianBlur(gray, (0, 0), max(.8, min(2., width * .009)))
+    delta = np.clip(fine(rendered) - fine(swapped), -10., 10.) * strength * weight
+    return np.clip(np.rint(swapped.astype(np.float32) + delta[:, :, None]), 0, 255).astype(np.uint8)
+
+
 def changed_mask(swapped: np.ndarray, target: np.ndarray) -> np.ndarray:
     changed = (np.max(cv2.absdiff(swapped, target), axis=2) >= 3).astype(np.uint8)
     return cv2.morphologyEx(changed, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))

@@ -746,3 +746,34 @@ class CumulativeVisualFinishingTest(unittest.TestCase):
         good = {"X-Retake-Similarity": ".84", "X-Retake-Detail-Gate": "passed"}
         bad = {**good, "X-Retake-Similarity": ".841", "X-Retake-Detail-Gate": "failed"}
         self.assertEqual(finalist_specs([((0,None),good),((1,None),bad)], (0,None), .84, 3), [(0,None)])
+
+
+class RealismRecoveryDiagnosticsTest(unittest.TestCase):
+    def test_ranked_realism_retries_only_distinct_eligible_renders(self):
+        paths = [Path(x) for x in ("a.png","b.png","a.png","c.png","d.png","e.png","f.png")]
+        values = [.845, .844, .843, .842, .81, float("nan"), 1.2]
+        self.assertEqual(srv.ranked_realism_renders(.844, paths, values),
+                         [(paths[0],.845),(paths[1],.844),(paths[3],.842)])
+        self.assertEqual(srv.ranked_realism_renders(float("nan"), paths, values), [])
+        self.assertEqual(srv.choose_realism_render(.844, paths, values), (paths[0],.845))
+
+    def test_configured_engine_is_not_reported_unavailable_when_local_wins(self):
+        local = {"X-Retake-Realism": "unavailable"}
+        reports = [
+            {"X-Retake-Realism-Status": "identity-rejected", "X-Retake-Realism-Outputs": "4"},
+            {"X-Retake-Realism-Status": "merge-rejected", "X-Retake-Realism-Outputs": "3",
+             "X-Retake-Realism-Merge-Attempts": "2"},
+        ]
+        result = srv.summarize_realism_attempts(local, True, reports)
+        self.assertEqual(result["X-Retake-Realism"], "off")
+        self.assertEqual(result["X-Retake-Realism-Status"], "local-winner")
+        self.assertEqual(result["X-Retake-Realism-Finalist-Statuses"], "identity-rejected,merge-rejected")
+        self.assertEqual(result["X-Retake-Realism-Outputs"], "7")
+        self.assertEqual(result["X-Retake-Realism-Merge-Attempts"], "2")
+
+    def test_realism_summary_never_claims_rejected_render_was_used(self):
+        reports = [{"X-Retake-Realism-Status": "accepted"}]
+        self.assertEqual(srv.summarize_realism_attempts({"X-Retake-Realism":"off"}, True, reports)["X-Retake-Realism"], "off")
+        self.assertEqual(srv.summarize_realism_attempts({"X-Retake-Realism":"on"}, True, reports)["X-Retake-Realism-Status"], "accepted")
+        self.assertEqual(srv.summarize_realism_attempts({}, False, []), {})
+        self.assertEqual(srv.summarize_realism_attempts({}, True, [])["X-Retake-Realism-Status"], "not-attempted")

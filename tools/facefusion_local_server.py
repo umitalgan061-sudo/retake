@@ -41,7 +41,7 @@ try:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -68,7 +68,7 @@ except ImportError:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -2534,7 +2534,7 @@ def diverse_finalists(rows, limit):
             selected.append(row)
     if rows:
         add(rows[0])
-    for measure in (reference_appearance_from_headers, fine_quality_from_headers, score_from_headers):
+    for measure in (reference_appearance_from_headers, fine_quality_from_headers, naturalness_from_headers, score_from_headers):
         measured = [(measure(row[1]), row) for row in rows]
         measured = [(value,row) for value,row in measured if value is not None]
         if len(measured) >= 2 and max(value for value,_ in measured)-min(value for value,_ in measured) > .001:
@@ -2712,6 +2712,8 @@ def run_ultra_search(
             best_result, best_headers, best_round, best_spec = strongest
 
     local_attempted = set()
+    stale_rounds = 0
+    search_stop = 'grid-or-budget'
     for index, variation in enumerate(schedule):
         if not should_continue_ultra(completed, clock() - started, budget_seconds=depth.search_seconds):
             break
@@ -2746,6 +2748,7 @@ def run_ultra_search(
             print('[Ultra] Adayın kimlik ölçümü geçersiz; doğrulanmış tur sayılmadı.', flush=True)
             continue
         completed += 1
+        previous_spec, previous_peak = best_spec, peak_identity
         round_scores[variation] = identity
         observations.append((variation, headers))
         records.append(((variation, None), headers))
@@ -2763,6 +2766,11 @@ def run_ultra_search(
             )
         if collect_finalists:
             finalists = retain_judge_finalists(finalists, (image, headers, round_number), peak_identity)
+        stale_rounds = stale_rounds + 1 if best_spec == previous_spec and peak_identity <= previous_peak + .001 else 0
+        if best_headers is not None and adaptive_search_stop(best_headers, depth.name, completed, stale_rounds):
+            search_stop = 'verified-convergence'
+            print('[Ultra] Kimlik ve tüm görsel ölçümler yeterli; ek grid turu durduruldu.', flush=True)
+            break
 
     if best_result is None or best_headers is None:
         learn()
@@ -2959,6 +2967,11 @@ def run_ultra_search(
                     if flux_outcome == "accepted":
                         flux_outcome = "finalist-not-selected"
                     flux_diagnostics = {key: value for key, value in candidate_headers.items() if key.startswith("X-Retake-FLUX-") and key != "X-Retake-FLUX-Status"}
+                if not local_only:
+                    skip_flux_once = defer_flux_retry(
+                        candidate_headers.get("X-Retake-FLUX-Status", ""),
+                        candidate_headers
+                    )
                 keep_identity_anchor()
                 if collect_finalists:
                     finalists = retain_judge_finalists(finalists, (candidate_image, candidate_headers, ULTRA_VARIATIONS.index(variation) + 1), peak_identity)
@@ -3096,6 +3109,7 @@ def run_ultra_search(
         "X-Retake-Ultra": "on",
         "X-Retake-Ultra-Rounds": str(completed),
         "X-Retake-Ultra-Attempted": str(attempted),
+        "X-Retake-Ultra-Search-Stop": search_stop,
         "X-Retake-Ultra-Peak-Identity": str(max(peak_identity, score_from_headers(best_headers))),
         "X-Retake-Ultra-Winner": str(best_round),
         "X-Retake-Ultra-Elapsed": str(round(clock() - started, 1)),
@@ -3384,7 +3398,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, "
             "X-Retake-Fine-Quality, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
         )

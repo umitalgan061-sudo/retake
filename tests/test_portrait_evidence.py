@@ -196,3 +196,35 @@ class DeliveredPixelQualityTest(unittest.TestCase):
             cv2.imwrite(str(a),original)
             cv2.imwrite(str(b),hidden)
             self.assertEqual(final_naturalness(a,b,bounds),final_naturalness(a,a,bounds))
+
+
+class ReferenceDescriptorCacheTest(unittest.TestCase):
+    def test_reuse_matches_uncached_metrics_and_recomputes_candidate(self):
+        from unittest.mock import patch
+        from tools import portrait_evidence as pe
+        rng = np.random.default_rng(19)
+        source = rng.integers(70, 180, (160,160,3), dtype=np.uint8)
+        altered = source.copy()
+        altered[70:130,30:110] = 115
+        bounds = dict(x=20,y=20,width=100,height=110)
+        refs = [(source,mesh()), (source.copy(),mesh())]
+        expected = [pe.reference_evidence(source,img,bounds,mesh(),refs) for img in (source,altered)]
+        cache = {}
+        with patch.object(pe,"reference_region_rows",wraps=pe.reference_region_rows) as measure:
+            actual = [pe.reference_evidence(source,img,bounds,mesh(),refs,reference_cache=cache)
+                      for img in (source,altered)]
+            self.assertEqual(measure.call_count,1)
+        self.assertEqual(actual,expected)
+        self.assertNotEqual(actual[0],actual[1])
+
+    def test_different_comparison_resolution_has_its_own_entry(self):
+        from unittest.mock import patch
+        from tools import portrait_evidence as pe
+        source=np.full((160,160,3),120,np.uint8)
+        refs=[(source,mesh()),(source.copy(),mesh())]
+        cache={}
+        with patch.object(pe,"reference_region_rows",wraps=pe.reference_region_rows) as measure:
+            for edge in (80,90,80):
+                pe.reference_evidence(source,source,dict(x=20,y=20,width=edge,height=110),mesh(),refs,reference_cache=cache)
+            self.assertEqual(measure.call_count,2)
+        self.assertEqual(set(cache),{80,90})

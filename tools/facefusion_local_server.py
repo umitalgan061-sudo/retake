@@ -153,7 +153,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261202-r15"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261202-r16"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -1194,17 +1194,18 @@ def choose_realism_render(
 
 
 def apply_realism_render(final_output: Path, render_path: Path) -> None:
-    """Put the render's colour into the RGBA result; its matte covers every changed pixel."""
+    """Use the verified edit extent; diffusion cannot expand into untouched pixels."""
     import cv2
     import numpy as np
     final = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
     render = cv2.imread(str(render_path), cv2.IMREAD_COLOR)
     if final is None or render is None or final.shape[:2] != render.shape[:2] or final.ndim != 3 or final.shape[2] != 4:
         raise RuntimeError("Gerçekçilik sonucu hibrit PNG ile birleştirilemedi.")
-    changed = (np.max(cv2.absdiff(render, final[:, :, :3]), axis=2) >= 2).astype(np.float32)
-    changed = cv2.GaussianBlur(cv2.dilate(changed, np.ones((5, 5), np.uint8)), (0, 0), 2.0) * 255.0
-    alpha = np.maximum(final[:, :, 3].astype(np.float32), changed)
-    merged = cv2.merge((*cv2.split(render), np.clip(np.rint(alpha), 0, 255).astype(np.uint8)))
+    merged = final.copy()
+    extent = final[:, :, 3] > 0
+    merged[extent, :3] = render[extent]
+    # Keep the original alpha contract and hidden RGB exactly. In particular
+    # no diffusion-generated hair, background or neck pixels can expand it.
     if not cv2.imwrite(str(final_output), merged):
         raise RuntimeError("Gerçekçilik sonucu yazılamadı.")
 

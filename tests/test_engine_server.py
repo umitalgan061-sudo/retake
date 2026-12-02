@@ -371,6 +371,8 @@ class CachedPipelineTest(unittest.TestCase):
     def fake_realism(self, realism, final_output, target_path, bounds, centroid, temp_dir, landmarks=None):
         """Two 'renders': the result with a visibly re-rendered face."""
         self.realism_calls = getattr(self, "realism_calls", 0) + 1
+        self.realism_input_name = final_output.name
+        self.assertEqual(cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED).shape[2], 3)
         image = cv2.imread(str(final_output), cv2.IMREAD_COLOR)
         target = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
         self.assertEqual(image.shape, target.shape, "realism receives native-size target, not padded inference copy")
@@ -526,7 +528,7 @@ class CachedPipelineTest(unittest.TestCase):
         self.assertEqual([step for step, _ in stages][-2:], [srv.REALISM_STAGE, srv.SCORING_STAGE])
         self.assertEqual(headers["X-Retake-Realism"], "on")
         self.assertEqual(headers["X-Retake-Similarity"], "0.7900", "the closer render is reported")
-        self.assertEqual(self.scored[1][3:5], ["realism-1.png", "realism-2.png"])
+        self.assertEqual(self.scored[1], ["realism-1.png", "realism-2.png"])
         # Its re-rendered face is in the result, and covered by the matte.
         self.assertTrue(np.all(self.last_result[250, 195, :3] == 60))
         self.assertEqual(int(self.last_result[250, 195, 3]), 255)
@@ -597,6 +599,15 @@ class CachedPipelineTest(unittest.TestCase):
         self.assertEqual(headers["X-Retake-Fine-Features"],"identity-loss")
         self.assertEqual(headers["X-Retake-Similarity"],"0.7385")
         self.assertEqual(headers["X-Retake-Finishing-Floor"],"0.7360")
+
+    def test_realism_refines_verified_rescue_not_provisional_head_fit(self):
+        self.candidate_scores = {"retake-pre-geometry.png": .88}
+        self.render_scores = [.70, .79]
+        headers = self.run_swap(0, [], realism={"python": Path("py"), "models": Path("m")})
+        self.assertEqual(self.realism_input_name, "retake-pre-geometry.png")
+        self.assertEqual(headers["X-Retake-Identity-Selection"], "no-head-warp")
+        self.assertEqual(headers["X-Retake-Similarity"], "0.8800")
+        self.assertEqual(headers["X-Retake-Realism"], "off")
 
     def test_realism_render_that_loses_the_person_is_not_used(self):
         self.render_scores = [0.61, 0.70]
@@ -1077,3 +1088,21 @@ class HeadFittedLandmarksTest(unittest.TestCase):
         for got, want in zip(sum(fitted, []), [200.0, 200.0, 290.0, 90.0]):
             self.assertAlmostEqual(got, want)
         self.assertIsNone(srv.head_fitted_landmarks(None, bounds, 0.9, 1.1))
+
+
+class RealismEditExtentTest(unittest.TestCase):
+    def test_generated_background_cannot_expand_the_verified_matte(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = np.full((64,64,4), 90, np.uint8)
+            original[:,:,3] = 0
+            original[20:44,20:44,3] = 127
+            render = np.full((64,64,3), 210, np.uint8)
+            a,b = root/"original.png",root/"render.png"
+            cv2.imwrite(str(a),original)
+            cv2.imwrite(str(b),render)
+            srv.apply_realism_render(a,b)
+            actual=cv2.imread(str(a),cv2.IMREAD_UNCHANGED)
+            np.testing.assert_array_equal(actual[:,:,3],original[:,:,3])
+            np.testing.assert_array_equal(actual[original[:,:,3]==0],original[original[:,:,3]==0])
+            np.testing.assert_array_equal(actual[original[:,:,3]>0,:3],render[original[:,:,3]>0])

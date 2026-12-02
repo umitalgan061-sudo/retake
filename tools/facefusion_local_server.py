@@ -2051,6 +2051,18 @@ def process_swap(
         # spend a fresh seam/grain regression allowance at every stage.
         visual_anchor = final_naturalness(target_path, final_output, metadata["faceBounds"])
         visual_current = visual_anchor
+        def finishing_reference_fit(path):
+            if not real_face:
+                return None
+            try:
+                _, fit = reference_evidence_file(target_path, path, metadata["faceBounds"],
+                                                 metadata.get("targetLandmarks"), real_face)
+                return fit
+            except Exception as error:
+                print(f"[Retake] Son düzenleme referans ölçümü atlandı: {type(error).__name__}.", flush=True)
+                return None
+        appearance_anchor = finishing_reference_fit(final_output)
+        appearance_current = appearance_anchor
         def finishing_visual_ok(candidate_path):
             proposed = final_naturalness(target_path, candidate_path, metadata["faceBounds"])
             for baseline in (visual_anchor, visual_current):
@@ -2058,10 +2070,16 @@ def process_swap(
                 if not ok:
                     print(f"[Retake] Son düzenleme görsel kontrolü: {reason}; önceki görüntü korundu.", flush=True)
                     return False
+            if appearance_anchor is not None or appearance_current is not None:
+                fit = finishing_reference_fit(candidate_path)
+                if not all(reference_appearance_keeps(base, fit) for base in (appearance_anchor, appearance_current)):
+                    print("[Retake] Son düzenleme sakal/çene referans uyumunu düşürdü; önceki görüntü korundu.", flush=True)
+                    return False
             return True
         def advance_visual():
-            nonlocal visual_current
+            nonlocal visual_current, appearance_current
             visual_current = final_naturalness(target_path, final_output, metadata["faceBounds"])
+            appearance_current = finishing_reference_fit(final_output)
         render_scores = scores[len(rescue_candidates):-1]
         # ArcFace alone can reward an uncanny, waxy, over-sharpened or clipped
         # diffusion face. Retain only candidates that preserve natural cheek

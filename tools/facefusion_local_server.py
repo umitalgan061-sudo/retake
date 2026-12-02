@@ -955,25 +955,19 @@ def naturalness_keeps(candidate: float | None, current: float | None, slack: flo
 
 
 def final_naturalness(target_path: Path, final_path: Path, face_bounds: dict[str, float]) -> dict[str, Any]:
-    """Naturalness report of the finished crop (RGBA matte over the target)."""
-    import cv2
-    import numpy as np
+    """Measure the exact visible preblended RGB, not a second alpha blend."""
     try:
         try:
             from .photo_naturalness import naturalness
+            from .ultra_quality import read_delivered_pair
         except ImportError:
             from photo_naturalness import naturalness
-        target = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
-        final = cv2.imread(str(final_path), cv2.IMREAD_UNCHANGED)
-        if target is None or final is None or final.shape[:2] != target.shape[:2]:
+            from ultra_quality import read_delivered_pair
+        target, color = read_delivered_pair(target_path, final_path)
+        if target is None or color is None or target.shape != color.shape:
             return {"score": None, "checks": {}}
-        if final.ndim == 3 and final.shape[2] == 4:
-            alpha = final[:, :, 3]
-            weight = alpha[:, :, None].astype(np.float32) / 255.0
-            color = np.clip(final[:, :, :3] * weight + target * (1.0 - weight), 0, 255).astype(np.uint8)
-            return naturalness(color, target, region=_face_box(face_bounds))
-        return naturalness(final[:, :, :3], target, region=_face_box(face_bounds))
-    except Exception as error:  # informative only
+        return naturalness(color, target, region=_face_box(face_bounds))
+    except Exception as error:
         print(f"Gerçeklik ölçümü atlandı: {error}", flush=True)
         return {"score": None, "checks": {}}
 

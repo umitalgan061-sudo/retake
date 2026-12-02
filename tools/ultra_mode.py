@@ -181,6 +181,9 @@ def realism_order(headers: dict[str, str]) -> tuple:
 
 
 def prefer_sufficient_candidate(candidate: dict[str, str], best: dict[str, str]) -> bool:
+    component = component_preference(candidate, best)
+    if component is not None:
+        return component
     # 1. A 256 px render beats the 128 px InSwapper reinforcement.
     new_reinforced = candidate.get("X-Retake-Identity-Reinforced") == "on"
     old_reinforced = best.get("X-Retake-Identity-Reinforced") == "on"
@@ -237,12 +240,12 @@ def prefer_ultra_candidate(
     Do not discard a measurable gain solely because it is smaller than an
     arbitrary old threshold. Also don't trade meaningful identity for beauty.
     """
-    new = score_from_headers(candidate)
+    new = verified_candidate_score(candidate)
     if new is None:
         return False
     if best is None:
         return True
-    old = score_from_headers(best)
+    old = verified_candidate_score(best)
     if old is None:
         return True
     original_priority = original_identity_priority(candidate, best)
@@ -261,6 +264,13 @@ def prefer_ultra_candidate(
         return True
     if old > new + ULTRA_REALISM_TIE_LOSS:
         return False
+
+    # A weighted naturalness score can conceal a severe regional defect.
+    # Within the narrow identity tie, compare measured seam/grain/lighting
+    # evidence before choosing generic sharpness.
+    component = component_preference(candidate, best)
+    if component is not None:
+        return component
 
     # ArcFace gets first priority; in a tight identity tie, favor a genuinely
     # less visible hairline/jaw outline BEFORE generic texture sharpness.
@@ -370,6 +380,54 @@ def naturalness_checks(headers):
     return {name:value for name,value in values.items() if name not in invalid}
 
 
+def component_preference(candidate, incumbent):
+    """Prefer healthier measured photographic components without inventing data."""
+    new, old = naturalness_checks(candidate), naturalness_checks(incumbent)
+    shared = new.keys() & old.keys()
+    if not {"border", "grain"} <= shared:
+        return None
+    # A substantial regression in any measured region vetoes the preference.
+    worse = any(new[k] < old[k] - 10 for k in shared)
+    better = any(old[k] < new[k] - 10 for k in shared)
+    if worse and better:
+        return None
+    if worse:
+        return False
+    if better:
+        return True
+    weak_new = min(new[k] for k in shared)
+    weak_old = min(old[k] for k in shared)
+    if weak_new >= weak_old + 5:
+        return True
+    if weak_old >= weak_new + 5:
+        return False
+    return None
+
+
+def adaptive_search_stop(headers, depth_name, completed, stale_rounds):
+    """Only stop a deep search when identity AND all visual evidence are strong.
+
+    Unmet aspirations and missing diagnostics never count as convergence.
+    Preserve the standard mode's existing search contract.
+    """
+    if depth_name not in ("deep", "max") or completed < 8 or stale_rounds < 4:
+        return False
+    if verified_candidate_score(headers) is None or not is_identity_sufficient(headers):
+        return False
+    if needs_extra_finalist(headers):
+        return False
+    checks = naturalness_checks(headers)
+    if set(checks) != {"border", "tone", "grain", "detail", "light"}:
+        return False
+    natural = naturalness_from_headers(headers)
+    detail = detail_from_headers(headers)
+    appearance = reference_appearance_from_headers(headers)
+    return (natural is not None and natural >= 92
+            and min(checks.values()) >= 85
+            and detail is not None and detail >= .85
+            and appearance is not None and appearance >= .80)
+
+
 def extra_search_reason(headers, depth_name):
     """Aspirations schedule work; they never override candidate acceptance."""
     if verified_candidate_score(headers) is None:
@@ -384,7 +442,7 @@ def extra_search_reason(headers, depth_name):
         checks = naturalness_checks(headers)
         if checks:
             weakest = min(checks, key=checks.get)
-            if checks[weakest] < 70:
+            if checks[weakest] < 80:
                 return weakest
     appearance = reference_appearance_from_headers(headers)
     if appearance is not None and appearance < .75:
@@ -436,8 +494,13 @@ def defer_flux_retry(outcome, diagnostics):
         return False
     if outcome == "identity-loss":
         return identity < -.03 and detail <= 0
+    raw_skin = diagnostics.get("X-Retake-FLUX-Skin-Gain", "")
+    if raw_skin in ("", None):
+        # The explicit insufficient-detail outcome plus two measured near-zero
+        # deltas warrants a local attempt; missing skin is not a measured gain.
+        return abs(identity) <= .001 and 0 <= detail <= .001
     try:
-        skin = float(diagnostics.get("X-Retake-FLUX-Skin-Gain", ""))
+        skin = float(raw_skin)
     except (TypeError,ValueError):
         return False
     return math.isfinite(skin) and identity <= .001 and detail <= .005 and skin <= .005

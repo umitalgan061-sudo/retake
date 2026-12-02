@@ -1941,24 +1941,13 @@ def process_swap(
                     except Exception as error:
                         print(f"[Retake] Yüz şekli ikizi atlandı ({label}): {error}", flush=True)
 
-        # Photographic realism (optional): re-render the face with a diffusion
-        # model steered by the person's ArcFace identity.
+        # Select the best verified local identity BEFORE loading diffusion.
+        # Rendering head-fit before selecting identity-beard or a shape twin
+        # caused the editor to refine a different face than the eventual winner.
         realism = caches.get("realism")
         renders: list[Path] = []
-        if realism and centroid:
-            progress(REALISM_STAGE)
-            renders = run_realism(
-                realism, final_output, target_path, metadata["faceBounds"], centroid, temp_dir,
-                head_fitted_landmarks(metadata.get("targetLandmarks"), metadata["faceBounds"],
-                                      face_width_scale, face_height_scale),
-                # Only another finalist passes a seed; the first keeps the defaults.
-                **({"seed_base": metadata["realismSeedBase"]} if metadata.get("realismSeedBase") is not None else {})
-            )
-        # Measure the REAL post-processed result, a pre-geometry candidate,
-        # an identity-only candidate, and optional diffusion renders against
-        # the same ArcFace reference centroid. A nice looking render that no
-        # longer resembles the source person is not an acceptable output.
-        progress(SCORING_STAGE)
+        if not realism or not centroid:
+            progress(SCORING_STAGE)
         rescue_candidates = [("head-fit", final_output), ("no-head-warp", pre_geometry_output)]
         if identity_fallback is not None:
             rescue_candidates.append(("identity-only", identity_fallback))
@@ -1987,7 +1976,7 @@ def process_swap(
                     values[idx]=value
             return values
 
-        probes = [path for _, path in rescue_candidates] + [*renders, target_path]
+        probes = [path for _, path in rescue_candidates] + [target_path]
         scores = score_visible(probes)
         # Filter unchanged interiors before selection, not only before blending.
         # This prevents a high ArcFace score on an almost original face winning.
@@ -2169,7 +2158,23 @@ def process_swap(
             nonlocal visual_current, appearance_current
             visual_current, appearance_current = finishing_measurements[candidate_path]
             finishing_measurements.clear()
-        render_scores = scores[len(rescue_candidates):-1]
+        render_scores = []
+        if realism and centroid and verified_probe is not None:
+            progress(REALISM_STAGE)
+            # Score-visible probe is immutable opaque RGB including untouched
+            # original pixels. The editor must never see hidden matte RGB.
+            render_landmarks = metadata.get("targetLandmarks")
+            if selected_identity == "head-fit":
+                render_landmarks = head_fitted_landmarks(
+                    render_landmarks, metadata["faceBounds"], face_width_scale, face_height_scale)
+            renders = run_realism(
+                realism, verified_probe, target_path, metadata["faceBounds"], centroid, temp_dir,
+                render_landmarks,
+                **({"seed_base": metadata["realismSeedBase"]} if metadata.get("realismSeedBase") is not None else {})
+            )
+            progress(SCORING_STAGE)
+            render_scores = score_visible(renders)
+
         # ArcFace alone can reward an uncanny, waxy, over-sharpened or clipped
         # diffusion face. Retain only candidates that preserve natural cheek
         # microtexture relative to the original FaceFusion composite.

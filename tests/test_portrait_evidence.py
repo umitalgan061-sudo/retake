@@ -160,3 +160,39 @@ class RobustReferenceFitTest(unittest.TestCase):
         self.assertTrue(reference_appearance_keeps(.80, .78))
         self.assertTrue(reference_appearance_keeps(.78, .76))
         self.assertFalse(reference_appearance_keeps(.80, .76))
+
+
+class DeliveredPixelQualityTest(unittest.TestCase):
+    def test_positive_alpha_does_not_apply_second_feather_to_reference_metrics(self):
+        import tempfile
+        from pathlib import Path
+        from tools.portrait_evidence import reference_evidence_file
+        from tools.facefusion_local_server import final_naturalness
+        rng = np.random.default_rng(41)
+        original = rng.integers(80, 160, (160, 160, 3), dtype=np.uint8)
+        changed = original.copy()
+        changed[35:125, 35:125] = 130
+        mask = np.zeros((160,160), np.uint8)
+        mask[35:125,35:125] = 1
+        bounds = {"x":20,"y":20,"width":120,"height":120}
+        with tempfile.TemporaryDirectory() as tmp:
+            a,b,c = [Path(tmp)/name for name in ("original.png","extent.png","visible.png")]
+            cv2.imwrite(str(a),original)
+            cv2.imwrite(str(b),np.dstack((changed,mask)))
+            cv2.imwrite(str(c),changed)
+            self.assertEqual(reference_evidence_file(a,b,bounds,None,None),
+                             reference_evidence_file(a,c,bounds,None,None))
+            self.assertEqual(final_naturalness(a,b,bounds),final_naturalness(a,c,bounds))
+
+    def test_hidden_rgb_has_no_effect_on_naturalness(self):
+        import tempfile
+        from pathlib import Path
+        from tools.facefusion_local_server import final_naturalness
+        original = np.full((160,160,3),130,np.uint8)
+        hidden = np.zeros((160,160,4),np.uint8)
+        bounds = {"x":20,"y":20,"width":120,"height":120}
+        with tempfile.TemporaryDirectory() as tmp:
+            a,b = Path(tmp)/"original.png",Path(tmp)/"hidden.png"
+            cv2.imwrite(str(a),original)
+            cv2.imwrite(str(b),hidden)
+            self.assertEqual(final_naturalness(a,b,bounds),final_naturalness(a,a,bounds))

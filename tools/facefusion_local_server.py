@@ -2089,6 +2089,7 @@ def process_swap(
                 return None
         appearance_anchor = finishing_reference_fit(final_output)
         appearance_current = appearance_anchor
+        finishing_measurements = {}
         def finishing_visual_ok(candidate_path):
             proposed = final_naturalness(target_path, candidate_path, metadata["faceBounds"])
             for baseline in (visual_anchor, visual_current):
@@ -2096,16 +2097,18 @@ def process_swap(
                 if not ok:
                     print(f"[Retake] Son düzenleme görsel kontrolü: {reason}; önceki görüntü korundu.", flush=True)
                     return False
-            if appearance_anchor is not None or appearance_current is not None:
-                fit = finishing_reference_fit(candidate_path)
-                if not all(reference_appearance_keeps(base, fit) for base in (appearance_anchor, appearance_current)):
-                    print("[Retake] Son düzenleme sakal/çene referans uyumunu düşürdü; önceki görüntü korundu.", flush=True)
-                    return False
+            fit = finishing_reference_fit(candidate_path)
+            if not all(reference_appearance_keeps(base, fit) for base in (appearance_anchor, appearance_current)):
+                print("[Retake] Son düzenleme sakal/çene referans uyumunu düşürdü; önceki görüntü korundu.", flush=True)
+                return False
+            finishing_measurements[candidate_path] = (proposed, fit)
             return True
-        def advance_visual():
+        def advance_visual(candidate_path):
+            # Only called after copying a previously verified immutable
+            # candidate. Reuse measurements of those exact bytes.
             nonlocal visual_current, appearance_current
-            visual_current = final_naturalness(target_path, final_output, metadata["faceBounds"])
-            appearance_current = finishing_reference_fit(final_output)
+            visual_current, appearance_current = finishing_measurements[candidate_path]
+            finishing_measurements.clear()
         render_scores = scores[len(rescue_candidates):-1]
         # ArcFace alone can reward an uncanny, waxy, over-sharpened or clipped
         # diffusion face. Retain only candidates that preserve natural cheek
@@ -2151,7 +2154,7 @@ def process_swap(
                     verified_probe=visible_probes.get(merged_render)
                     used_realism=True
                     realism_status = "accepted"
-                    advance_visual()
+                    advance_visual(merged_render)
                     break
                 else:
                     print("[Retake] Birleştirilmiş gerçekçilik adayı doğrulanamadı; önceki sonuç korundu.",flush=True)
@@ -2268,7 +2271,7 @@ def process_swap(
                     flux_skin_gain = skin_gain
                 elif any(row[2] == flux_model for row in nim_candidates):
                     flux_status = "candidate-not-selected"
-                advance_visual()
+                advance_visual(path)
                 print(f"[NIM] Ölçümlerle kabul edilen yerel aday: {nim_used}", flush=True)
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
@@ -2300,7 +2303,7 @@ def process_swap(
                     accepted_fine, fine_decision = False, "visual-regression"
                 if accepted_fine:
                     shutil.copyfile(fine_path, final_output)
-                    advance_visual()
+                    advance_visual(fine_path)
                     result_similarity = fine_score
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(fine_path)
@@ -2350,7 +2353,7 @@ def process_swap(
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                     verified_probe=visible_probes.get(rim_candidate)
                     rim_cleaned = True
-                    advance_visual()
+                    advance_visual(rim_candidate)
                     print(
                         f"[Retake] Koyu yüz konturu temizlendi "
                         f"({rim_stats['corrected_pixels']:.0f} piksel; "
@@ -2387,7 +2390,7 @@ def process_swap(
                             finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                             verified_probe = visible_probes.get(seam_path)
                             upper_seam_status = "applied"
-                            advance_visual()
+                            advance_visual(seam_path)
                             upper_seam_gain = float(after_seam["checks"]["border"]) - float(border)
                 print(f"[Retake] Üst yüz geçişi: {upper_seam_status}; kenar kazanımı={upper_seam_gain}.", flush=True)
         except Exception as error:
@@ -2410,7 +2413,7 @@ def process_swap(
                         result_similarity = neck_score
                         finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                         verified_probe=visible_probes.get(neck_path)
-                        advance_visual()
+                        advance_visual(neck_path)
                     else:
                         neck_status, neck_pixels = 'quality-rejected', 0
             except Exception as error:
@@ -2459,19 +2462,6 @@ def process_swap(
             + (f", orijinal {before_similarity:.3f}" if before_similarity is not None else ""),
             flush=True
         )
-        try:
-            detail_score, detail_regions = check_photo_detail(
-                target_path, final_output, metadata["faceBounds"]
-            )
-        except Exception as error:
-            detail_score, detail_regions = None, {}
-            print(f"[Ultra] Bölgesel doku ölçümü atlandı: {error}", flush=True)
-        if detail_score is not None:
-            print(
-                f"[Ultra] Göz/burun/ağız/alt yüz detay korunumu: {detail_score:.3f}; "
-                f"bölgesel oranlar={detail_regions}.",
-                flush=True
-            )
         # The RGB has already been feathered and blended. Soft alpha is an
         # internal matte, not display opacity: browser canvas premultiplication
         # loses RGB precision at tiny alpha, causing colored contour lines.
@@ -2485,6 +2475,8 @@ def process_swap(
             portrait_evidence, reference_appearance = {}, None
         accepted, reason, detail_score, detail_regions = check_detail_gate(target_path, final_output, metadata["faceBounds"])
         detail_gate_status = reason if accepted else "failed:" + reason
+        if detail_score is not None:
+            print(f"[Ultra] Göz/burun/ağız/alt yüz detay korunumu: {detail_score:.3f}; bölgesel oranlar={detail_regions}.", flush=True)
         if not accepted:
             print("Uyarı: son fotoğraf bölgesel ayrıntı kontrolünü geçemedi (" + reason
                   + "); daha iyi bir aday yoktu, sonuç etiketlenerek teslim ediliyor.", flush=True)

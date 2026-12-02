@@ -1352,6 +1352,20 @@ def blend_lower_face(
         options["shading_strength"] = shading_strength
     options["harmonize_strength"] = HARMONIZE_STRENGTH if harmonize_strength is None else harmonize_strength
     composite, alpha = seamless_face_composite(target, result, face_bounds, **options)
+    # The global texture match can soften a correctly transplanted real beard
+    # when the old target had less facial hair. Recover only measured reference
+    # microcontrast in the inner lower face, before the candidate is scored.
+    if used_real_face and real_face is not None and real_face.get("mode") == "lower":
+        try:
+            try:
+                from .lower_face_transfer import lower_face_mask, restore_reference_microtexture
+            except ImportError:
+                from lower_face_transfer import lower_face_mask, restore_reference_microtexture
+            points = np.asarray(real_face["targetLandmarks"], np.float32)
+            region = lower_face_mask(points, points, target.shape[:2], face_width)
+            composite = restore_reference_microtexture(composite, result, region, alpha, face_width)
+        except (ValueError, TypeError, KeyError, cv2.error) as error:
+            print(f"[Retake] Alt yüz mikro doku geri kazanımı atlandı: {type(error).__name__}.", flush=True)
     if beard is not None:
         try:
             from .retake_appearance import match_beard

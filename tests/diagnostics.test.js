@@ -65,7 +65,7 @@ test("result revision is not silently replaced by a newer connected motor", asyn
   const report=buildDiagnosticReport({headers:{"x-retake-quality-revision":old,"x-retake-token":"private"},
     health:{quality_revision:EXPECTED_QUALITY_REVISION,flux_texture_alternatives:true}});
   assert.match(report,/Sonucu üreten kalite sürümü: portrait-quality-20261125-r2/);
-  assert.match(report,/Şu an bağlı motorun kalite sürümü: portrait-quality-20261127-r13/);
+  assert.match(report,/Şu an bağlı motorun kalite sürümü: portrait-quality-20261202-r14/);
   assert.match(report,/güncel motor durumu bu sonucun kanıtı değildir/);
   assert.match(report,/flux_texture_alternatives: true/);
   assert.doesNotMatch(report,/private|x-retake-token/);
@@ -170,4 +170,19 @@ test("web and local engine declare the same quality revision", async () => {
   assert.ok(revision,"engine must declare an independently readable quality revision");
   assert.equal(revision,EXPECTED_QUALITY_REVISION);
   assert.equal(WEB_QUALITY_REVISION,revision);
+});
+
+
+test("realism report distinguishes local winner and rejected diffusion without leaking arbitrary values", async () => {
+  const {describeRealismDiagnostics}=await import("../src/diagnostics.js");
+  const headers={"x-retake-realism-status":"local-winner","x-retake-realism-outputs":"7",
+    "x-retake-realism-merge-attempts":"2","x-retake-realism-finalist-statuses":"identity-rejected,merge-rejected",
+    "x-retake-ultra-search-stop":"verified-convergence"};
+  const report=buildDiagnosticReport({headers});
+  assert.match(report,/yerel aday kazandı/);
+  assert.match(report,/7 üretilen aday/);
+  assert.match(report,/2 birleştirme denemesi/);
+  assert.match(report,/yakınsama ile durduruldu/);
+  assert.equal(describeRealismDiagnostics({"x-retake-realism-status":"untrusted"}),"");
+  assert.doesNotMatch(describeRealismDiagnostics({...headers,"x-retake-realism-outputs":"NaN"}),/NaN/);
 });

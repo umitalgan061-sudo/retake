@@ -155,14 +155,15 @@ async function invokeFlux(apiKey, assetId) {
         "Preserve the target hairline, hair, ears, neck, clothing, body and background. Do not change or use the right panel as part of the output subject.",
         "Do not add people, text, graphics or a new scene. Return the same image board and aspect ratio."
       ].join(" "),
+      negative_prompt: "blurry, low quality, distorted face, artifacts, paper texture, grain, noise, oversharpened, cartoon, illustration, painting, drawing, watermark, text, signature, logo, extra fingers, deformed hands, asymmetric eyes, crossed eyes, bad anatomy, mutated, ugly, deformed",
       image: "data:image/png;asset_id," + assetId,
       width: 1568,
       height: 1024,
-      cfg_scale: 3.5,
+      cfg_scale: 4.0,
       aspect_ratio: "3:2",
       samples: 1,
       seed: 0,
-      steps: 30
+      steps: 40
     })
   });
 }

@@ -141,6 +141,33 @@ class UltraSelectionTest(unittest.TestCase):
         self.assertEqual(finalist_calls, ["gpu"])
         self.assertEqual(headers["X-Retake-Ultra-Realism-Policy"], "finalist-only")
 
+    def test_portrait_requires_consent_and_the_delivered_finalist_controls_its_status(self):
+        parsed = fake_request()
+        parsed[6].update(qualityDepth="standard", targetLandmarks=[[10, 10]] * 478)
+        for enabled, wins in ((False, False), (True, False), (True, True)):
+            with self.subTest(enabled=enabled, wins=wins):
+                parsed[6]["openaiPortrait"] = enabled
+                attempts = []
+
+                def fake_swap(*args):
+                    portrait = args[5].get("portrait_edit")
+                    if portrait is None:
+                        return b"local", score(.82)
+                    self.assertEqual(args[3][0], b"original photo")
+                    attempts.append(portrait)
+                    portrait.count = 4
+                    portrait.status = "finalist-not-selected"
+                    return b"portrait", {**score(.86 if wins else .77), "X-Retake-Portrait-Edit":"accepted"}
+
+                with patch.object(srv, "process_swap", fake_swap), patch.dict("os.environ", {"RETAKE_OPENAI_API_KEY":"test"}):
+                    photo, headers = srv.run_ultra_search(Path("."), "1024x1024", False, parsed,
+                                                         lambda *_a, **_kw: None, min_duration_seconds=0)
+                self.assertEqual(len(attempts), int(enabled))
+                self.assertEqual(photo, b"portrait" if wins else b"local")
+                self.assertEqual(headers["X-Retake-Portrait-Edit"],
+                                 "accepted" if wins else "finalist-not-selected" if enabled else "off")
+                self.assertEqual(headers["X-Retake-Portrait-References"], "4" if enabled else "0")
+
     def test_bad_finalist_diffusion_cannot_overwrite_sharp_identity_result(self):
         def fake_swap(*args):
             if args[5] and args[5].get("realism"):

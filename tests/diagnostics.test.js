@@ -65,7 +65,7 @@ test("result revision is not silently replaced by a newer connected motor", asyn
   const report=buildDiagnosticReport({headers:{"x-retake-quality-revision":old,"x-retake-token":"private"},
     health:{quality_revision:EXPECTED_QUALITY_REVISION,flux_texture_alternatives:true}});
   assert.match(report,/Sonucu üreten kalite sürümü: portrait-quality-20261125-r2/);
-  assert.match(report,/Şu an bağlı motorun kalite sürümü: portrait-quality-20261202-r16/);
+  assert.match(report,/Şu an bağlı motorun kalite sürümü: portrait-quality-20261206-r17/);
   assert.match(report,/güncel motor durumu bu sonucun kanıtı değildir/);
   assert.match(report,/flux_texture_alternatives: true/);
   assert.doesNotMatch(report,/private|x-retake-token/);
@@ -185,4 +185,12 @@ test("realism report distinguishes local winner and rejected diffusion without l
   assert.match(report,/yakınsama ile durduruldu/);
   assert.equal(describeRealismDiagnostics({"x-retake-realism-status":"untrusted"}),"");
   assert.doesNotMatch(describeRealismDiagnostics({...headers,"x-retake-realism-outputs":"NaN"}),/NaN/);
+});
+
+test("portrait outcome distinguishes a delivered edit from rejected or unavailable proposals", async () => {
+  const {describePortraitEdit} = await import("../src/diagnostics.js");
+  assert.match(describePortraitEdit("accepted", "OpenAI", 4), /OpenAI.*sonuca uygulandı.*4 referans/);
+  assert.match(describePortraitEdit("finalist-not-selected", "local", 2), /Yerel.*başka bir finalist/);
+  assert.match(describePortraitEdit("editor-error", "OpenAI", 4), /yanıtı alınamadı/);
+  assert.equal(describePortraitEdit("off", "", 0), "");
 });

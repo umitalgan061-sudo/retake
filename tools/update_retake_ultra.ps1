@@ -131,7 +131,11 @@ function Publish-VerifiedRetakeWeb {
                 $releaseFiles += "head-references/dense/manifest.json"
                 $dense = Get-Content -LiteralPath $denseManifest -Raw | ConvertFrom-Json
                 foreach ($entry in $dense.entries) {
-                    if ($entry.file -notmatch '^frame-[0-9]{4}\.jpeg
+                    if ($entry.file -notmatch '^frame-[0-9]{4}\.jpeg$') { throw "Invalid dense reference path." }
+                    $releaseFiles += "head-references/dense/" + $entry.file
+                }
+            }
+            foreach ($file in $releaseFiles) {
                 $localHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Root $file)).Hash
                 $verified = $false
                 for ($attempt = 0; $attempt -lt 3; $attempt++) {

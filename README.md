@@ -2,6 +2,12 @@
 
 Retake, galeriden seçilen bir hedef fotoğraftaki yüzü aynı kişiye ait referans fotoğraflarıyla değiştirmek için geliştirilen kişisel bir fotoğraf stüdyosudur. Kamera açmaz ve hedef fotoğrafın tamamını yeniden üretmez.
 
+## TrueDepth ve LiDAR derinlik rehberi
+
+360° Kafa Stüdyosu iki özel tarama yuvası içerir: TrueDepth yüz ve LiDAR/tam kafa. OBJ veya standart PLY (ASCII, little/big endian) dosyasının 3B noktalarını tarayıcıda doğrular, önizleme için örnekler, eksen döndürme ile siluet üretir. Dışa aktarılan dokular/MTL, USDZ, GLB ve Gaussian splat bu sürümde işlenmez. Tarama dosyasını başka bir uygulamadan kafa bölgesine kırpılmış geometri olarak al; 64 MB sınırını aşarsa önce sadeleştir. İki tarama cihazda ayrı IndexedDB alanında kalır; orijinalleri ayrıca sakla. Telefon ve PC arasında orijinal OBJ/PLY dosyasını elle aktar.
+
+İsteğe bağlı 3B siluet, elle seçilmiş hedef sınırına oranı korunarak yerleştirilir ve hem 2B hem yerel FLUX kafa adayının maskesini daraltır. Fotoğraf pikselleri doku kaynağıdır; maske dışı değişmez. Tarama yönünü elle hizala. Yüz taraması arka/90° yan görünüme izin vermez. Bu yöntem gerçek kamera kalibrasyonu, kapalı 3B yüzey üretimi, tekstür projeksiyonu veya kimlik doğrulamalı 3B transfer değildir. Gerçek tarama dosyasıyla cihaz testi yapılmadan kalite artışı iddia edilmez.
+
 ## 360° Kafa Stüdyosu (deneysel)
 
 Mevcut 25 yüz referansını değiştirmeden, ayrı 25 açılı bir banka oluşturmak için ana sayfadaki 360° Kafa Stüdyosu bağlantısını aç. Her fotoğrafı kendi açısına ekle. Ön/yan/arka ve üst/alt açılar elle etiketlenir, IndexedDB'de cihazda kalır. Yeni fotoğraflar depoya veya Firebase'e yazılmaz. Tarayıcı verileri silinirse yerel banka kaybolabilir; orijinalleri sakla. Telefondan bilgisayara geçerken açı arşivini dışa aktar ve bilgisayarda içe aktar; arşiv şifreli değildir ve orijinal fotoğrafları içerir. İçe aktarma tüm dosyalar doğrulanınca tek işlemde eski ek bankayı değiştirir.

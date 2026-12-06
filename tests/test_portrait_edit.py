@@ -133,6 +133,8 @@ class PortraitTests(unittest.TestCase):
         base[5:20,5:20,3] = 255
         full = base.copy()
         full[5:20,5:20,:3] = 180
+        full[base[:,:,3]==0,:3] = 210
+        full[:,:,3] = 128  # neither hidden RGB nor proposal alpha may leak
         candidates = list(portrait.local_portrait_candidates(base, full))
         self.assertEqual([s for s,_ in candidates], [.35,.65,1.0])
         self.assertEqual([int(im[10,10,0]) for _,im in candidates], [115,145,180])
@@ -141,6 +143,18 @@ class PortraitTests(unittest.TestCase):
             np.testing.assert_array_equal(im[base[:,:,3]==0],base[base[:,:,3]==0])
         self.assertEqual(len(list(portrait.local_portrait_candidates(base,full,local=False))),1)
         self.assertEqual(list(portrait.local_portrait_candidates(base,base)),[])
+        with self.assertRaises(ValueError):
+            list(portrait.local_portrait_candidates(base[:,:,:3], full[:,:,:3]))
+
+    def test_alignment_rejects_nose_and_mouth_without_eye_evidence(self):
+        rng = np.random.default_rng(19)
+        scene = rng.integers(40, 180, (190, 210, 3), dtype=np.uint8)
+        points = geometry()
+        # Both eye templates are textureless, while the nose and mouth match.
+        scene[60:84, 50:75] = 100
+        scene[60:84, 86:109] = 100
+        proposal = scene + 5
+        self.assertIsNone(portrait.align_proposal(scene, proposal, points))
 
     def test_local_choice_prefers_identity_then_naturalness_and_restrained_strength(self):
         rows = [("a",.84,93,.35),("b",.85,70,.65),("c",.849,90,1.0)]
@@ -148,6 +162,12 @@ class PortraitTests(unittest.TestCase):
         self.assertEqual(portrait.select_portrait_candidate(rows[:2])[0],"b")
         self.assertEqual(portrait.select_portrait_candidate([("a",.85,90,.35),("b",.85,90,1.0)])[0],"a")
         self.assertIsNone(portrait.select_portrait_candidate([]))
+        self.assertIsNone(portrait.select_portrait_candidate([("invalid",float("nan"),99,1)]))
+        self.assertEqual(portrait.select_portrait_candidate([
+            ("invalid",float("inf"),99,1),
+            ("unknown",.85,float("nan"),.35),
+            ("valid",.85,80,.65),
+        ])[0],"valid")
 
     def test_missing_pose_is_reserve_before_known_bad_pose(self):
         self.assertEqual(portrait.portrait_indices([3,1,2],{},[.9,None,.1]),[2,1,0])

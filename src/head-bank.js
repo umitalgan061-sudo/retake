@@ -126,23 +126,61 @@ export function mergeHeadBank(published, local) {
   for (const record of local) records.set(record.id, {...record, origin:"local"});
   return HEAD_SLOTS.flatMap(slot=>records.has(slot.id)?[records.get(slot.id)]:[]);
 }
-export async function readPublishedHeadBank(fetcher=globalThis.fetch) {
-  const response=await fetcher(PUBLISHED_HEAD_BANK_URL,{cache:"no-cache",signal:AbortSignal.timeout(15000)});
-  if(response.status===404)return [];
-  if(!response.ok)throw Error("GitHub açı bankası HTTP "+response.status);
-  if(!response.body||Number(response.headers.get("Content-Length"))>MAX_PUBLISHED_BYTES)throw Error("GitHub açı arşivi çok büyük veya okunamıyor.");
-  const reader=response.body.getReader(), chunks=[];
+export const PUBLISHED_HEAD_MANIFEST_URL = new URL("../head-references/manifest.json", import.meta.url);
+async function boundedResponseBlob(response,limit,type="") {
+  if(!response.ok||!response.body||Number(response.headers.get("Content-Length"))>limit)
+    throw Error("GitHub açı verisi okunamadı veya çok büyük: "+response.status);
+  const reader=response.body.getReader(),chunks=[];
   let total=0;
   try{
     for(;;){
       const {done,value}=await reader.read();
       if(done)break;
       total+=value.byteLength;
-      if(total>MAX_PUBLISHED_BYTES){await reader.cancel();throw Error("GitHub açı arşivi 64 MB sınırını aşıyor.");}
+      if(total>limit){await reader.cancel();throw Error("GitHub açı verisi boyut sınırını aşıyor.");}
       chunks.push(value);
     }
   }finally{reader.releaseLock();}
-  return readHeadBundle(new Blob(chunks));
+  return new Blob(chunks,{type});
+}
+export function parsePublishedHeadManifest(payload) {
+  if(payload?.version!==1||!Array.isArray(payload.entries)||payload.entries.length<1||
+    payload.entries.length>HEAD_SLOTS.length)throw Error("Geçersiz GitHub açı manifesti.");
+  const ids=new Set(),names=new Set();let total=0;
+  return payload.entries.map(entry=>{
+    if(!entry||!HEAD_SLOTS.some(s=>s.id===entry.id)||ids.has(entry.id)||
+      typeof entry.file!=="string"||!/^[A-Za-z0-9_-]+\.jpe?g$/i.test(entry.file)||
+      names.has(entry.file.toLowerCase())||!Number.isInteger(entry.size)||entry.size<1||entry.size>MAX_SLOT_BYTES)
+      throw Error("Geçersiz veya yinelenen GitHub açı kaydı.");
+    ids.add(entry.id);names.add(entry.file.toLowerCase());total+=entry.size;
+    if(total>MAX_PUBLISHED_BYTES)throw Error("GitHub açı manifesti 64 MB sınırını aşıyor.");
+    return {id:entry.id,file:entry.file,size:entry.size};
+  });
+}
+export async function readPublishedHeadManifest(fetcher=globalThis.fetch) {
+  const options=()=>({cache:"no-cache",signal:AbortSignal.timeout(15000)});
+  const response=await fetcher(PUBLISHED_HEAD_MANIFEST_URL,options());
+  if(response.status===404)return [];
+  const entries=parsePublishedHeadManifest(JSON.parse(await (await boundedResponseBlob(response,MAX_MANIFEST_BYTES)).text()));
+  const records=new Array(entries.length);let next=0;
+  async function worker(){
+    for(;;){
+      const index=next++;if(index>=entries.length)return;
+      const entry=entries[index],url=new URL(entry.file,PUBLISHED_HEAD_MANIFEST_URL);
+      const blob=await boundedResponseBlob(await fetcher(url,options()),entry.size,"image/jpeg");
+      if(blob.size!==entry.size)throw Error("GitHub açı dosyası boyutu eşleşmiyor.");
+      const sig=new Uint8Array(await blob.slice(0,3).arrayBuffer());
+      if(sig[0]!==255||sig[1]!==216||sig[2]!==255)throw Error("GitHub açı dosyası JPEG değil.");
+      records[index]={id:entry.id,blob};
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(3,entries.length)},worker));
+  return records;
+}
+export async function readPublishedHeadBank(fetcher=globalThis.fetch) {
+  const response=await fetcher(PUBLISHED_HEAD_BANK_URL,{cache:"no-cache",signal:AbortSignal.timeout(15000)});
+  if(response.status===404)return readPublishedHeadManifest(fetcher);
+  return readHeadBundle(await boundedResponseBlob(response,MAX_PUBLISHED_BYTES));
 }
 export async function loadHeadBank() {
   const [published,local]=await Promise.allSettled([readPublishedHeadBank(),readLocalHeadBank()]);

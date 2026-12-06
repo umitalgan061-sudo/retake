@@ -2,18 +2,20 @@
 """Validate and import a supplemental reference ZIP without extracting arbitrary paths."""
 import argparse
 import hashlib
+import io
 import json
 import math
 import re
-import shutil
 import tempfile
 import zipfile
 from pathlib import Path
+from PIL import Image
 
 PREFIX = "head-references/dense/"
 MAX_FRAME = 2 * 1024 * 1024
 MAX_COUNT = 128
 MAX_MANIFEST = 65536
+MAX_PIXELS = 24_000_000
 SLOTS = {"front-1", "front-2", "front-3", "rear-1", "rear-2"}
 SLOTS.update(f"{side}-{a}" for side in ("right", "left") for a in (15,30,45,60,75,90))
 SLOTS.update(f"rear-{side}-{a}" for side in ("right", "left") for a in (120,150))
@@ -54,6 +56,8 @@ def import_bank(archive, destination, *, check_only=False):
                 raise ValueError("invalid frame metadata")
             if not all(type(e[k]) is int and 100 <= e[k] <= 8192 for k in ("width","height")) or not all(_number(e[k]) for k in ("sharpness","timeApproxSeconds")):
                 raise ValueError("invalid frame dimensions or quality")
+            if e['width'] * e['height'] > MAX_PIXELS:
+                raise ValueError('frame pixel budget exceeded')
             names.add(name)
             hashes.add(digest)
         if set(files) != {PREFIX + n for n in names | {"manifest.json"}}:
@@ -71,6 +75,11 @@ def import_bank(archive, destination, *, check_only=False):
                 data = _read(z,PREFIX+e["file"],MAX_FRAME)
                 if len(data) != e["size"] or not data.startswith(bytes([255,216,255])) or not data.endswith(bytes([255,217])) or hashlib.sha256(data).hexdigest() != e["sha256"]:
                     raise ValueError("frame integrity mismatch")
+                # Hash/signature alone cannot establish that a JPEG is decodable.
+                with Image.open(io.BytesIO(data)) as image:
+                    if image.format != "JPEG" or image.size != (e["width"], e["height"]):
+                        raise ValueError("decoded JPEG dimensions mismatch")
+                    image.load()
                 total += len(data)
                 if not check_only:
                     (stage/e["file"]).write_bytes(data)
@@ -79,7 +88,13 @@ def import_bank(archive, destination, *, check_only=False):
                 if destination.exists() or destination.is_symlink():
                     raise FileExistsError("destination appeared during validation")
                 stage.rename(destination)
-    return {"frames":len(entries),"bytes":total,"checkOnly":check_only}
+    counts = {slot: 0 for slot in sorted(SLOTS)}
+    for entry in entries:
+        counts[entry["slot"]] += 1
+    return {"frames":len(entries),"bytes":total,"checkOnly":check_only,
+            "slotsCovered":sum(n > 0 for n in counts.values()),
+            "missingSlots":[slot for slot,n in counts.items() if not n],
+            "perSlot":counts, "independentValidationReady":False}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

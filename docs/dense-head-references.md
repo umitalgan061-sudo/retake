@@ -26,3 +26,7 @@ git add head-references/dense
 ```
 
 Araç sadece tanımlı JPEG ve manifest dosyalarını okur; beklenmedik dosya, yinelenen içerik, bozuk SHA-256, boyut veya geçersiz açı kaydında mevcut bankaya dokunmaz. Kaynak videoyu veya Drive erişim bağlantısını commit etmez. Hazır klasör varsa otomatik üzerine yazılmaz. Fotoğraf verileri yalnız açıkça izin verilen repoya yüklenmelidir. Windows yayın aracı Firebase dağıtımından önce varlık doğrulaması yapar, dağıtımdan sonra yeni kafa stüdyosu modüllerinin ve varsa tüm ek karelerin SHA-256 eşleşmesini denetler.
+
+### Kapsama ve eğitim hazırlığı
+
+İçe aktarma aracı Pillow ile her JPEG'i gerçekten çözer ve manifest boyutlarını denetler; `slotsCovered`, `missingSlots` ve `perSlot` sayımlarını verir. `independentValidationReady=false` tek bir video oturumundaki ardışık karelerin bağımsız doğrulama kümesi sayılmadığını belirtir. LoRA başarısını değerlendirmek için farklı bir çekim oturumundan, eğitimde kullanılmayan fotoğraflar gerekir. Dikey açıları boş bırakan yatay dönüş videosu tam 3B baş taraması değildir.

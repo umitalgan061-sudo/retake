@@ -41,6 +41,9 @@ class PersonalDatasetAuditTest(unittest.TestCase):
         with self.assertRaises(ValueError): audit(self.primary,self.dense,self.validation)
         (self.validation/"duplicate.jpg").write_bytes(b"other")
         self.assertFalse(audit(self.primary,self.dense,self.validation)["validationReady"])
+    def test_holdout_rejects_even_unused_video_frame(self):
+        (self.validation/"unused.jpeg").write_bytes((self.dense/"frame-0004.jpeg").read_bytes())
+        with self.assertRaises(ValueError): audit(self.primary,self.dense,self.validation)
     def test_actual_published_catalog(self):
         root=Path(__file__).resolve().parents[1]
         report=audit(root/"reference-faces",root/"head-references"/"dense")

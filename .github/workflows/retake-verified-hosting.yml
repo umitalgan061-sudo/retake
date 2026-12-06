@@ -1,0 +1,72 @@
+name: Retake verified hosting
+
+on:
+  workflow_run:
+    workflows: ["Web quality"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retake-hosting-live
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Require current tested main
+        id: current
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "A newer main exists; do not deploy stale code."
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate repository assets
+        if: steps.current.outputs.current == 'true'
+        run: python3 tools/validate_assets.py
+      - name: Check existing release
+        id: live
+        if: steps.current.outputs.current == 'true'
+        shell: bash
+        run: |
+          if python3 tools/verify_live_hosting.py; then
+            echo "matched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "matched=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check existing deployment credential
+        id: credential
+        if: steps.current.outputs.current == 'true' && steps.live.outputs.matched == 'false'
+        env:
+          FIREBASE_CREDENTIAL: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROJELERIM_8FECD }}
+        shell: bash
+        run: |
+          if [ -z "$FIREBASE_CREDENTIAL" ]; then
+            echo "::error::Firebase Hosting authorization not configured in this repository. No deployment attempted."
+            exit 1
+          fi
+      - name: Deploy only Retake Hosting
+        if: steps.current.outputs.current == 'true' && steps.live.outputs.matched == 'false'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROJELERIM_8FECD }}
+          projectId: projelerim-8fecd
+          target: retake06
+          channelId: live
+      - name: Verify live files after deploy
+        if: steps.current.outputs.current == 'true' && steps.live.outputs.matched == 'false'
+        run: python3 tools/verify_live_hosting.py

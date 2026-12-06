@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .head_view import generate_head_view, MAX_BODY as MAX_HEAD_REQUEST
+    from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
     from .ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
@@ -49,7 +49,7 @@ try:
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
-    from head_view import generate_head_view, MAX_BODY as MAX_HEAD_REQUEST
+    from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
     from ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
@@ -336,7 +336,11 @@ def _validate_real_face(value: Any, size: dict[str, int]) -> dict[str, Any] | No
     mode = value.get("mode", "full")
     if mode not in ("full", "lower", "both"):
         raise ValueError("Gerçek fotoğraf aktarım modu full, lower veya both olmalı.")
-    return {"mode": mode, "targetLandmarks": target_points.tolist(), "references": [{"landmarks": mesh} for mesh in meshes]}
+    if any(type(item.get("angular", False)) is not bool for item in references):
+        raise ValueError("Ek açı işareti true/false olmalı.")
+    return {"mode": mode, "targetLandmarks": target_points.tolist(), "references": [
+        {"landmarks": mesh, **({"angular": True} if item.get("angular") is True else {})}
+        for mesh, item in zip(meshes, references)]}
 
 
 def _validate_target_landmarks(value: Any, size: dict[str, int]) -> list[list[float]] | None:
@@ -1741,6 +1745,28 @@ def process_swap(
             {**metadata["realFace"], "images": metadata["realReferenceBytes"]}
             if metadata.get("realFace") and metadata.get("realReferenceBytes") else None
         )
+        if real_face and any(ref.get("angular") is True for ref in real_face["references"]):
+            keep = []
+            for index, (ref, payload) in enumerate(zip(real_face["references"], real_face["images"])):
+                if ref.get("angular") is not True:
+                    keep.append((ref, payload))
+                    continue
+                try:
+                    if metadata.get("selfTest") or not centroid:
+                        continue
+                    source = temp_dir / f"retake-angular-source-{index}.png"
+                    source.write_bytes(payload)
+                    score = measure_identity([source])[0]
+                    if angular_identity_ok(score, identity_report.get("photo_level_similarity")):
+                        keep.append((ref, payload))
+                        print("[Retake] Ek açı kaynağı 25 referans kimliğiyle doğrulandı.", flush=True)
+                except Exception:
+                    pass
+            if keep:
+                real_face["references"] = [ref for ref, _ in keep]
+                real_face["images"] = [payload for _, payload in keep]
+            else:
+                real_face = None
         if real_face:
             # Different lower-face hypotheses across existing rounds, not
             # extra expensive full-face model calls.

@@ -26,3 +26,8 @@ class HeadViewTests(unittest.TestCase):
             self.assertEqual(payload["model"],h.MODEL)
             self.assertIn("do not add a face",payload["prompt"])
         with self.assertRaises(RuntimeError):h.generate_head_view({"images":[image,image]},{"other":1234})
+
+    def test_supplemental_source_requires_verified_bank_agreement(self):
+        self.assertTrue(h.angular_identity_ok(.8,.85))
+        for score,level in [(None,.85),(.6,.85),(.5,.55),(.8,None),(float("nan"),.85)]:
+            self.assertFalse(h.angular_identity_ok(score,level))

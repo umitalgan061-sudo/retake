@@ -9,6 +9,10 @@ export const HEAD_SLOTS = Object.freeze([
   ...[15,30].map(a=>({id:"above-"+a,yaw:0,pitch:a,label:"Yukarı "+a+"°"})),
   ...[15,30].map(a=>({id:"below-"+a,yaw:0,pitch:-a,label:"Aşağı "+a+"°"}))
 ].map(Object.freeze));
+export function visibleFaceSlots(records) {
+  // Rear/head-only slots are never sent through a face detector.
+  return records.filter(r=>HEAD_SLOTS.some(s=>s.id===r.id&&Math.abs(s.yaw)<=75));
+}
 export function angularDistance(a,b) {
   const d=Math.abs(a.yaw-b.yaw)%360;
   return Math.hypot(Math.min(d,360-d),a.pitch-b.pitch);

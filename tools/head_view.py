@@ -35,6 +35,14 @@ def validate_head_request(payload):
             im.verify()
     return images
 
+def angular_identity_ok(score, photo_level):
+    """Only a measured source close to the existing identity bank qualifies."""
+    import math
+    return (type(score) in (float,int) and math.isfinite(score)
+            and type(photo_level) in (float,int) and math.isfinite(photo_level)
+            and -1 <= score <= 1 and 0 < photo_level <= 1
+            and score >= max(.55, photo_level-.08))
+
 def generate_head_view(payload, editors):
     images = validate_head_request(payload)
     if MODEL not in (editors or {}):

@@ -1,8 +1,8 @@
-const SHELL_CACHE = "retake-shell-v41";
+const SHELL_CACHE = "retake-shell-v42";
 const AI_CACHE = "retake-ai-assets-v2";
 // Written by src/reference-cache.js; must survive service-worker updates.
 const REFERENCE_CACHE = "retake-reference-photos-v1";
-const APP_SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./src/core.js", "./src/reference-catalog.js", "./src/nvidia-pipeline.js", "./src/face-only.js", "./src/identity-profile.js", "./src/profile-storage.js", "./src/head-geometry.js", "./src/face-shape.js", "./src/forma-sculpture.js", "./src/engine.js", "./src/reference-cache.js", "./src/quality.js", "./src/real-face.js", "./src/benchmark.js", "./src/depth.js", "./src/diagnostics.js", "./src/grain.js", "./manifest.webmanifest", "./icons/retake.svg", "./icons/retake-180.png", "./icons/retake-192.png", "./icons/retake-512.png", "./icons/retake-maskable-512.png", "./assets/fonts/geist-latin.woff2", "./assets/fonts/geist-latin-ext.woff2", "./assets/fonts/instrument-serif-latin.woff2", "./assets/fonts/instrument-serif-latin-ext.woff2", "./assets/fonts/instrument-serif-italic-latin.woff2", "./assets/fonts/instrument-serif-italic-latin-ext.woff2"];
+const APP_SHELL = ["./head-studio.html", "./head-studio.css", "./src/head-bank.js", "./src/head-studio.js", "./", "./index.html", "./styles.css", "./app.js", "./src/core.js", "./src/reference-catalog.js", "./src/nvidia-pipeline.js", "./src/face-only.js", "./src/identity-profile.js", "./src/profile-storage.js", "./src/head-geometry.js", "./src/face-shape.js", "./src/forma-sculpture.js", "./src/engine.js", "./src/reference-cache.js", "./src/quality.js", "./src/real-face.js", "./src/benchmark.js", "./src/depth.js", "./src/diagnostics.js", "./src/grain.js", "./manifest.webmanifest", "./icons/retake.svg", "./icons/retake-180.png", "./icons/retake-192.png", "./icons/retake-512.png", "./icons/retake-maskable-512.png", "./assets/fonts/geist-latin.woff2", "./assets/fonts/geist-latin-ext.woff2", "./assets/fonts/instrument-serif-latin.woff2", "./assets/fonts/instrument-serif-latin-ext.woff2", "./assets/fonts/instrument-serif-italic-latin.woff2", "./assets/fonts/instrument-serif-italic-latin-ext.woff2"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
@@ -73,6 +73,10 @@ self.addEventListener("fetch", (event) => {
     }
     if (url.pathname.startsWith("/reference-faces/")) {
       event.respondWith(fetch(request));
+      return;
+    }
+    if (request.mode === "navigate" && url.pathname.endsWith("/head-studio.html")) {
+      event.respondWith(networkFirst(request, SHELL_CACHE).catch(async () => (await caches.match("./head-studio.html")) || Response.error()));
       return;
     }
     if (request.mode === "navigate") {

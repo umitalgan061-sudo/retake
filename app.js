@@ -40,7 +40,8 @@ import {
 } from "./src/head-geometry.js";
 import { mountSculpture, placeWideSculpture } from "./src/forma-sculpture.js";
 import { buildBenchmarkReport, pickBenchmarkReferences, runBenchmark, summarizeBenchmark, fidelityScore } from "./src/benchmark.js";
-import { descriptorDistance, meshToPixels, poseDescriptor, rankRealReferences, referenceCrop } from "./src/real-face.js";
+import { descriptorDistance, meshToPixels, poseDescriptor, rankRealReferences, referenceCrop, MAX_POSE_DISTANCE } from "./src/real-face.js";
+import { readHeadBank, visibleFaceSlots } from "./src/head-bank.js";
 import { FACE_SHAPE_VERSION, describeShapePlan, mapShapeSample, planShapeWarp, shapeSampleFromMesh, summarizeFaceShape3d } from "./src/face-shape.js";
 import {
   DEFAULT_QUALITY_DEPTH, QUALITY_DEPTHS, QUALITY_DEPTH_STORAGE_KEY,
@@ -322,6 +323,8 @@ function updateSwapAvailability() {
             : "Yeniden oluştur, farklı bir kafa oranı ve sakal dengesi dener.";
   }
   qualityDepthInputs().forEach((input) => { input.disabled = state.isSwapping || Boolean(state.benchmark?.running); });
+  const angularToggle = document.getElementById('angularReferenceToggle');
+  if (angularToggle) angularToggle.disabled = !state.faceFusionStatus.configured || !state.faceFusionStatus.angularReferences || state.isSwapping || Boolean(state.benchmark?.running);
   elements.chooseReferences.disabled = state.referencesLoading || state.isSwapping;
   elements.reloadReferences.disabled = state.referencesLoading || state.isSwapping;
   elements.clearReferences.disabled = state.referencesLoading || state.isSwapping;
@@ -360,6 +363,7 @@ async function checkFaceFusionStatus() {
         nimEditors: Array.isArray(health.nim_editors_configured) ? health.nim_editors_configured : [],
         // Only an engine with a Hafize project token or a local NVIDIA key may offer the jury.
         openaiPortrait: health.openai_portrait_configured === true,
+        angularReferences: health.angular_reference_sources === true,
         nvidiaJudge: health.nvidia_judge === "configured",
         nvidiaJudgeDirect: health.nvidia_judge_transport === "direct",
         // Strict leave-one-out self-tests and learned variant order (v22.3+).
@@ -402,6 +406,8 @@ async function checkFaceFusionStatus() {
   elements.engineSummary.textContent = state.engine.remote
     ? (state.faceFusionStatus.configured ? "Eşleşti" : "Bağlanamadı")
     : "Bu bilgisayar";
+  const angularToggle = document.getElementById('angularReferenceToggle');
+  if (angularToggle) angularToggle.disabled = !state.faceFusionStatus.configured || !state.faceFusionStatus.angularReferences || state.isSwapping;
   const portraitReady = state.faceFusionStatus.openaiPortrait === true;
   elements.openaiPortraitRow.hidden = !portraitReady;
   elements.openaiPortraitToggle.disabled = !portraitReady;
@@ -1686,7 +1692,7 @@ function createAppearanceProfile(candidates) {
   };
 }
 
-async function buildLocalFaceFusionInputs(exactReference=null) {
+async function buildLocalFaceFusionInputs(exactReference=null, useAngular=false) {
   state.profileIsBuilding = true;
   updateProfileIndicator({
     title: "Yüz profili oluşturuluyor",
@@ -1908,7 +1914,7 @@ async function buildLocalFaceFusionInputs(exactReference=null) {
   // Always prepare pose-matched real-reference crops for the lower-face-only
   // candidate. This does NOT activate the full-face transplant switch.
   // If the mesh/pose is unreliable, the FaceFusion identity path continues.
-  const realFace = await prepareRealFace(face, profile, readyReferences, toCanvas, exactReference);
+  const realFace = await prepareRealFace(face, profile, readyReferences, toCanvas, exactReference, useAngular);
   // The face's mesh in crop pixels: the engine finds the beard and cheeks
   // with it to give the person's own facial-hair tone.
   const targetLandmarks = face.mesh
@@ -2077,7 +2083,7 @@ document.addEventListener("visibilitychange", () => { if (longJob.active) acquir
 // engine warps each onto the target face and keeps the one that fits best, so
 // real skin, nose and lips replace the generated ones. Returns null when no
 // reference is close enough; the AI swap alone is then used.
-async function prepareRealFace(face, profile, readyReferences, toCanvas, exactReference=null) {
+async function prepareRealFace(face, profile, readyReferences, toCanvas, exactReference=null, useAngular=false) {
   if (!face.mesh || !face.pose || !Array.isArray(profile.poseDescriptors)) return null;
   const candidates = [];
   for (const index of rankRealReferences(profile.poseDescriptors, profile.weights, face.pose, undefined, readyReferences.length)) {
@@ -2090,6 +2096,17 @@ async function prepareRealFace(face, profile, readyReferences, toCanvas, exactRe
       console.info("Gerçek fotoğraf adayı hazırlanamadı:", readyReferences[index]?.name, error);
     }
   }
+  if (useAngular && !exactReference) {
+    // At most one extra close-up; retain the two legacy fallback hypotheses.
+    // The local worker separately checks this source against the original bank.
+    try {
+      const additional = await bestAngularFace(face);
+      if (additional) {
+        candidates.splice(2);
+        candidates.unshift(additional);
+      }
+    } catch { /* Optional local bank never blocks the original engine. */ }
+  }
   if (!candidates.length) return null;
   return {
     candidates,
@@ -2097,14 +2114,39 @@ async function prepareRealFace(face, profile, readyReferences, toCanvas, exactRe
   };
 }
 
+async function bestAngularFace(face) {
+  let best=null, bestDistance=MAX_POSE_DISTANCE;
+  for (const record of visibleFaceSlots(await readHeadBank())) {
+    const blob=record.blob;
+    if (!(blob instanceof Blob) || !validateImageFile(blob).valid) continue;
+    // Conservative protection against copying the target itself.
+    if (blob.size===state.target?.file?.size) continue;
+    let loaded;
+    try {
+      loaded=await loadReferenceImage(blob);
+      const image=loaded.image,w=image.naturalWidth,h=image.naturalHeight;
+      const meshes=state.detector.detect(image).faceLandmarks || [];
+      if (meshes.length!==1 || meshes[0].length<478) continue;
+      const mesh=meshes[0],distance=descriptorDistance(poseDescriptor(mesh,w,h),face.pose);
+      if (!Number.isFinite(distance)||distance>bestDistance) continue;
+      const bounds=getLandmarkBounds(mesh);
+      if (!bounds || Math.min(bounds.width*w,bounds.height*h)<100) continue;
+      const candidate=await cropRealReference({image,name:"Ek açı"},mesh);
+      if(candidate){best={...candidate,angular:true};bestDistance=distance;}
+    } catch { /* skip a failed profile, continue with the original 25 */ }
+    finally { if(loaded?.url)URL.revokeObjectURL(loaded.url); }
+  }
+  return best;
+}
+
 // The reference photo cropped around its face (at most 1024 px) with its
 // 478-point mesh in the crop's pixels.
-async function cropRealReference(reference) {
+async function cropRealReference(reference, suppliedMesh=null) {
   const image = reference?.image;
   if (!image) return null;
   const width = image.naturalWidth || image.width;
   const height = image.naturalHeight || image.height;
-  const landmarks = (state.detector.detect(image).faceLandmarks || [])
+  const landmarks = suppliedMesh || (state.detector.detect(image).faceLandmarks || [])
     .map((mesh) => ({ mesh, bounds: getLandmarkBounds(mesh) }))
     .filter((item) => item.bounds)
     .sort((a, b) => (b.bounds.width * b.bounds.height) - (a.bounds.width * a.bounds.height))[0]?.mesh;
@@ -2392,6 +2434,7 @@ async function runFaceFusionEdit(options = {}) {
   const consentEngine = state.engine;
   const samePortraitJob = () => consentTarget === state.target && consentFace === state.selectedFaceIndex
     && consentBank === state.referenceLoadToken && consentEngine === state.engine;
+  const useAngular = !benchmark && state.faceFusionStatus.angularReferences === true && document.getElementById('angularReferenceToggle')?.checked === true;
   const useNvidiaJudge = isNvidiaJudgeEnabled();
   // A benchmark stays at the seven-minute depth so its results compare.
   const qualityDepth = requestedDepth(selectedQualityDepth(), { supported: supportsQualityDepth(), benchmark });
@@ -2410,7 +2453,7 @@ async function runFaceFusionEdit(options = {}) {
     title: state.result ? "Yeni bir görünüm oluştur?" : "Yerel düzenlemeyi başlat?",
     message: (state.engine.remote
       ? "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referanstan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 3 referansın yüz kırpımı, şifreli tünel sağlayıcısı (Cloudflare veya Tailscale) üzerinden eşleştirdiğin kendi bilgisayarındaki FaceFusion motoruna gönderilir."
-      : "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referanstan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 3 referansın yüz kırpımı bu cihazdaki FaceFusion servisine gönderilir.") + " Tek yüzlü fotoğraflarda, görünür üst boyun ve çene altındaki ten tonu güvenilir biçimde ayrılabiliyorsa yerel olarak dengelenebilir; boyun şekli değiştirilmez." + portraitNotice + judgeNotice +
+      : "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referanstan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 3 referansın yüz kırpımı bu cihazdaki FaceFusion servisine gönderilir.") + (useAngular ? " Ek açı bankasından en fazla bir uygun yüz kırpımı bu üç gerçek doku adayından biri olabilir." : "") + " Tek yüzlü fotoğraflarda, görünür üst boyun ve çene altındaki ten tonu güvenilir biçimde ayrılabiliyorsa yerel olarak dengelenebilir; boyun şekli değiştirilmez." + portraitNotice + judgeNotice +
       (qualityDepth === "standard" ? "" : ` Kalite derinliği: ${depthText}. Motor daha çok ayarı ölçer, kazananın çevresinde ince ayar yapar ve birden fazla finaliste fotogerçekçilik geçişi uygular; kimlik ve doku kontrolleri aynı kalır. Sonucu alabilmek için bu sayfa açık kalmalı (ekranın uyuması engellenir).`),
     confirmLabel: useOpenaiPortrait ? "OpenAI ile devam et" : state.engine.remote ? "Bilgisayarıma gönder" : "Yerel olarak devam et"
   });
@@ -2463,7 +2506,7 @@ async function runFaceFusionEdit(options = {}) {
       realFace,
       targetLandmarks,
       crop
-    } = await buildLocalFaceFusionInputs(exactReference);
+    } = await buildLocalFaceFusionInputs(exactReference, useAngular);
     const targetBlob = await canvasToBlob(targetCanvas);
 
     const form = new FormData();
@@ -2492,7 +2535,7 @@ async function runFaceFusionEdit(options = {}) {
         // The explicit manual switch still forces full-face-only mode.
         mode: isRealFaceEnabled() ? "full" : "both",
         targetLandmarks: realFace.targetLandmarks,
-        references: realFace.candidates.map((candidate) => ({ landmarks: candidate.landmarks }))
+        references: realFace.candidates.map((candidate) => ({ landmarks: candidate.landmarks, ...(candidate.angular ? {angular:true} : {}) }))
       };
     }
     form.append("metadata", JSON.stringify(metadata));

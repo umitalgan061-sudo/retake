@@ -257,7 +257,7 @@ Kurulum `retake-realism` adlı ayrı bir conda ortamı açar; FaceFusion ortamı
 
 ### Kişisel model (en yüksek benzerlik için, tek seferlik eğitim)
 
-Gerçekçilik katmanı, kişinin 25 fotoğrafıyla eğitilen bir LoRA ile "kişiyi tanıyan" bir modele dönüşür. Model sakalı (yanaklara ne kadar yayıldığı dahil), cildi, kaşları ve dudakları öğrenir. Fotoğraflardan yüz kırpımları otomatik çıkarılır; gözleri görünmeyen fotoğraflar (güneş gözlüğü) eğitime alınmaz. Eğitim ayarları GPU belleğine göre seçilir: 512 px, yaklaşık 1000 adım, 10 GB altında bellek tasarrufu açık. Eğitilen model varsa motor onu kendiliğinden kullanır ve her sürüm yine ArcFace ile ölçülür.
+Gerçekçilik katmanı, kişinin 25 fotoğrafıyla eğitilen bir LoRA ile "kişiyi tanıyan" bir modele dönüşür. Model sakalı (yanaklara ne kadar yayıldığı dahil), cildi, kaşları ve dudakları öğrenir. Fotoğraflardan yüz kırpımları otomatik çıkarılır; gözleri görünmeyen fotoğraflar (güneş gözlüğü) eğitime alınmaz. Eğitim ayarları GPU belleğine göre seçilir: 512 px, yaklaşık 1000 adım, 10 GB altında bellek tasarrufu açık. Etkin kişisel model varsa motor onu kullanır ve her sürüm ArcFace ile ölçülür. Yeni eğitimler etkin modeli değiştirmez; ayrı aday klasörüne kaydedilir. Bağımsız kabul testi ve elle etkinleştirme gerekir.
 
 Kişisel model varken her render'ın bir de **hibrit** sürümü üretilir: yanaklar, çene, sakal, bıyık ve dudaklar kişisel modelden; gözler, kaşlar ve burun swap'tan gelir. Gözler, kaşlar ve burun ArcFace kimliğinin çoğunu taşır. Kullanıcının fotoğraflarıyla ölçümler (CPU'da 600 adımlık eğitim):
 - Hiç fotoğraf verilmeden yazıyla üretilen yüzler kişiye 0,58 ve 0,49 benziyor; genel modelde 0,07 ve 0,006.
@@ -267,7 +267,7 @@ Kişisel model varken her render'ın bir de **hibrit** sürümü üretilir: yana
 .\tools\train_personal_model.ps1
 ```
 
-Önce `install_realism.ps1` kurulmuş olmalı. Temel model (~2,1 GB) ilk seferde iner. Fotoğraflar değişirse eğitim yeniden çalıştırılır.
+Önce `install_realism.ps1` kurulmuş olmalı. Temel model (~2,1 GB) ilk seferde iner. Fotoğraflar değişirse eğitim yeniden çalıştırılır. Yeni 93 kare için `python tools/personal_dataset_audit.py` ile aday veri denetimi yapılabilir; otomatik eğitim girdisi değildir. [Bağımsız doğrulama ve aday modeli](docs/PERSONAL_LORA_VALIDATION.md).
 
 ## Web uygulaması
 

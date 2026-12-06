@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .portrait_edit import PortraitEdit, openai_available, portrait_indices
+    from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
     from .ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
     from .nvidia_judge import (
@@ -48,7 +48,7 @@ try:
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
-    from portrait_edit import PortraitEdit, openai_available, portrait_indices
+    from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
     from ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
     from nvidia_judge import (
@@ -155,7 +155,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261206-r17"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261206-r18"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -2359,30 +2359,43 @@ def process_swap(
             try:
                 portrait.prepare(cv2.imread(str(target_path)), portrait_refs, metadata["faceBounds"])
                 if portrait.proposal is not None:
-                    candidate = temp_dir / "portrait-guided.png"
                     baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
                     pixels = portrait.composite(baseline, metadata["targetLandmarks"])
-                    if not cv2.imwrite(str(candidate), pixels):
-                        raise OSError("Portre adayı kaydedilemedi.")
                     bounds = metadata["faceBounds"]
-                    if (not np.array_equal(baseline, pixels)
-                            and check_render_file(final_output, candidate, bounds)[0]
-                            and check_detail_gate(target_path, candidate, bounds)[0]
-                            and measure_final_face_edit(target_path, candidate, bounds)["meaningful"]
-                            and finishing_visual_ok(candidate)):
-                        value = score_visible([candidate])[0]
-                        natural = finishing_measurements[candidate][0].get("score")
+                    candidates = []
+                    for strength, proposal in local_portrait_candidates(
+                            baseline, pixels, local=portrait.provider != "OpenAI"):
+                        candidate = temp_dir / f"portrait-guided-{round(strength*100)}.png"
+                        if not cv2.imwrite(str(candidate), proposal):
+                            raise OSError("Portre adayı kaydedilemedi.")
+                        if (check_render_file(final_output, candidate, bounds)[0]
+                                and check_detail_gate(target_path, candidate, bounds)[0]
+                                and measure_final_face_edit(target_path, candidate, bounds)["meaningful"]
+                                and finishing_visual_ok(candidate)):
+                            candidates.append((candidate, strength))
+                    # Batch ArcFace on immutable alternatives, all made from
+                    # the same baseline. No extra model generation or GPU pass.
+                    accepted = []
+                    if candidates:
+                        values = score_visible([path for path, _ in candidates])
                         previous = visual_current.get("score")
-                        improved = (value is not None and (value > result_similarity + .001
-                                    or (previous is not None and natural is not None and natural > previous + 1)))
-                        if improved and value >= max(finish_floor, result_similarity - ULTRA_REALISM_TIE_LOSS):
-                            shutil.copyfile(candidate, final_output)
-                            verified_probe = visible_probes.get(candidate)
-                            result_similarity = value
-                            finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
-                            advance_visual(candidate)
-                            portrait_used = True
-                            portrait.status = "finalist-not-selected"
+                        for (candidate, strength), value in zip(candidates, values):
+                            natural = finishing_measurements[candidate][0].get("score")
+                            improved = (value is not None and (value > result_similarity + .001
+                                        or (previous is not None and natural is not None and natural > previous + 1)))
+                            if improved and value >= max(finish_floor, result_similarity - ULTRA_REALISM_TIE_LOSS):
+                                accepted.append((candidate, value, natural, strength))
+                    selected = select_portrait_candidate(accepted)
+                    if selected:
+                        candidate, value, _, strength = selected
+                        shutil.copyfile(candidate, final_output)
+                        verified_probe = visible_probes.get(candidate)
+                        result_similarity = value
+                        finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
+                        advance_visual(candidate)
+                        portrait_used = True
+                        portrait.status = "finalist-not-selected"
+                        print(f"[Retake] Portre adayının doğrulanmış aktarım gücü: {strength:.2f}", flush=True)
             except Exception as error:
                 print(f"[Retake] Portre adayı atlandı ({type(error).__name__}).", flush=True)
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and

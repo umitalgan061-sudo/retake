@@ -22,7 +22,7 @@ MODEL_ALIAS = "retake-local/flux2-klein-4b"
 MAX_BODY = 32 * 1024 * 1024
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_PIXELS = 4_000_000
-MAX_IMAGES = 3
+MAX_IMAGES = 5
 
 
 def decode_image(value):
@@ -56,7 +56,7 @@ def parse_edit(payload):
     if isinstance(images, str):
         images = [images]
     if not isinstance(images, list) or not 1 <= len(images) <= MAX_IMAGES:
-        raise ValueError("one target and at most two references")
+        raise ValueError("one target and at most four references")
     return prompt, [decode_image(value) for value in images]
 
 
@@ -72,9 +72,12 @@ def edit_image(pipe, torch, prompt, images, max_edge=768, seed=42):
     target = images[0]
     w, h = model_dimensions(target.width, target.height, max_edge)
     prepared = [target.resize((w, h), Image.Resampling.LANCZOS)]
+    # Four reference crops share roughly the same pixel budget as the older
+    # pair of 512px square references. Keep the target resolution independent.
+    reference_edge = 352 if len(images) == 5 else 416 if len(images) == 4 else 512
     for ref in images[1:]:
         # Keep reference orientation; small references reduce attention memory.
-        rw, rh = model_dimensions(ref.width, ref.height, min(max_edge, 512))
+        rw, rh = model_dimensions(ref.width, ref.height, min(max_edge, reference_edge))
         prepared.append(ref.resize((rw, rh), Image.Resampling.LANCZOS))
     with torch.inference_mode():
         result = pipe(
@@ -97,9 +100,13 @@ def smoke_edit(pipe, torch, max_edge):
     ImageDraw.Draw(reference).rectangle((100,100,412,412),fill=(30,70,200))
     second=Image.new("RGB",(512,512),(245,245,245))
     ImageDraw.Draw(second).ellipse((100,100,412,412),fill=(30,70,200))
+    third = Image.new("RGB", (512,512), (245,245,245))
+    ImageDraw.Draw(third).polygon([(256,80),(420,410),(90,410)], fill=(30,70,200))
+    fourth = Image.new("RGB", (512,512), (245,245,245))
+    ImageDraw.Draw(fourth).rounded_rectangle((90,100,415,400), radius=40, fill=(30,70,200))
     torch.cuda.reset_peak_memory_stats()
     start=time.monotonic()
-    output=edit_image(pipe,torch,"Change the red circle in the first image into a blue circle, preserving the white background. Use the color of the second image.",[original,reference,second],max_edge,seed=123)
+    output=edit_image(pipe,torch,"Change the red circle in the first image into a blue circle, preserving the white background. Use the color of the second image.",[original,reference,second,third,fourth],max_edge,seed=123)
     torch.cuda.synchronize()
     # Numeric non-noop evidence, not a claim of prompt fidelity or face quality.
     difference=ImageChops.difference(original,output)
@@ -107,7 +114,7 @@ def smoke_edit(pipe, torch, max_edge):
     ratio=count/(original.width*original.height)
     if ratio<0.03:
         raise RuntimeError("synthetic edit did not visibly change enough pixels")
-    return {"synthetic_edit_passed":True,"changed_ratio":round(ratio,5),
+    return {"synthetic_edit_passed":True,"portrait_references_tested":4,"changed_ratio":round(ratio,5),
             "elapsed_seconds":round(time.monotonic()-start,3),
             "peak_allocated_mib":round(torch.cuda.max_memory_allocated()/2**20),
             "peak_reserved_mib":round(torch.cuda.max_memory_reserved()/2**20),

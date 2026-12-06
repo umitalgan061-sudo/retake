@@ -21,6 +21,9 @@ class ManagedFluxTest(unittest.TestCase):
             record={"model":managed.MODEL,"ready":True,"synthetic_edit_passed":True,"offload":"sequential","max_edge":512}
             proof.write_text(json.dumps(record))
             self.assertIsNotNone(managed.managed_config())
+            self.assertEqual(managed.managed_portrait_limit(),2)
+            proof.write_text(json.dumps(dict(record,portrait_references_tested=4)))
+            self.assertEqual(managed.managed_portrait_limit(),4)
             with patch.dict("os.environ",{"RETAKE_NIM_EDITORS":""}):
                 self.assertEqual(configured_editors(),{managed.MODEL:0})
             self.assertEqual(configured_editors(""),{})

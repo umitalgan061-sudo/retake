@@ -157,7 +157,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261206-r18"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261206-r19"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -446,6 +446,12 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
     openai_portrait = metadata.get("openaiPortrait", False)
     if type(openai_portrait) is not bool or (openai_portrait and self_test):
         raise ValueError("OpenAI portresi tek fotoğraf için açık işlem onayı gerektirir.")
+    direct = metadata.get("directPortrait", False)
+    if type(direct) is not bool or (direct and (self_test or nvidia_judge or target_landmarks is None)):
+        raise ValueError("Doğrudan portre için seçili yüzün noktaları gereklidir; öz-test ve jüri ayrı çalışır.")
+    native_scale = metadata.get("portraitNativeScale", 1.0)
+    if type(native_scale) not in (int, float) or not 0 < native_scale <= 1:
+        raise ValueError("Özgün portre ölçeği geçersiz.")
     neck_harmonize = metadata.get('neckHarmonize', False)
     if type(neck_harmonize) is not bool:
         raise ValueError('Boyun uyumu seçeneği true/false olmalı.')
@@ -459,6 +465,8 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
         'neckHarmonize': neck_harmonize,
         'nvidiaJudge': nvidia_judge,
         "openaiPortrait": openai_portrait,
+        "directPortrait": direct,
+        "portraitNativeScale": native_scale,
         'exactReferenceIndex': exact_index,
         "poseDistances": pose_distances,
         "targetLandmarks": target_landmarks,
@@ -2385,10 +2393,12 @@ def process_swap(
         portrait_used = False
         if portrait is not None and centroid and metadata.get("targetLandmarks"):
             try:
-                portrait.prepare(cv2.imread(str(target_path)), portrait_refs, metadata["faceBounds"])
+                portrait_original = cv2.imread(str(target_path))
+                portrait.prepare(portrait_original, portrait_refs, metadata["faceBounds"])
                 if portrait.proposal is not None:
                     baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
-                    pixels = portrait.composite(baseline, metadata["targetLandmarks"])
+                    pixels = portrait.composite(baseline, metadata["targetLandmarks"],
+                                                portrait_original, metadata.get("portraitNativeScale", 1.0))
                     bounds = metadata["faceBounds"]
                     candidates = []
                     for strength, proposal in local_portrait_candidates(
@@ -2916,6 +2926,25 @@ def run_ultra_search(
     if portrait is not None and not metadata.get("targetLandmarks"):
         portrait.status = "no-mesh"
     caches["portrait_edit"] = portrait
+    if metadata.get("directPortrait"):
+        if portrait is None or portrait.status == "no-mesh":
+            raise ValueError("Referans portresi için çok görselli bir düzenleyici ve ölçülmüş bir yüz gerekli.")
+        if metadata.get("openaiPortrait") and portrait.provider != "OpenAI":
+            raise ValueError("Seçilen OpenAI portre düzenleyicisi artık yapılandırılmış değil.")
+        # One verified FaceFusion baseline plus one independent portrait edit
+        # from the original. No grid, separate texture editor or waiting period.
+        direct_caches = {**caches, "realism": None, "nim_editors": None}
+        image, headers = process_swap(facefusion_dir, pixel_boost, enhancer_enabled,
+                                      with_variation(parsed, 0), progress, direct_caches)
+        if verified_candidate_score(headers) is None:
+            raise IdentityVerificationError("Portre sonucu kimlik ve bölgesel ayrıntı kontrolünü geçemedi.")
+        return image, {
+            **headers, "X-Retake-Edit-Mode": "portrait",
+            "X-Retake-Portrait-Edit": ("accepted" if headers.get("X-Retake-Portrait-Edit") == "accepted"
+                                      else portrait.status),
+            "X-Retake-Portrait-Provider": portrait.provider,
+            "X-Retake-Portrait-References": str(portrait.count),
+        }
     has_realism = bool(caches and caches.get("realism"))
     has_nim = bool(caches and caches.get('nim_editors'))
     search_caches = {**caches, 'realism': None, 'nim_editors': None, 'portrait_edit': None}
@@ -3377,6 +3406,7 @@ def run_ultra_search(
         "X-Retake-Portrait-References": str(portrait.count if portrait else 0),
         **flux_diagnostics,
         **realism_summary,
+        "X-Retake-Edit-Mode": "ultra",
         "X-Retake-Finalist-Attempts": str(finalist_attempts),
         "X-Retake-Extra-Search-Reasons": ",".join(extra_reasons),
         "X-Retake-Identity-Aspiration": "" if target is None else f"{target:.4f}",
@@ -3456,6 +3486,8 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     """Worker thread: long swaps must not depend on one open HTTP response
     (HTTPS tunnels cut responses that take longer than ~100 seconds)."""
     timings: StageTimings | None = getattr(server, "stage_timings", None)
+    direct = job.get("direct_portrait", False)
+    done_stage = "Referans portresi · işlem tamamlandı" if direct else "Ultra · en iyi sonuç seçildi"
 
     def hold(remaining: float) -> None:
         job["stage"] = "Ultra · kalite taraması tamamlandı, 7 dakika süresi doluyor"
@@ -3506,7 +3538,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["step"] = step
         job["round"] = step // len(JOB_STAGES) + 1
         job["stage"] = (
-            f"Ultra {job['round']}/{len(ULTRA_VARIATIONS)} · "
+            ("Referans portresi · " if direct else f"Ultra {job['round']}/{len(ULTRA_VARIATIONS)} · ")
             + JOB_STAGES[step % len(JOB_STAGES)]
             + (" (önbellekten)" if cached else "")
         )
@@ -3534,7 +3566,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["headers"] = headers
         job["step"] = job["total"]
         job["minimum_remaining_seconds"] = 0.0
-        job["stage"] = "Ultra · en iyi sonuç seçildi"
+        job["stage"] = done_stage
         terminal_status = "done"
     except Exception as error:  # reported to the client through the job
         job["http_status"], job["error"] = _swap_error(error)
@@ -3549,13 +3581,13 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
             job["finished"] = time.time()
             job["status"] = terminal_status
             if terminal_status == "done":
-                job["stage"] = "Ultra · en iyi sonuç seçildi"
+                job["stage"] = done_stage
             INFERENCE_LOCK.release()
         prune_jobs()
 
 
 def estimate_remaining(job: dict[str, Any], timings: StageTimings | None) -> float | None:
-    if job["status"] not in {"queued", "running"}:
+    if job.get("direct_portrait") or job["status"] not in {"queued", "running"}:
         return None
     minimum_remaining = (
         max(0.0, ULTRA_MIN_SECONDS - (time.time() - job["created"]))
@@ -3588,20 +3620,22 @@ def estimate_remaining(job: dict[str, Any], timings: StageTimings | None) -> flo
     return max(minimum_remaining, estimate)
 
 
-def create_job(realism: bool = False, depth: str = ULTRA_DEFAULT_DEPTH) -> dict[str, Any]:
+def create_job(realism: bool = False, depth: str = ULTRA_DEFAULT_DEPTH, direct: bool = False) -> dict[str, Any]:
     settings = ultra_depth(depth)
+    rounds = 1 if direct else len(ULTRA_VARIATIONS)
     job: dict[str, Any] = {
         "id": secrets.token_urlsafe(16), "status": "queued", "step": 0,
         "depth": settings.name, "search_budget_seconds": settings.search_seconds,
-        "stage": f"Ultra 1/{len(ULTRA_VARIATIONS)} · " + JOB_STAGES[0], "created": time.time(),
-        "minimum_remaining_seconds": ULTRA_MIN_SECONDS,
-        "total": len(JOB_STAGES) * len(ULTRA_VARIATIONS),
+        "stage": ("Referans portresi · " if direct else f"Ultra 1/{rounds} · ") + JOB_STAGES[0], "created": time.time(),
+        "direct_portrait": direct,
+        "minimum_remaining_seconds": 0 if direct else ULTRA_MIN_SECONDS,
+        "total": len(JOB_STAGES) * rounds,
         "round": 1,
         # Without realism, each round skips that step. It must never appear
         # in the ETA nor stall the progress display.
         "skipped": set() if realism else {
             REALISM_STAGE + index * len(JOB_STAGES)
-            for index in range(len(ULTRA_VARIATIONS))
+            for index in range(rounds)
         }
     }
     with JOBS_LOCK:
@@ -3667,7 +3701,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Schedule, X-Retake-Ultra-Order, X-Retake-Calibration-Samples, "
             "X-Retake-Pixel-Boost, X-Retake-Face-Enhancer, X-Retake-Identity-Weighted-Votes, "
             "X-Retake-Variation, X-Retake-Similarity, X-Retake-Similarity-Before, X-Retake-Real-Face, "
-            "X-Retake-Portrait-Edit, X-Retake-Portrait-Provider, X-Retake-Portrait-References, "
+            "X-Retake-Edit-Mode, X-Retake-Portrait-Edit, X-Retake-Portrait-Provider, X-Retake-Portrait-References, "
             "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
             "X-Retake-Identity-Source, X-Retake-Texture-Source, "
             "X-Retake-Quality-Revision, X-Retake-Identity-Pixel-Scope, X-Retake-Finishing-Floor, X-Retake-Ultra, X-Retake-Ultra-Rounds, X-Retake-Ultra-Attempted, X-Retake-Ultra-Peak-Identity, X-Retake-Ultra-Winner, X-Retake-Ultra-Elapsed, "
@@ -3737,8 +3771,12 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         except Exception as error:
             provider_error = str(error)
 
+        editors = configured_editors() if getattr(self.server, "dynamic_editors", False) else getattr(self.server, "nim_editors", {}) or {}
+        local_portrait = PortraitEdit.for_job({}, editors)
         self._send_json(200, {
             "ok": script.is_file(),
+            "direct_portrait": True,
+            "local_portrait_references": local_portrait.limit if local_portrait else 0,
             "engine": "facefusion",
             "version": "3.9.2",
             "model": HYBRID_PROFILE_VERSION,
@@ -3766,8 +3804,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "head_view_route": True,
             "nvidia_judge": getattr(self.server, "judge_status", judge_status)(),
             "nvidia_judge_transport": judge_transport()[0],
-            "nim_editors_configured": list(configured_editors() if getattr(self.server, "dynamic_editors", False) else getattr(self.server, 'nim_editors', {}) or {}),
-            "managed_flux2": (configured_editors() if getattr(self.server, "dynamic_editors", False) else getattr(self.server, 'nim_editors', {}) or {}).get("retake-local/flux2-klein-4b") == 0,
+            "nim_editors_configured": list(editors),
+            "managed_flux2": editors.get("retake-local/flux2-klein-4b") == 0,
             "identity_model": IDENTITY_MODEL,
             "identity_models": list(IDENTITY_MODELS),
             "identity_verifier": IDENTITY_VERIFIER_MODEL,
@@ -3834,12 +3872,12 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 "step": job["step"],
                 "total": job.get("total", len(JOB_STAGES)),
                 "round": job.get("round", 1),
-                "ultra": True,
+                "ultra": not job.get("direct_portrait"),
                 "depth": job.get("depth", ULTRA_DEFAULT_DEPTH),
                 "phase": job.get("phase", "search"),
                 "minimum_remaining_seconds": (
                     max(0.0, round(ULTRA_MIN_SECONDS - (time.time() - job["created"]), 1))
-                    if job["status"] in {"running", "queued"}
+                    if not job.get("direct_portrait") and job["status"] in {"running", "queued"}
                     else 0.0
                 ),
                 "stage": job["stage"],
@@ -3936,14 +3974,16 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 self._send_json(503, {"ok": False, "error": "FaceFusion kurulumu bulunamadı. Kurulum betiğini çalıştır."})
                 return
 
-            depth = parsed[6].get("qualityDepth") if isinstance(parsed, tuple) and len(parsed) == 7 and isinstance(parsed[6], dict) else None
-            job = create_job(bool(getattr(self.server, "realism", None)), depth or ULTRA_DEFAULT_DEPTH)
+            job_metadata = parsed[6] if isinstance(parsed, tuple) and len(parsed) == 7 and isinstance(parsed[6], dict) else {}
+            depth = job_metadata.get("qualityDepth", ULTRA_DEFAULT_DEPTH)
+            direct = bool(job_metadata.get("directPortrait"))
+            job = create_job(bool(getattr(self.server, "realism", None)) and not direct, depth, direct)
             threading.Thread(
                 target=run_job, args=(job, self.server, parsed), daemon=True,
                 name=f"retake-job-{job['id'][:6]}"
             ).start()
             started = True  # the worker thread now owns INFERENCE_LOCK
-            self._send_json(202, {"ok": True, "job_id": job["id"], "total": job["total"], "ultra": True})
+            self._send_json(202, {"ok": True, "job_id": job["id"], "total": job["total"], "ultra": not direct})
         except ValueError as error:
             self._send_json(400, {"ok": False, "error": str(error)})
         except (BrokenPipeError, ConnectionResetError):

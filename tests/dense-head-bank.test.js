@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {readFileSync} from "node:fs";
 import {parseDenseManifest,selectDenseFrames,readDenseCandidates,DENSE_MANIFEST_URL} from "../src/dense-head-bank.js";
 const bytes=new Uint8Array([255,216,255,224,255,217]);
 const hash=createHash("sha256").update(bytes).digest("hex");
@@ -45,4 +46,25 @@ test("full head studio mode accepts rear frames without exposing them to face-on
   assert.equal(rows[0].id,"rear-1");
   assert.equal(rows[0].file,entry.file);
   assert.deepEqual(selectDenseFrames([rear],"unknown",4,{faceOnly:false}),[]);
+});
+
+test("published dense bank integrity and bounded front/rear coverage",()=>{
+  const dir=new URL("../head-references/dense/",import.meta.url);
+  const entries=parseDenseManifest(JSON.parse(readFileSync(new URL("manifest.json",dir),"utf8")));
+  assert.ok(entries.length>=93);
+  for(const e of entries){
+    const data=readFileSync(new URL(e.file,dir));
+    assert.equal(data.length,e.size);
+    assert.equal(createHash("sha256").update(data).digest("hex"),e.sha256);
+  }
+  assert.ok(selectDenseFrames(entries,"front-1").length>0);
+  assert.equal(selectDenseFrames(entries,"rear-1").length,0);
+  assert.ok(selectDenseFrames(entries,"rear-1",4,{faceOnly:false}).length>0);
+});
+test("head studio explicitly opts in and exposes the supplemental picker",()=>{
+  const html=readFileSync(new URL("../head-studio.html",import.meta.url),"utf8");
+  const js=readFileSync(new URL("../src/head-studio.js",import.meta.url),"utf8");
+  assert.match(html,/id="denseButton"/);
+  assert.match(js,/readDenseCandidates\(angle,globalThis\.fetch,\{faceOnly:false\}\)/);
+  assert.match(js,/denseSources\.get\(id\)\?\.blob\|\|bank\.get\(id\)/);
 });

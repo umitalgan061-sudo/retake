@@ -1,0 +1,937 @@
+{
+  "version": 1,
+  "source": "IMG_5487.mov",
+  "angleLabels": "nearest temporal anchor; not calibrated",
+  "entries": [
+    {
+      "file": "frame-0003.jpeg",
+      "slot": "front-1",
+      "size": 143243,
+      "sha256": "80df9ca5dad8228334561aafd9c5ccea1abc55a098b984cbb52f0f071cc54a71",
+      "timeApproxSeconds": 0.2083,
+      "sharpness": 290.831,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0005.jpeg",
+      "slot": "front-1",
+      "size": 149744,
+      "sha256": "87000e699669ec98f0925d6e28c40ca9b475790a0550db28b4e97cb7f15a02c8",
+      "timeApproxSeconds": 0.375,
+      "sharpness": 296.464,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0008.jpeg",
+      "slot": "front-1",
+      "size": 150722,
+      "sha256": "0d53112a005247fc88c36f0673190150fe7e3ee2a432ce0a5a98d1ac4569ff9f",
+      "timeApproxSeconds": 0.625,
+      "sharpness": 299.514,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0011.jpeg",
+      "slot": "right-15",
+      "size": 142005,
+      "sha256": "05962423299922f7a7a3447257c098d16f04e892df614622b44c2238c60a941e",
+      "timeApproxSeconds": 0.875,
+      "sharpness": 286.058,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0012.jpeg",
+      "slot": "right-15",
+      "size": 148450,
+      "sha256": "5e49b4d1cf045ccbdf1ec455027b1a163ca07f1d611033abbdcc1d08a7bd8a82",
+      "timeApproxSeconds": 0.9583,
+      "sharpness": 293.843,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0015.jpeg",
+      "slot": "right-15",
+      "size": 147104,
+      "sha256": "dbf1cc36f11527dfbeb35d7fe2be8783c9390330a18e010e4fa07b249b406364",
+      "timeApproxSeconds": 1.2083,
+      "sharpness": 282.38,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0020.jpeg",
+      "slot": "right-30",
+      "size": 152394,
+      "sha256": "a672a2c836a8f110d03b74cd030c50b821cc0bd64a5a93b4c934cb21e50f39a8",
+      "timeApproxSeconds": 1.625,
+      "sharpness": 268.328,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0021.jpeg",
+      "slot": "right-30",
+      "size": 148723,
+      "sha256": "5203a0733e1818a280540a0f6d3083770bef3f8421a3153117edfa3f40f1bcda",
+      "timeApproxSeconds": 1.7083,
+      "sharpness": 264.766,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0025.jpeg",
+      "slot": "right-30",
+      "size": 148614,
+      "sha256": "ad7c4649d5fe89e401c934568c6a55abc7b37afc750138782c8e665f17956125",
+      "timeApproxSeconds": 2.0417,
+      "sharpness": 248.607,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0028.jpeg",
+      "slot": "right-30",
+      "size": 150322,
+      "sha256": "0d1bef99b38726741c1fb3a2d7c78417e0425eb33cf8c2ee00cb41714fe06d0e",
+      "timeApproxSeconds": 2.2917,
+      "sharpness": 244.012,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0031.jpeg",
+      "slot": "right-45",
+      "size": 142248,
+      "sha256": "dae3fae14df4c135200071cb4dec8915b7f0275112f60f16278cf3bac1b31090",
+      "timeApproxSeconds": 2.5417,
+      "sharpness": 252.694,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0036.jpeg",
+      "slot": "right-45",
+      "size": 153524,
+      "sha256": "7f1a36cee353b08125ec1be66da22459636a15da2f118b80872fc141ef0f20a0",
+      "timeApproxSeconds": 2.9583,
+      "sharpness": 287.86,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0039.jpeg",
+      "slot": "right-60",
+      "size": 155618,
+      "sha256": "ab47065dd1d0abede84da9f01a014fd972b6267c93e6708f8c048959ade1009d",
+      "timeApproxSeconds": 3.2083,
+      "sharpness": 300.442,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0044.jpeg",
+      "slot": "right-60",
+      "size": 175513,
+      "sha256": "847f6c05be15fb08fbba8eca59265d30034dc69213ee4c99aaa4ab3546ba16bf",
+      "timeApproxSeconds": 3.625,
+      "sharpness": 331.337,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0047.jpeg",
+      "slot": "right-75",
+      "size": 183298,
+      "sha256": "c54d4d66adecad210fdfa7fd62b0b545a13461bc0f8e3afb2634fcd93586f66d",
+      "timeApproxSeconds": 3.875,
+      "sharpness": 339.831,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0050.jpeg",
+      "slot": "right-75",
+      "size": 205682,
+      "sha256": "5c53d80ef7b187129a9c5bcb3c3de88cd1723d988b9b47e0ee478b5b4424c0d9",
+      "timeApproxSeconds": 4.125,
+      "sharpness": 359.783,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0052.jpeg",
+      "slot": "right-75",
+      "size": 207225,
+      "sha256": "cde7d8601a39446ea45a6a15d953521e7aaa3d53b14bed39f082d02d60ec95e5",
+      "timeApproxSeconds": 4.2917,
+      "sharpness": 372.77,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0055.jpeg",
+      "slot": "right-90",
+      "size": 179262,
+      "sha256": "aca9ab8d82cc813654889f34112bc88303cf5f0b659ffb701899bce208a265fb",
+      "timeApproxSeconds": 4.5417,
+      "sharpness": 360.655,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0057.jpeg",
+      "slot": "right-90",
+      "size": 184786,
+      "sha256": "d0315c83d0db822439e1a387cf710bab802487e97c727ef8444e685bfe007d1f",
+      "timeApproxSeconds": 4.7083,
+      "sharpness": 354.705,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0060.jpeg",
+      "slot": "right-90",
+      "size": 182277,
+      "sha256": "38edd4c297700b3e8a155bd3976e58dbeaec8893c9d51b080ed2f7252d88d1c3",
+      "timeApproxSeconds": 4.9583,
+      "sharpness": 346.056,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0063.jpeg",
+      "slot": "right-90",
+      "size": 170499,
+      "sha256": "17f550bb5bee7f7b4ef7feebd49398ba03a2cd751c415a550931b602bffd898e",
+      "timeApproxSeconds": 5.2083,
+      "sharpness": 335.598,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0064.jpeg",
+      "slot": "right-90",
+      "size": 176213,
+      "sha256": "37587275cb2f9f1de2ba8929e13a6fef5705fd07ba193085e32f9c8c1bdaca6d",
+      "timeApproxSeconds": 5.2917,
+      "sharpness": 340.472,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0068.jpeg",
+      "slot": "right-90",
+      "size": 171584,
+      "sha256": "e127858a3d001cada8e108ce8e67fdd8ae73c888ca499a12e13cd401e395d3ad",
+      "timeApproxSeconds": 5.625,
+      "sharpness": 328.457,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0071.jpeg",
+      "slot": "rear-right-120",
+      "size": 168985,
+      "sha256": "1e45c2ca230bff8d1d936ab635920a69073712388709157b7d5d2487bec28cf2",
+      "timeApproxSeconds": 5.875,
+      "sharpness": 336.017,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0074.jpeg",
+      "slot": "rear-right-120",
+      "size": 183607,
+      "sha256": "40d91e80882641d59857213dd9d1cf00850910226f4650d9f063a7ede9171a05",
+      "timeApproxSeconds": 6.125,
+      "sharpness": 329.525,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0076.jpeg",
+      "slot": "rear-right-120",
+      "size": 180857,
+      "sha256": "60c757453267066439ccbea1fcf7dba03d1d7bc8c48c08a15c6af7c249614df0",
+      "timeApproxSeconds": 6.2917,
+      "sharpness": 319.442,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0078.jpeg",
+      "slot": "rear-right-120",
+      "size": 193205,
+      "sha256": "356f8834032a7a0527b0b67b44d71fc3bf428f348ca702f0df4a2ef90c0ce517",
+      "timeApproxSeconds": 6.4583,
+      "sharpness": 323.402,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0081.jpeg",
+      "slot": "rear-right-120",
+      "size": 193452,
+      "sha256": "4d66ea58b8bbdf210ba9d55d0410b8999e0e6a2d55f9782a84cce6689fc8e200",
+      "timeApproxSeconds": 6.7083,
+      "sharpness": 349.617,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0084.jpeg",
+      "slot": "rear-right-120",
+      "size": 179032,
+      "sha256": "ad242aeaaf06b6586ea00ec137d53b30156b8d99f11e8f08f7de214239d1166b",
+      "timeApproxSeconds": 6.9583,
+      "sharpness": 325.752,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0086.jpeg",
+      "slot": "rear-right-120",
+      "size": 184450,
+      "sha256": "310c72c05a2f4dc72c8a64992a67f069c78c01fb7382a43879c1d39154708781",
+      "timeApproxSeconds": 7.125,
+      "sharpness": 324.42,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0090.jpeg",
+      "slot": "rear-right-150",
+      "size": 171077,
+      "sha256": "ff5deb7930d7264f8cd5e301069e470849069d6e291ad30b1e43c3854c7b5200",
+      "timeApproxSeconds": 7.4583,
+      "sharpness": 311.639,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0094.jpeg",
+      "slot": "rear-right-150",
+      "size": 170161,
+      "sha256": "a15ff016219ba40dd6718d9ee8bb5900a98ebc3582726af82843b7711bf183e0",
+      "timeApproxSeconds": 7.7917,
+      "sharpness": 296.661,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0099.jpeg",
+      "slot": "rear-right-150",
+      "size": 168193,
+      "sha256": "4605b719e16dd917bd953c48dafcade50029d6e1bcb83ade26718c213ca3a0ca",
+      "timeApproxSeconds": 8.2083,
+      "sharpness": 281.503,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0101.jpeg",
+      "slot": "rear-right-150",
+      "size": 158879,
+      "sha256": "dec9ec8330990e311a2a78285ff251ec30ea63eadb198698ab5cc093be051001",
+      "timeApproxSeconds": 8.375,
+      "sharpness": 296.721,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0102.jpeg",
+      "slot": "rear-right-150",
+      "size": 156714,
+      "sha256": "913fa1b212e29454776a2f0207f4328d9a94696d8183fd386580d8ef6138cc8f",
+      "timeApproxSeconds": 8.4583,
+      "sharpness": 319.555,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0106.jpeg",
+      "slot": "rear-1",
+      "size": 153798,
+      "sha256": "65bebe8a1b4608ecf6692039ba047fc5c24527718a809521d44f5dc941d82ec8",
+      "timeApproxSeconds": 8.7917,
+      "sharpness": 291.951,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0110.jpeg",
+      "slot": "rear-1",
+      "size": 174716,
+      "sha256": "c25c8ad592296dde0b66999e52a6ab11344db1a6fad8b94a967fcad09713d17b",
+      "timeApproxSeconds": 9.125,
+      "sharpness": 304.66,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0111.jpeg",
+      "slot": "rear-1",
+      "size": 174669,
+      "sha256": "5fcf97db0f513423ffaadf05ec6e1a86eefc465b15b4e6796c16f4595ab529ed",
+      "timeApproxSeconds": 9.2083,
+      "sharpness": 294.41,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0115.jpeg",
+      "slot": "rear-1",
+      "size": 171500,
+      "sha256": "e56b8e59d6e9f45f9c4b1541a5538983be2d123c59ac690d26fdf14890b7a046",
+      "timeApproxSeconds": 9.5417,
+      "sharpness": 282.479,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0116.jpeg",
+      "slot": "rear-1",
+      "size": 159076,
+      "sha256": "7e60e7d7de86ebe3f7839178901d2bb442bd1e98fc715544b6a13be0f6f758e6",
+      "timeApproxSeconds": 9.625,
+      "sharpness": 278.424,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0121.jpeg",
+      "slot": "rear-1",
+      "size": 167575,
+      "sha256": "9497f08a160876cc3164d877f2888758740216f2d734f6d4d4667a422edfe35e",
+      "timeApproxSeconds": 10.0417,
+      "sharpness": 293.371,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0123.jpeg",
+      "slot": "rear-2",
+      "size": 167941,
+      "sha256": "d25b0ed77d3131173aad8b9bb4d7c9644e0d7e0cbbacf2e5e9cae9a8bd7f16cd",
+      "timeApproxSeconds": 10.2083,
+      "sharpness": 234.114,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0125.jpeg",
+      "slot": "rear-2",
+      "size": 163040,
+      "sha256": "ddfd2f6c0d9cc964a846452dfedd587759e1bb47f02cd5d0f007b1c81371063b",
+      "timeApproxSeconds": 10.375,
+      "sharpness": 231.218,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0127.jpeg",
+      "slot": "rear-2",
+      "size": 167328,
+      "sha256": "139de355c9054e34fbc670c9cba79ad263ee11a3b75b13f0cd901fb169878e07",
+      "timeApproxSeconds": 10.5417,
+      "sharpness": 228.086,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0131.jpeg",
+      "slot": "rear-2",
+      "size": 160555,
+      "sha256": "9fadbe16b813e11b45e78756a15773a9a1f662785fa445a3a695979384ca29ff",
+      "timeApproxSeconds": 10.875,
+      "sharpness": 243.144,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0132.jpeg",
+      "slot": "rear-2",
+      "size": 145937,
+      "sha256": "0d40b7f44576e8b652f6b4000a6c4bc28e4995a1f6e9260c201b16c579471e65",
+      "timeApproxSeconds": 10.9583,
+      "sharpness": 235.798,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0137.jpeg",
+      "slot": "rear-2",
+      "size": 146678,
+      "sha256": "6e4d74cd2df151631536f207de69ac2eb9cb2c800e9fe31d41d99896b697da77",
+      "timeApproxSeconds": 11.375,
+      "sharpness": 248.488,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0138.jpeg",
+      "slot": "rear-left-150",
+      "size": 140139,
+      "sha256": "afc4a25b137132f3e7bb091cdf91d56cbd43ddaeccb558ab7f20d1fcd2c5725a",
+      "timeApproxSeconds": 11.4583,
+      "sharpness": 246.926,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0142.jpeg",
+      "slot": "rear-left-150",
+      "size": 156992,
+      "sha256": "b2665bc24f2d6c1869bf8344992034ebf700c02d9f28e85751b24ea01adaeffe",
+      "timeApproxSeconds": 11.7917,
+      "sharpness": 262.882,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0143.jpeg",
+      "slot": "rear-left-150",
+      "size": 168979,
+      "sha256": "8cc6aa46eac94b7457a323850c9b1bad2dd7ad41611963e459e19915c52c4ed8",
+      "timeApproxSeconds": 11.875,
+      "sharpness": 266.931,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0148.jpeg",
+      "slot": "rear-left-150",
+      "size": 166934,
+      "sha256": "166b3619e2c02c20443f0e2a359fc665624132fc6233eb746744c301d956efec",
+      "timeApproxSeconds": 12.2917,
+      "sharpness": 272.226,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0149.jpeg",
+      "slot": "rear-left-150",
+      "size": 161874,
+      "sha256": "25a78ab61624f390504fa5e30fb6ebf373deeb740f47680519fe5e0f946229f4",
+      "timeApproxSeconds": 12.375,
+      "sharpness": 251.516,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0153.jpeg",
+      "slot": "rear-left-150",
+      "size": 159893,
+      "sha256": "facbfd1ac69666e00ddb90db31a993b062b9c285e396e330a3f2c8f8c1ca15ee",
+      "timeApproxSeconds": 12.7083,
+      "sharpness": 263.944,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0154.jpeg",
+      "slot": "rear-left-150",
+      "size": 151281,
+      "sha256": "7d03a5c321a01a1553e3a213daf9a0c46bface0a42a8ab473d6f4fcebdeb4af6",
+      "timeApproxSeconds": 12.7917,
+      "sharpness": 254.697,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0157.jpeg",
+      "slot": "rear-left-150",
+      "size": 156894,
+      "sha256": "4630291e6bddf4e96dfde2f009755581e5c3d79f968a593686794f34dbb6c02d",
+      "timeApproxSeconds": 13.0417,
+      "sharpness": 250.383,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0162.jpeg",
+      "slot": "rear-left-120",
+      "size": 163281,
+      "sha256": "902cf9f6e1c33c591812080c5bc57b9b6c32d25603b2a8bde71b715f7d175549",
+      "timeApproxSeconds": 13.4583,
+      "sharpness": 288.777,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0164.jpeg",
+      "slot": "rear-left-120",
+      "size": 163086,
+      "sha256": "0f3b2d1d468bf58edcc8cf9bcb3886c08d83769870daa74955bfe1964fac98ba",
+      "timeApproxSeconds": 13.625,
+      "sharpness": 292.254,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0167.jpeg",
+      "slot": "rear-left-120",
+      "size": 175844,
+      "sha256": "438beb5e27454efd69febd4be076eef315ce8ddc85010008174248f7aadbee69",
+      "timeApproxSeconds": 13.875,
+      "sharpness": 297.734,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0170.jpeg",
+      "slot": "rear-left-120",
+      "size": 171895,
+      "sha256": "bfdd977c8d16e93604108d597516594215ed88e2b95ba03c0727760693d6b46f",
+      "timeApproxSeconds": 14.125,
+      "sharpness": 310.012,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0171.jpeg",
+      "slot": "rear-left-120",
+      "size": 188135,
+      "sha256": "4fe6c891f64407c2024df8e048a7f8f81e187c546d54c6f6b2438795a5a76731",
+      "timeApproxSeconds": 14.2083,
+      "sharpness": 328.654,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0175.jpeg",
+      "slot": "rear-left-120",
+      "size": 183044,
+      "sha256": "b98b7ae699637bc5076c04f3cd6bd7a65119c18e764606f74b1a5d0551e6537b",
+      "timeApproxSeconds": 14.5417,
+      "sharpness": 335.386,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0177.jpeg",
+      "slot": "rear-left-120",
+      "size": 176282,
+      "sha256": "66aa3afe0daadcb60d624f1c1683c09660d3fd0551f3f07152e6cd302763e499",
+      "timeApproxSeconds": 14.7083,
+      "sharpness": 343.628,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0181.jpeg",
+      "slot": "left-90",
+      "size": 168033,
+      "sha256": "bfe18afe97d8f1029b62655d0c6f29bf3dae4d931d319d52b420cf1259014e98",
+      "timeApproxSeconds": 15.0417,
+      "sharpness": 351.931,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0183.jpeg",
+      "slot": "left-90",
+      "size": 173412,
+      "sha256": "497f8d7116a7c73d078c5df2613334c71b3b26605277790200918ef79b8641ce",
+      "timeApproxSeconds": 15.2083,
+      "sharpness": 382.811,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0185.jpeg",
+      "slot": "left-90",
+      "size": 160731,
+      "sha256": "d23b95d2f7f895ea996628e477e1ff671df87dac46a930080f4d3c64a6a932f2",
+      "timeApproxSeconds": 15.375,
+      "sharpness": 395.329,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0189.jpeg",
+      "slot": "left-90",
+      "size": 176237,
+      "sha256": "477ddb7e8b1c6cd777ee59d6d854054f059f6c474f8bbc9a9538f95f2ecab0f9",
+      "timeApproxSeconds": 15.7083,
+      "sharpness": 409.772,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0190.jpeg",
+      "slot": "left-90",
+      "size": 170325,
+      "sha256": "eb57ea4df5efe231d50355c50a2c1b5b954ee1f18b65faa90ef94a2c9ebfc500",
+      "timeApproxSeconds": 15.7917,
+      "sharpness": 397.749,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0193.jpeg",
+      "slot": "left-90",
+      "size": 171588,
+      "sha256": "d0e9fc62787bec66adcfe70b01693302b27c948ebcf137a56c3a4a9a0088c8fa",
+      "timeApproxSeconds": 16.0417,
+      "sharpness": 401.514,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0197.jpeg",
+      "slot": "left-75",
+      "size": 165809,
+      "sha256": "e48b137b870ca02e429ef52037b9a4129c80f933a80d22bcc9855fe15a8f449e",
+      "timeApproxSeconds": 16.375,
+      "sharpness": 410.425,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0198.jpeg",
+      "slot": "left-75",
+      "size": 168361,
+      "sha256": "894e0260b35989bf1ece6ca8d9519156aa999d2e165f95929aa5cacfb0998807",
+      "timeApproxSeconds": 16.4583,
+      "sharpness": 408.272,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0202.jpeg",
+      "slot": "left-60",
+      "size": 189645,
+      "sha256": "23a19995db010b4ff0b4f4931000f90b05c73a49e67c1bb22bfb1dcd18aeb07c",
+      "timeApproxSeconds": 16.7917,
+      "sharpness": 458.226,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0205.jpeg",
+      "slot": "left-60",
+      "size": 167817,
+      "sha256": "e21b695af2f1fd4f88fe9eefc8bba14401723ce650357103f1f252c86a68c635",
+      "timeApproxSeconds": 17.0417,
+      "sharpness": 381.547,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0207.jpeg",
+      "slot": "left-60",
+      "size": 176246,
+      "sha256": "7bd535f68fa178604bb71865f160c16c14580acbd498db928bb7671363e5837c",
+      "timeApproxSeconds": 17.2083,
+      "sharpness": 388.264,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0209.jpeg",
+      "slot": "left-45",
+      "size": 167746,
+      "sha256": "31b54e323cf853aa42ceda1d6024bbcdb53646404d40d549a0652adcc38966b5",
+      "timeApproxSeconds": 17.375,
+      "sharpness": 392.119,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0213.jpeg",
+      "slot": "left-45",
+      "size": 163519,
+      "sha256": "02952d64499685f5db59a83ba9c7c3c5153bbc77f40e7d28550059fd16c92b2e",
+      "timeApproxSeconds": 17.7083,
+      "sharpness": 401.437,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0214.jpeg",
+      "slot": "left-45",
+      "size": 164718,
+      "sha256": "24ed70f768fbd15ad4592fc15bbea8be66b7510166cc0af596687994e157137d",
+      "timeApproxSeconds": 17.7917,
+      "sharpness": 404.878,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0217.jpeg",
+      "slot": "left-45",
+      "size": 151742,
+      "sha256": "c7dec1b9d86f3f7ac316c3445f382346521a504f8a3835002e5f9d4ec2a320ce",
+      "timeApproxSeconds": 18.0417,
+      "sharpness": 327.667,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0220.jpeg",
+      "slot": "left-30",
+      "size": 146581,
+      "sha256": "7d23ee0164b73693013c8bdb0dd0c8f0e67755f20bde835e13ba589ef04a8c0b",
+      "timeApproxSeconds": 18.2917,
+      "sharpness": 291.132,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0224.jpeg",
+      "slot": "left-30",
+      "size": 143207,
+      "sha256": "26b6719385898a84b410531c25ad06e812bf9d4e9c13b2758f8fd3df53a09874",
+      "timeApproxSeconds": 18.625,
+      "sharpness": 277.54,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0226.jpeg",
+      "slot": "left-30",
+      "size": 144764,
+      "sha256": "a0314d3edd7d8c94c6f2ea84600feacd87f4b61c1ce989a4625058a0871c7b43",
+      "timeApproxSeconds": 18.7917,
+      "sharpness": 279.233,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0229.jpeg",
+      "slot": "left-30",
+      "size": 154322,
+      "sha256": "6ba30b9bb6b24f0839df6639d2f0d9220913564651bc14463753ab48db8d3c2d",
+      "timeApproxSeconds": 19.0417,
+      "sharpness": 286.307,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0232.jpeg",
+      "slot": "left-15",
+      "size": 140797,
+      "sha256": "148121ebc40a3b73f69fb592e6b4454783cd3b98cb0b883f524b4339379e277e",
+      "timeApproxSeconds": 19.2917,
+      "sharpness": 241.425,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0234.jpeg",
+      "slot": "left-15",
+      "size": 140572,
+      "sha256": "3fb992c69b7887927b50f84608cff214a2b6b7b780493cf4d15188bae7aa072a",
+      "timeApproxSeconds": 19.4583,
+      "sharpness": 259.978,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0238.jpeg",
+      "slot": "left-15",
+      "size": 142660,
+      "sha256": "3791ddf132e49068f14ba2669e4a0655250e8791ed81efd5fa9a5f778f16b377",
+      "timeApproxSeconds": 19.7917,
+      "sharpness": 277.098,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0239.jpeg",
+      "slot": "left-15",
+      "size": 150707,
+      "sha256": "ffbf88284079cd3e51ca0265ad7de3525d1b5abab5aa9109bfaadf29a5d2587f",
+      "timeApproxSeconds": 19.875,
+      "sharpness": 282.635,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0242.jpeg",
+      "slot": "left-15",
+      "size": 144461,
+      "sha256": "8b7033751fa5dc238577892bf905076f2051103baad8fe83e978e824dc12c951",
+      "timeApproxSeconds": 20.125,
+      "sharpness": 255.453,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0246.jpeg",
+      "slot": "front-2",
+      "size": 135435,
+      "sha256": "4a75501dce0756a709b468118d1a65812a15cf52edf4b87d53b7635554045974",
+      "timeApproxSeconds": 20.4583,
+      "sharpness": 254.881,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0249.jpeg",
+      "slot": "front-2",
+      "size": 137033,
+      "sha256": "cb6f7afb4b8904d4c57bbde79b857539074adaca2fdc30227f265af6c3034b44",
+      "timeApproxSeconds": 20.7083,
+      "sharpness": 273.422,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0250.jpeg",
+      "slot": "front-2",
+      "size": 132995,
+      "sha256": "1055cfd7e40f01d368b8fc863aa2d55c22ebb88e4f438ba033d25056ba52ea16",
+      "timeApproxSeconds": 20.7917,
+      "sharpness": 271.707,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0254.jpeg",
+      "slot": "front-2",
+      "size": 142545,
+      "sha256": "d9e14b32785be88a155847bdec9b80ab9412fcd216ee717fa1d914e3f27fc199",
+      "timeApproxSeconds": 21.125,
+      "sharpness": 291.024,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0257.jpeg",
+      "slot": "front-3",
+      "size": 140988,
+      "sha256": "d8f9fa64d7563bf74d12fc6e000627d453d87081a918e5cc0677384ab08be292",
+      "timeApproxSeconds": 21.375,
+      "sharpness": 292.855,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0259.jpeg",
+      "slot": "front-3",
+      "size": 147205,
+      "sha256": "ecbfe609c6968e70100508f6d2e3409e5c5966567baab48daff0381376ea72c9",
+      "timeApproxSeconds": 21.5417,
+      "sharpness": 296.926,
+      "width": 2112,
+      "height": 1912
+    },
+    {
+      "file": "frame-0262.jpeg",
+      "slot": "front-3",
+      "size": 155759,
+      "sha256": "d05728b25867189f5ab4ec597b7f2d0b49a1df4258f4af85b63fc125f0587a15",
+      "timeApproxSeconds": 21.7917,
+      "sharpness": 308.177,
+      "width": 2112,
+      "height": 1912
+    }
+  ]
+}

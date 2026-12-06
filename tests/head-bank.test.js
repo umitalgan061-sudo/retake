@@ -55,3 +55,16 @@ test("individual published video JPEGs work when no binary archive exists",async
   assert.throws(()=>parsePublishedHeadManifest({version:1,entries:[entry,entry]}));
   await assert.rejects(readPublishedHeadBank(async(url)=>url.href===PUBLISHED_HEAD_BANK_URL.href?new Response(null,{status:404}):url.href===PUBLISHED_HEAD_MANIFEST_URL.href?Response.json({version:1,entries:[entry]}):new Response(new Uint8Array(data.length))));
 });
+
+test("one missing or truncated JPEG does not discard the other valid published angles",async()=>{
+  const valid=new Uint8Array([255,216,255,224,255,217]);
+  const entries=[{id:"front-1",file:"good.jpeg",size:valid.length},{id:"left-15",file:"missing.jpeg",size:valid.length},{id:"right-15",file:"broken.jpeg",size:valid.length}];
+  const records=await readPublishedHeadBank(async url=>{
+    if(url.href===PUBLISHED_HEAD_BANK_URL.href)return new Response(null,{status:404});
+    if(url.href===PUBLISHED_HEAD_MANIFEST_URL.href)return Response.json({version:1,entries});
+    if(url.pathname.endsWith("/good.jpeg"))return new Response(valid);
+    if(url.pathname.endsWith("/broken.jpeg"))return new Response(new Uint8Array([255,216,255,224,0,0]));
+    return new Response(null,{status:503});
+  });
+  assert.deepEqual(records.map(r=>r.id),["front-1"]);
+});

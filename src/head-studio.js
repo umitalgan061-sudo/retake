@@ -1,13 +1,14 @@
-import {HEAD_SLOTS,rankHeadSlots,angularDistance,polygonBounds,cropWindow,headColorOffsets,readHeadBank,saveHeadSlot,deleteHeadSlot,clearHeadBank} from "./head-bank.js";
+import {HEAD_SLOTS,rankHeadSlots,angularDistance,polygonBounds,cropWindow,headColorOffsets,readHeadBank,saveHeadSlot,deleteHeadSlot,clearHeadBank,createHeadBundle,readHeadBundle,replaceHeadBank} from "./head-bank.js";
 import {validateImageFile,validateImageDimensions} from "./core.js";
 import {loadEngineSettings,engineHeaders} from "./engine.js";
 const $=id=>document.getElementById(id);
-const bank=new Map(), target={image:null,points:[],canvas:$("targetCanvas")}, source={image:null,points:[],canvas:$("sourceCanvas")};
+const bank=new Map(), thumbnails=new Map(), target={image:null,points:[],canvas:$("targetCanvas")}, source={image:null,points:[],canvas:$("sourceCanvas")};
 let resultReady=false,busy=false,sourceVersion=0,targetVersion=0,targetLoading=false,sourceLoading=false;
 const status=message=>$("status").textContent=message;
 function canvas(w,h){const c=document.createElement("canvas");c.width=w;c.height=h;return c;}
 async function decode(blob){const url=URL.createObjectURL(blob);try{const image=new Image();image.src=url;await image.decode();const v=validateImageDimensions(image.naturalWidth,image.naturalHeight);if(!v.valid)throw Error(v.reason);return image;}finally{URL.revokeObjectURL(url);}}
 async function fileImage(file){const v=validateImageFile(file);if(!v.valid)throw Error(v.reason);return decode(file);}
+async function thumbnail(image){const scale=Math.min(1,180/Math.max(image.width,image.height)),c=canvas(Math.round(image.width*scale),Math.round(image.height*scale));c.getContext("2d").drawImage(image,0,0,c.width,c.height);return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error("Önizleme hazırlanamadı.")),"image/jpeg",.75));}
 function polygon(ctx,points){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}
 function preview(view){const c=view.canvas;if(!view.image){c.width=1;c.height=1;return;}const im=view.image,scale=Math.min(1,800/Math.max(im.width,im.height));c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);const ctx=c.getContext("2d");ctx.drawImage(im,0,0,c.width,c.height);ctx.save();ctx.scale(c.width/im.width,c.height/im.height);if(view.points.length){polygon(ctx,view.points);ctx.strokeStyle="#ff873f";ctx.lineWidth=2/scale;ctx.stroke();for(const [x,y] of view.points){ctx.beginPath();ctx.arc(x,y,3/scale,0,Math.PI*2);ctx.fillStyle="#ff873f";ctx.fill();}}ctx.restore();}
 function invalidate(){resultReady=false;$("download").disabled=true;}
@@ -15,13 +16,13 @@ function option(slot){const o=document.createElement("option");o.value=slot.id;o
 let thumbs=[];
 function renderBank(){thumbs.forEach(u=>URL.revokeObjectURL(u));thumbs=[];$("slots").replaceChildren();$("coverage").textContent=bank.size+"/25";
  for(const s of HEAD_SLOTS){const box=document.createElement("div");box.className="slot";const label=document.createElement("strong");label.textContent=s.label;box.append(label);
- if(bank.has(s.id)){const img=new Image(),url=URL.createObjectURL(bank.get(s.id));thumbs.push(url);img.src=url;img.alt=s.label;box.append(img);}
+ if(thumbnails.has(s.id)){const img=new Image(),url=URL.createObjectURL(thumbnails.get(s.id));thumbs.push(url);img.src=url;img.alt=s.label;box.append(img);}
  const input=document.createElement("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";input.setAttribute("aria-label",s.label+" fotoğrafı");
  input.onchange=async()=>{if(busy||!input.files[0])return;busy=true;try{const file=input.files[0],image=await fileImage(file);if(Math.min(image.width,image.height)<480)throw Error("En az 480 piksel kısa kenar gerekli.");
  // Retain full original pixels; no upload or public manifest mutation.
- await saveHeadSlot(s.id,file);bank.set(s.id,file);renderBank();await refreshSource();status("Açı kaydedildi: "+s.label);
+ const thumb=await thumbnail(image);await saveHeadSlot(s.id,file,thumb);bank.set(s.id,file);thumbnails.set(s.id,thumb);renderBank();await refreshSource();status("Açı kaydedildi: "+s.label);
  }catch(e){status(e.message);}finally{busy=false;input.value="";}};box.append(input);
- if(bank.has(s.id)){const b=document.createElement("button");b.textContent="Kaldır";b.onclick=async()=>{if(busy||!confirm(s.label+" kaldır?"))return;busy=true;try{await deleteHeadSlot(s.id);bank.delete(s.id);renderBank();await refreshSource();}catch(e){status(e.message);}finally{busy=false;}};box.append(b);}
+ if(bank.has(s.id)){const b=document.createElement("button");b.textContent="Kaldır";b.onclick=async()=>{if(busy||!confirm(s.label+" kaldır?"))return;busy=true;try{await deleteHeadSlot(s.id);bank.delete(s.id);thumbnails.delete(s.id);renderBank();await refreshSource();}catch(e){status(e.message);}finally{busy=false;}};box.append(b);}
  $("slots").append(box);}}
 async function refreshSource(){const ranked=rankHeadSlots($("angle").value,new Set(bank.keys()));$("source").replaceChildren(...ranked.map(option));await loadSource();}
 async function loadSource(){const token=++sourceVersion;sourceLoading=true;source.image=null;source.points=[];invalidate();preview(source);
@@ -32,7 +33,7 @@ for(const s of HEAD_SLOTS)$("angle").append(option(s));
 $("angle").onchange=()=>{if(!busy)refreshSource();};$("source").onchange=()=>{if(!busy)loadSource();};
 $("targetFile").onchange=async()=>{if(busy||!$("targetFile").files[0])return;const token=++targetVersion;targetLoading=true;target.image=null;target.points=[];invalidate();preview(target);try{const im=await fileImage($("targetFile").files[0]);if(token!==targetVersion)return;target.image=im;target.points=[];invalidate();preview(target);}catch(e){status(e.message);}finally{if(token===targetVersion)targetLoading=false;}};
 for(const [view,id] of [[target,"resetTarget"],[source,"resetSource"]]){view.canvas.onclick=e=>{if(busy||!view.image||view.points.length>=100)return;const r=view.canvas.getBoundingClientRect();view.points.push([Math.min(view.image.width,Math.max(0,(e.clientX-r.left)/r.width*view.image.width)),Math.min(view.image.height,Math.max(0,(e.clientY-r.top)/r.height*view.image.height))]);invalidate();preview(view);};$(id).onclick=()=>{if(!busy){view.points=[];invalidate();preview(view);}};}
-$("clearBank").onclick=async()=>{if(busy||!confirm("Yalnız bu cihazdaki 25 ek açı silinsin mi?"))return;busy=true;try{await clearHeadBank();bank.clear();renderBank();await refreshSource();}catch(e){status(e.message);}finally{busy=false;}};
+$("clearBank").onclick=async()=>{if(busy||!confirm("Yalnız bu cihazdaki 25 ek açı silinsin mi?"))return;busy=true;try{await clearHeadBank();bank.clear();thumbnails.clear();renderBank();await refreshSource();}catch(e){status(e.message);}finally{busy=false;}};
 function bounds(view){if(targetLoading||sourceLoading)throw Error("Fotoğrafın yüklenmesi tamamlanmadı.");if(!view.image)throw Error("Hedef ve kaynak fotoğrafı seç.");return polygonBounds(view.points,view.image.width,view.image.height);}
 function crop(view,b,masked=false){const c=canvas(b.w,b.h),ctx=c.getContext("2d");if(masked){polygon(ctx,view.points.map(([x,y])=>[x-b.x,y-b.y]));ctx.clip();}ctx.drawImage(view.image,-b.x,-b.y);return c;}
 function maskWithin(c,points,b,feather,strength){const m=canvas(c.width,c.height),ctx=m.getContext("2d");polygon(ctx,points.map(([x,y])=>[x-b.x,y-b.y]));ctx.fill();const soft=canvas(c.width,c.height),s=soft.getContext("2d");s.filter="blur("+feather+"px)";s.drawImage(m,0,0);s.filter="none";s.globalCompositeOperation="destination-in";s.drawImage(m,0,0);const out=c.getContext("2d");out.globalCompositeOperation="destination-in";out.globalAlpha=strength;out.drawImage(soft,0,0);out.globalAlpha=1;out.globalCompositeOperation="source-over";}
@@ -49,5 +50,7 @@ $("gpu").onclick=async()=>{if(busy)return;let controls=[];try{invalidate();asser
  const patch=canvas(a.w,a.h);patch.getContext("2d").drawImage(out,(a.x-t.win.x)*512/t.win.side,(a.y-t.win.y)*512/t.win.side,a.w*512/t.win.side,a.h*512/t.win.side,0,0,a.w,a.h);finish(patch,a);
  }catch(e){status(e.message);}finally{busy=false;controls.forEach(x=>x.disabled=false);$("download").disabled=!resultReady;}};
 $("download").onclick=()=>{if(!resultReady)return;$("result").toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="retake-head-view.png";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},"image/png");};
-try{for(const r of await readHeadBank())if(HEAD_SLOTS.some(s=>s.id===r.id)&&r.blob instanceof Blob)bank.set(r.id,r.blob);}catch(e){status("Açı bankası açılamadı: "+e.message);}
+$("exportBank").onclick=()=>{if(busy)return;try{const blob=createHeadBundle([...bank].map(([id,blob])=>({id,blob}))),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="retake-25-aci.retakehead";a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);status("Özel açı arşivi oluşturuldu. Kişisel fotoğraflar içerir; güvenli sakla.");}catch(e){status(e.message);}};
+$("importBank").onchange=async()=>{if(busy||!$("importBank").files[0])return;if(!confirm("Bu cihazdaki ek açı bankası arşivdeki fotoğraflarla değiştirilsin mi? Mevcut yüz profiline dokunulmaz.")){$("importBank").value="";return;}busy=true;try{const records=await readHeadBundle($("importBank").files[0]);for(const r of records){const im=await fileImage(r.blob);if(Math.min(im.width,im.height)<480)throw Error("Arşivde düşük çözünürlüklü fotoğraf var.");r.thumbnail=await thumbnail(im);}await replaceHeadBank(records);bank.clear();thumbnails.clear();for(const r of records){bank.set(r.id,r.blob);thumbnails.set(r.id,r.thumbnail);}renderBank();await refreshSource();status(records.length+" açı yerel olarak içe aktarıldı.");}catch(e){status(e.message);}finally{busy=false;$("importBank").value="";}};
+try{for(const r of await readHeadBank())if(HEAD_SLOTS.some(s=>s.id===r.id)&&r.blob instanceof Blob){bank.set(r.id,r.blob);if(r.thumbnail instanceof Blob)thumbnails.set(r.id,r.thumbnail);}}catch(e){status("Açı bankası açılamadı: "+e.message);}
 renderBank();await refreshSource();

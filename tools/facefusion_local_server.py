@@ -157,7 +157,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261206-r18"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261206-r21"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -3764,6 +3764,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "adaptive_finalists": True,
             "angular_reference_sources": True,
             "head_view_route": True,
+            "head_view_mask_guard": True,
             "nvidia_judge": getattr(self.server, "judge_status", judge_status)(),
             "nvidia_judge_transport": judge_transport()[0],
             "nim_editors_configured": list(configured_editors() if getattr(self.server, "dynamic_editors", False) else getattr(self.server, 'nim_editors', {}) or {}),
@@ -3882,15 +3883,18 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             return
         try:
             editors = configured_editors() if getattr(self.server, "dynamic_editors", False) else getattr(self.server, "nim_editors", {})
-            result = generate_head_view(json.loads(self.rfile.read(int(length))), editors)
+            payload = json.loads(self.rfile.read(int(length)))
+            if not isinstance(payload, dict) or "mask" not in payload:
+                raise ValueError("Koruma maskesi gerekli.")
+            result = generate_head_view(payload, editors)
             self.send_response(200)
             self.send_header("Content-Type","image/png")
             self.send_header("Content-Length",str(len(result)))
             self._cors_headers()
             self.end_headers()
             self.wfile.write(result)
-        except (ValueError, OSError) as error:
-            self._send_json(400, {"ok": False, "error": "Kafa kırpımı veya yerel düzenleyici yanıtı geçersiz."})
+        except (ValueError, OSError):
+            self._send_json(400, {"ok": False, "error": "Kafa kırpımı, koruma maskesi veya aday geçersiz; değişiklik yoksa başka referans dene."})
         except Exception:
             self._send_json(503, {"ok": False, "error": "Yerel FLUX çalıştırılamadı; kurulumu ve motor durumunu kontrol et."})
         finally:

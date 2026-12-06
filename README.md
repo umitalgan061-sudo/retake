@@ -462,3 +462,7 @@ v21 gerçek fotoğraf testinde motor ve Firebase doğru sürümde çalışsa da 
 Her doğrulanan turda `[Retake] Kontur taraması: koyu piksel=...; kenar payı=%...; karar=...; azalma=%...` yazılır. `karar=repaired` olsa dahi sonraki `Kontur adayı kimliği koruyamadı; atlandı` kaydı olasıdır: bu durumda onarım **nihai sonuçta kullanılmamıştır**. Bu yeni tanı kayıtları gerçek kaynak fotoğraf olmadan önceki atlanmanın kesin sebebini varsaymak yerine sonraki testte ölçmeye yarar.
 
 Güncelleme, tamamlanan fotoğraf işlemi yokken: `git pull --ff-only origin main`, ardından `.\tools\update_retake_ultra.ps1 -SkipPull`. Motor `retake_hybrid_25_reference_ultra_v22` dönmelidir. Görsel kalitenin arttığı ancak yeni üretilmiş gerçek sonuçla doğrulanabilir.
+
+### R21 güvenli kafa düzenleme ve yayın doğrulaması
+
+Yerel FLUX kafa yolu artık 512px koruma maskesi ister. Dış pikseller motor tarafında özgün kırpımdan aynen geri alınır; maskenin içinde anlamlı değişiklik üretmeyen aday reddedilir. Varsa etkin 3B rehber ve elle çizilen sınırın kesişimi kullanılır. Bu piksel korumasıdır, kimlik ölçümü değildir. Web güncellemesi ana sayfa ve kafa/derinlik stüdyosunun yayımlanan dosyalarını SHA-256 ile doğrular. Yeni yerel motor ile yeni web sürümünü birlikte güncelle.

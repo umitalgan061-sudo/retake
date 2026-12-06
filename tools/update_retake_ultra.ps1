@@ -123,7 +123,7 @@ function Publish-VerifiedRetakeWeb {
         # Never send local pairing headers or secrets to the public host.
         $temp = [System.IO.Path]::GetTempFileName()
         try {
-            foreach ($file in @("app.js", "src/diagnostics.js", "sw.js")) {
+            foreach ($file in @("app.js", "src/diagnostics.js", "sw.js", "index.html", "head-studio.html", "head-studio.css", "src/head-bank.js", "src/head-studio.js", "src/depth-scan.js", "src/depth-studio.js", "src/depth-scan-worker.js")) {
                 $localHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Root $file)).Hash
                 $verified = $false
                 for ($attempt = 0; $attempt -lt 3; $attempt++) {
@@ -136,7 +136,7 @@ function Publish-VerifiedRetakeWeb {
                 }
                 if (-not $verified) { throw "Firebase komutu basarili fakat yayindaki $file yerel dosyayla eslesmiyor." }
             }
-            Write-Host "Firebase yayini dogrulandi: app.js, diagnostics.js, sw.js (SHA256)." -ForegroundColor Green
+            Write-Host "Firebase yayini dogrulandi: ana uygulama, kafa ve derinlik studyosu (SHA256)." -ForegroundColor Green
         } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
     }
 }

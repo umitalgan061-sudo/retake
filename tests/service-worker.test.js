@@ -64,3 +64,5 @@ test("sculpture images are downloaded once", async () => {
 test("the reference photo cache survives service-worker updates", () => {
   assert.match(source, /\[SHELL_CACHE, AI_CACHE, REFERENCE_CACHE\]\.includes\(key\)/);
 });
+
+test("offline head studio stays separate from the main app",async()=>{const offline=loadWorker({network:async()=>{throw Error("offline");},cached:{"./head-studio.html":ok("head studio"),"./index.html":ok("main")}});assert.equal(await (await offline("https://retake.example/head-studio.html","navigate")).text(),"head studio");assert.equal(await (await offline("https://retake.example/","navigate")).text(),"main");});

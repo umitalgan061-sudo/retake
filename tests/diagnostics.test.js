@@ -194,3 +194,9 @@ test("portrait outcome distinguishes a delivered edit from rejected or unavailab
   assert.match(describePortraitEdit("editor-error", "OpenAI", 4), /yanıtı alınamadı/);
   assert.equal(describePortraitEdit("off", "", 0), "");
 });
+
+test("head protection capability is reported only when advertised by the engine",()=>{
+  assert.match(buildDiagnosticReport({health:{head_view_route:true,head_view_mask_guard:true}}),/head_view_mask_guard: true/);
+  assert.match(buildDiagnosticReport({health:{head_view_route:true,head_view_mask_guard:false}}),/head_view_mask_guard: false/);
+  assert.doesNotMatch(buildDiagnosticReport({health:{head_view_route:true}}),/head_view_mask_guard:/);
+});

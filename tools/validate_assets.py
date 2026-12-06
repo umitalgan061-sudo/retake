@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import re
 import json
 from pathlib import Path
 
@@ -184,6 +186,40 @@ def main() -> int:
         "ok": workflow_path.is_file(),
         "detail": "web kalite iş akışı mevcut" if workflow_path.is_file() else "web CI eksik",
     })
+
+    # A supplemental bank is optional, but publishing a partial or tampered
+    # catalog is a release error. The original source video is not an asset.
+    dense = ROOT / "head-references" / "dense"
+    if dense.exists():
+        try:
+            payload = json.loads((dense / "manifest.json").read_text(encoding="utf-8"))
+            entries = payload["entries"]
+            if payload["version"] != 1 or not isinstance(entries, list) or not 1 <= len(entries) <= 128:
+                raise ValueError("invalid catalog")
+            names, hashes = set(), set()
+            slots = {"front-1", "front-2", "front-3", "rear-1", "rear-2"}
+            slots.update(f"{side}-{angle}" for side in ("left", "right") for angle in (15, 30, 45, 60, 75, 90))
+            slots.update(f"rear-{side}-{angle}" for side in ("left", "right") for angle in (120, 150))
+            slots.update(f"{side}-{angle}" for side in ("above", "below") for angle in (15, 30))
+            for entry in entries:
+                name, digest = entry["file"], entry["sha256"]
+                if (not isinstance(name, str) or not re.fullmatch(r"frame-[0-9]{4}\.jpeg", name)
+                    or name in names or digest in hashes or entry["slot"] not in slots):
+                    raise ValueError("invalid or duplicate frame")
+                image = dense / name
+                if image.is_symlink() or not 4 <= entry["size"] <= 2 * 1024 * 1024 or image.stat().st_size != entry["size"]:
+                    raise ValueError("frame size mismatch")
+                data = image.read_bytes()
+                if not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9") or hashlib.sha256(data).hexdigest() != digest:
+                    raise ValueError("frame integrity mismatch")
+                names.add(name)
+                hashes.add(digest)
+            if {p.name for p in dense.iterdir()} != names | {"manifest.json"}:
+                raise ValueError("unlisted files in dense catalog")
+            dense_ok, dense_detail = True, f"{len(entries)} supplemental JPEGs verified"
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            dense_ok, dense_detail = False, str(error)
+        checks.append({"check": "dense-reference-integrity", "file": "head-references/dense", "ok": dense_ok, "detail": dense_detail})
 
     failures = [item for item in checks if not item["ok"]]
     report = {"ok": not failures, "passed": len(checks) - len(failures),

@@ -1,0 +1,52 @@
+import {HEAD_SLOTS,rankHeadSlots,angularDistance,polygonBounds,cropWindow,readHeadBank,saveHeadSlot,deleteHeadSlot,clearHeadBank} from "./head-bank.js";
+import {validateImageFile,validateImageDimensions} from "./core.js";
+import {loadEngineSettings,engineHeaders} from "./engine.js";
+const $=id=>document.getElementById(id);
+const bank=new Map(), target={image:null,points:[],canvas:$("targetCanvas")}, source={image:null,points:[],canvas:$("sourceCanvas")};
+let resultReady=false,busy=false,sourceVersion=0,targetVersion=0;
+const status=message=>$("status").textContent=message;
+function canvas(w,h){const c=document.createElement("canvas");c.width=w;c.height=h;return c;}
+async function decode(blob){const url=URL.createObjectURL(blob);try{const image=new Image();image.src=url;await image.decode();const v=validateImageDimensions(image.naturalWidth,image.naturalHeight);if(!v.valid)throw Error(v.reason);return image;}finally{URL.revokeObjectURL(url);}}
+async function fileImage(file){const v=validateImageFile(file);if(!v.valid)throw Error(v.reason);return decode(file);}
+function polygon(ctx,points){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}
+function preview(view){const c=view.canvas;if(!view.image){c.width=1;c.height=1;return;}const im=view.image,scale=Math.min(1,800/Math.max(im.width,im.height));c.width=Math.round(im.width*scale);c.height=Math.round(im.height*scale);const ctx=c.getContext("2d");ctx.drawImage(im,0,0,c.width,c.height);ctx.save();ctx.scale(c.width/im.width,c.height/im.height);if(view.points.length){polygon(ctx,view.points);ctx.strokeStyle="#ff873f";ctx.lineWidth=2/scale;ctx.stroke();for(const [x,y] of view.points){ctx.beginPath();ctx.arc(x,y,3/scale,0,Math.PI*2);ctx.fillStyle="#ff873f";ctx.fill();}}ctx.restore();}
+function invalidate(){resultReady=false;$("download").disabled=true;}
+function option(slot){const o=document.createElement("option");o.value=slot.id;o.textContent=slot.label;return o;}
+let thumbs=[];
+function renderBank(){thumbs.forEach(u=>URL.revokeObjectURL(u));thumbs=[];$("slots").replaceChildren();$("coverage").textContent=bank.size+"/25";
+ for(const s of HEAD_SLOTS){const box=document.createElement("div");box.className="slot";const label=document.createElement("strong");label.textContent=s.label;box.append(label);
+ if(bank.has(s.id)){const img=new Image(),url=URL.createObjectURL(bank.get(s.id));thumbs.push(url);img.src=url;img.alt=s.label;box.append(img);}
+ const input=document.createElement("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";input.setAttribute("aria-label",s.label+" fotoğrafı");
+ input.onchange=async()=>{if(busy||!input.files[0])return;busy=true;try{const file=input.files[0],image=await fileImage(file);if(Math.min(image.width,image.height)<480)throw Error("En az 480 piksel kısa kenar gerekli.");
+ // Retain full original pixels; no upload or public manifest mutation.
+ await saveHeadSlot(s.id,file);bank.set(s.id,file);renderBank();await refreshSource();status("Açı kaydedildi: "+s.label);
+ }catch(e){status(e.message);}finally{busy=false;input.value="";}};box.append(input);
+ if(bank.has(s.id)){const b=document.createElement("button");b.textContent="Kaldır";b.onclick=async()=>{if(busy||!confirm(s.label+" kaldır?"))return;busy=true;try{await deleteHeadSlot(s.id);bank.delete(s.id);renderBank();await refreshSource();}catch(e){status(e.message);}finally{busy=false;}};box.append(b);}
+ $("slots").append(box);}}
+async function refreshSource(){const ranked=rankHeadSlots($("angle").value,new Set(bank.keys()));$("source").replaceChildren(...ranked.map(option));await loadSource();}
+async function loadSource(){const token=++sourceVersion;source.image=null;source.points=[];invalidate();preview(source);
+ const id=$("source").value,slot=HEAD_SLOTS.find(s=>s.id===id),goal=HEAD_SLOTS.find(s=>s.id===$("angle").value);
+ $("angleNote").textContent=slot&&goal?"Açı farkı: "+Math.round(angularDistance(slot,goal))+"° (elle etiketlenmiş).":"Bu açı için önce referans yükle.";
+ if(bank.has(id)){try{const im=await decode(bank.get(id));if(token!==sourceVersion)return;source.image=im;preview(source);}catch(e){status(e.message);}}}
+for(const s of HEAD_SLOTS)$("angle").append(option(s));
+$("angle").onchange=()=>{if(!busy)refreshSource();};$("source").onchange=()=>{if(!busy)loadSource();};
+$("targetFile").onchange=async()=>{if(busy||!$("targetFile").files[0])return;const token=++targetVersion;try{const im=await fileImage($("targetFile").files[0]);if(token!==targetVersion)return;target.image=im;target.points=[];invalidate();preview(target);}catch(e){status(e.message);}};
+for(const [view,id] of [[target,"resetTarget"],[source,"resetSource"]]){view.canvas.onclick=e=>{if(busy||!view.image||view.points.length>=100)return;const r=view.canvas.getBoundingClientRect();view.points.push([Math.min(view.image.width,Math.max(0,(e.clientX-r.left)/r.width*view.image.width)),Math.min(view.image.height,Math.max(0,(e.clientY-r.top)/r.height*view.image.height))]);invalidate();preview(view);};$(id).onclick=()=>{if(!busy){view.points=[];invalidate();preview(view);}};}
+$("clearBank").onclick=async()=>{if(busy||!confirm("Yalnız bu cihazdaki 25 ek açı silinsin mi?"))return;busy=true;try{await clearHeadBank();bank.clear();renderBank();await refreshSource();}catch(e){status(e.message);}finally{busy=false;}};
+function bounds(view){if(!view.image)throw Error("Hedef ve kaynak fotoğrafı seç.");return polygonBounds(view.points,view.image.width,view.image.height);}
+function crop(view,b,masked=false){const c=canvas(b.w,b.h),ctx=c.getContext("2d");if(masked){polygon(ctx,view.points.map(([x,y])=>[x-b.x,y-b.y]));ctx.clip();}ctx.drawImage(view.image,-b.x,-b.y);return c;}
+function maskWithin(c,points,b,feather,strength){const m=canvas(c.width,c.height),ctx=m.getContext("2d");polygon(ctx,points.map(([x,y])=>[x-b.x,y-b.y]));ctx.fill();const soft=canvas(c.width,c.height),s=soft.getContext("2d");s.filter="blur("+feather+"px)";s.drawImage(m,0,0);s.filter="none";s.globalCompositeOperation="destination-in";s.drawImage(m,0,0);const out=c.getContext("2d");out.globalCompositeOperation="destination-in";out.globalAlpha=strength;out.drawImage(soft,0,0);out.globalAlpha=1;out.globalCompositeOperation="source-over";}
+function finish(patch,b){const r=$("result");r.width=target.image.width;r.height=target.image.height;const ctx=r.getContext("2d");ctx.drawImage(target.image,0,0);maskWithin(patch,target.points,b,Math.max(1,Math.min(b.w,b.h)*Number($("feather").value)/100),Number($("strength").value)/100);ctx.drawImage(patch,b.x,b.y);resultReady=true;$("download").disabled=false;status("Aday hazır. Yüz görünmüyorsa kimlik otomatik doğrulanmış değildir.");}
+function assertAngle(){const a=HEAD_SLOTS.find(s=>s.id===$("angle").value),b=HEAD_SLOTS.find(s=>s.id===$("source").value);if(!a||!b||angularDistance(a,b)>35)throw Error("Açı farkı 35° üzerinde. Daha yakın açı yükle.");}
+$("direct").onclick=()=>{if(busy)return;try{invalidate();assertAngle();const a=bounds(target),b=bounds(source);if(Math.max(a.w/a.h/(b.w/b.h),b.w/b.h/(a.w/a.h))>1.45)throw Error("Kafa oranları çok farklı; sınırı düzelt veya başka açı seç.");const patch=canvas(a.w,a.h);patch.getContext("2d").drawImage(crop(source,b,true),0,0,a.w,a.h);finish(patch,a);}catch(e){status(e.message);}};
+function square(view,b){const win=cropWindow(b,view.image.width,view.image.height),c=canvas(512,512),ctx=c.getContext("2d");ctx.fillStyle="#888";ctx.fillRect(0,0,512,512);const scale=512/win.side;ctx.drawImage(view.image,-win.x*scale,-win.y*scale,view.image.width*scale,view.image.height*scale);return {c,win};}
+$("gpu").onclick=async()=>{if(busy)return;let controls=[];try{invalidate();assertAngle();const a=bounds(target),b=bounds(source),engine=loadEngineSettings(localStorage);if(engine.remote)throw Error("Bu deneysel GPU yolu yalnız bilgisayarda doğrudan yerel motorla çalışır.");if(!confirm("İki kafa kırpımı bu bilgisayardaki yerel FLUX motoruna gönderilsin mi?"))return;
+ busy=true;controls=[...document.querySelectorAll("button,input,select")].filter(x=>!x.disabled);controls.forEach(x=>x.disabled=true);status("Yerel FLUX adayı işleniyor…");
+ const t=square(target,a),s=square(source,b);const res=await fetch(engine.origin+"/api/head-view",{method:"POST",headers:engineHeaders(engine,{"Content-Type":"application/json"}),body:JSON.stringify({images:[t.c.toDataURL("image/png"),s.c.toDataURL("image/png")]}),signal:AbortSignal.timeout(420000)});
+ if(!res.ok){const err=await res.json().catch(()=>({}));throw Error(err.error||"Yerel motor HTTP "+res.status);}
+ const out=await decode(await res.blob());if(out.width!==512||out.height!==512)throw Error("Motor kırpımı beklenen ölçüde değil.");
+ const patch=canvas(a.w,a.h);patch.getContext("2d").drawImage(out,(a.x-t.win.x)*512/t.win.side,(a.y-t.win.y)*512/t.win.side,a.w*512/t.win.side,a.h*512/t.win.side,0,0,a.w,a.h);finish(patch,a);
+ }catch(e){status(e.message);}finally{busy=false;controls.forEach(x=>x.disabled=false);$("download").disabled=!resultReady;}};
+$("download").onclick=()=>{if(!resultReady)return;$("result").toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="retake-head-view.png";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},"image/png");};
+try{for(const r of await readHeadBank())if(HEAD_SLOTS.some(s=>s.id===r.id)&&r.blob instanceof Blob)bank.set(r.id,r.blob);}catch(e){status("Açı bankası açılamadı: "+e.message);}
+renderBank();await refreshSource();

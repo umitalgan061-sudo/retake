@@ -2,6 +2,12 @@
 
 Retake, galeriden seçilen bir hedef fotoğraftaki yüzü aynı kişiye ait referans fotoğraflarıyla değiştirmek için geliştirilen kişisel bir fotoğraf stüdyosudur. Kamera açmaz ve hedef fotoğrafın tamamını yeniden üretmez.
 
+## 360° Kafa Stüdyosu (deneysel)
+
+Mevcut 25 yüz referansını değiştirmeden, ayrı 25 açılı bir banka oluşturmak için ana sayfadaki 360° Kafa Stüdyosu bağlantısını aç. Her fotoğrafı kendi açısına ekle. Ön/yan/arka ve üst/alt açılar elle etiketlenir, IndexedDB'de cihazda kalır. Yeni fotoğraflar depoya veya Firebase'e yazılmaz. Tarayıcı verileri silinirse yerel banka kaybolabilir; orijinalleri sakla.
+
+Bir hedef ve en yakın açıyı seç, her iki fotoğrafta kafa sınırını elle çiz. 2B yol, kaynak pikselini hedef bölgesine uyarlar; yerel FLUX yolu iki 512px kırpımla bir aday üretir ve yalnız hedefte seçilen poligon içine yumuşak geçişle yerleştirir. Diğer pikseller değişmeden kalır (tarayıcı renk yönetimi/PNG kodlaması hariç). FLUX yolu yalnız bilgisayardaki doğrudan yerel motorda çalışır, OpenAI veya harici API kullanılmaz. Yüz görünmüyorsa ArcFace ölçümü yoktur. Bu bir otomatik kafa segmentasyonu, eğitimli 3D kafa modeli veya doğrulanmış fotogrametri değildir; saç ve ense görünümü için gerçek fotoğraflarla görsel kabul testi gerekir. Mevcut yüz motoru aynı 25 referansla çalışır.
+
 ## Yerel portre kalitesi (r18)
 
 OpenAI zorunlu değildir. Yerel FaceFusion ve kuruluysa FLUX.2 Klein, mevcut 25 referans doğrulama bankasıyla çalışmaya devam eder. Yerel portre önerisi tek üretimden %35, %65 ve %100 aktarım adayları oluşturur; özgün maske ve alfa korunur, her aday aynı sabit yerel sonuçtan türetilir ve mevcut ayrıntı, doğallık, sakal/çene ve ArcFace kontrollerinden geçer. Yalnızca doğrulanmış daha iyi aday seçilir. Büyük yüz kırpımlarında mevcut yerel 768 piksel kapasitesi kullanılır; uzak yüzlerde gereksiz ek büyütme yoktur. Bu değişiklik yerel GPU üzerinde kişiye özel kalite artışının henüz ölçüldüğü anlamına gelmez.

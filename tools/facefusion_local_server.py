@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .head_view import generate_head_view, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
     from .ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
@@ -48,6 +49,7 @@ try:
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
+    from head_view import generate_head_view, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
     from ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
@@ -3835,6 +3837,37 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(result)
 
+    def _head_view(self) -> None:
+        # Called only after the same origin/host/pairing checks as face-swap.
+        if not self._is_loopback_host():
+            self._send_json(403, {"ok": False, "error": "Kafa motoru yalnız doğrudan yerel bağlantıda çalışır."})
+            return
+        length = self.headers.get("Content-Length", "")
+        if not length.isdigit() or not 0 < int(length) <= MAX_HEAD_REQUEST:
+            self._send_json(413, {"ok": False, "error": "Kafa isteği boyutu geçersiz."})
+            return
+        if self.headers.get("Content-Type","").split(";")[0].strip().lower() != "application/json":
+            self._send_json(415, {"ok": False, "error": "JSON gerekli."})
+            return
+        if not INFERENCE_LOCK.acquire(blocking=False):
+            self._send_json(409, {"ok": False, "error": "Retake başka bir fotoğrafı işliyor."})
+            return
+        try:
+            editors = configured_editors() if getattr(self.server, "dynamic_editors", False) else getattr(self.server, "nim_editors", {})
+            result = generate_head_view(json.loads(self.rfile.read(int(length))), editors)
+            self.send_response(200)
+            self.send_header("Content-Type","image/png")
+            self.send_header("Content-Length",str(len(result)))
+            self._cors_headers()
+            self.end_headers()
+            self.wfile.write(result)
+        except (ValueError, OSError) as error:
+            self._send_json(400, {"ok": False, "error": "Kafa kırpımı veya yerel düzenleyici yanıtı geçersiz."})
+        except Exception:
+            self._send_json(503, {"ok": False, "error": "Yerel FLUX çalıştırılamadı; kurulumu ve motor durumunu kontrol et."})
+        finally:
+            INFERENCE_LOCK.release()
+
     def do_POST(self) -> None:
         if not self._host_allowed() or not self._origin_allowed(required=True):
             self._send_json(403, {"ok": False, "error": "Bu web kaynağından gelen isteğe izin verilmiyor."})
@@ -3844,6 +3877,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 "ok": False, "pairing_required": True,
                 "error": "Eşleştirme kodu gerekli veya hatalı."
             })
+            return
+        if self.path == "/api/head-view":
+            self._head_view()
             return
         if self.path != "/api/face-swap":
             self._send_json(404, {"ok": False, "error": "Uç nokta bulunamadı."})

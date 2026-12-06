@@ -210,7 +210,7 @@ def main() -> int:
                 if image.is_symlink() or not 4 <= entry["size"] <= 2 * 1024 * 1024 or image.stat().st_size != entry["size"]:
                     raise ValueError("frame size mismatch")
                 data = image.read_bytes()
-                if not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9") or hashlib.sha256(data).hexdigest() != digest:
+                if not data.startswith(bytes([255, 216, 255])) or not data.endswith(bytes([255, 217])) or hashlib.sha256(data).hexdigest() != digest:
                     raise ValueError("frame integrity mismatch")
                 names.add(name)
                 hashes.add(digest)

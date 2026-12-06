@@ -152,7 +152,7 @@ class PortraitTests(unittest.TestCase):
         points = geometry()
         # Both eye templates are textureless, while the nose and mouth match.
         scene[60:84, 50:75] = 100
-        scene[60:84, 86:109] = 100
+        scene[60:84, 82:110] = 100
         proposal = scene + 5
         self.assertIsNone(portrait.align_proposal(scene, proposal, points))
 

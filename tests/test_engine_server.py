@@ -112,6 +112,24 @@ class LocalEngineTest(EngineServerTest):
         self.assertEqual(set(health["ultra_depths"]), {"standard", "deep", "max"})
         self.assertGreater(health["ultra_depths"]["deep"]["search_seconds"], 420)
 
+    def test_head_route_requires_mask_and_releases_shared_lock(self):
+        response,_=self.request("POST","/api/head-view",json.dumps({"images":[]}).encode(),{"Content-Type":"application/json"})
+        self.assertEqual(response.status,400)
+        self.assert_engine_freed()
+        with patch.object(srv,"generate_head_view",return_value=PNG) as generate:
+            response,payload=self.request("POST","/api/head-view",json.dumps({"images":[],"mask":"stub"}).encode(),{"Content-Type":"application/json"})
+            self.assertEqual(response.status,200)
+            self.assertEqual(payload,PNG)
+            generate.assert_called_once()
+        self.assert_engine_freed()
+        self.assertTrue(srv.INFERENCE_LOCK.acquire(blocking=False))
+        try:
+            response,_=self.request("POST","/api/head-view",b"{}",{"Content-Type":"application/json"})
+            self.assertEqual(response.status,409)
+        finally:srv.INFERENCE_LOCK.release()
+        response,_=self.request("POST","/api/head-view",b"{}",{"Content-Type":"application/json"},host="evil.example")
+        self.assertEqual(response.status,403)
+
     def test_calibration_summary_is_numbers_only_and_health_advertises_learning(self):
         from tools.ultra_calibration import CalibrationStore
         self.server.calibration = CalibrationStore(Path(self.temp.name) / "cal.json", signature="s")

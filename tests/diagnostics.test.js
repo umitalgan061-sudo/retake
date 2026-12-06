@@ -65,7 +65,7 @@ test("result revision is not silently replaced by a newer connected motor", asyn
   const report=buildDiagnosticReport({headers:{"x-retake-quality-revision":old,"x-retake-token":"private"},
     health:{quality_revision:EXPECTED_QUALITY_REVISION,flux_texture_alternatives:true}});
   assert.match(report,/Sonucu üreten kalite sürümü: portrait-quality-20261125-r2/);
-  assert.match(report,/Şu an bağlı motorun kalite sürümü: portrait-quality-20261206-r19/);
+  assert.match(report,/Şu an bağlı motorun kalite sürümü: portrait-quality-20261206-r23/);
   assert.match(report,/güncel motor durumu bu sonucun kanıtı değildir/);
   assert.match(report,/flux_texture_alternatives: true/);
   assert.doesNotMatch(report,/private|x-retake-token/);
@@ -193,4 +193,10 @@ test("portrait outcome distinguishes a delivered edit from rejected or unavailab
   assert.match(describePortraitEdit("finalist-not-selected", "local", 2), /Yerel.*başka bir finalist/);
   assert.match(describePortraitEdit("editor-error", "OpenAI", 4), /yanıtı alınamadı/);
   assert.equal(describePortraitEdit("off", "", 0), "");
+});
+
+test("head protection capability is reported only when advertised by the engine",()=>{
+  assert.match(buildDiagnosticReport({health:{head_view_route:true,head_view_mask_guard:true}}),/head_view_mask_guard: true/);
+  assert.match(buildDiagnosticReport({health:{head_view_route:true,head_view_mask_guard:false}}),/head_view_mask_guard: false/);
+  assert.doesNotMatch(buildDiagnosticReport({health:{head_view_route:true}}),/head_view_mask_guard:/);
 });

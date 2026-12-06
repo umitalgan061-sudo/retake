@@ -31,3 +31,15 @@ class HeadViewTests(unittest.TestCase):
         self.assertTrue(h.angular_identity_ok(.8,.85))
         for score,level in [(None,.85),(.6,.85),(.5,.55),(.8,None),(float("nan"),.85)]:
             self.assertFalse(h.angular_identity_ok(score,level))
+
+    def test_head_mask_requires_meaningful_edit_and_protects_every_outside_pixel(self):
+        import numpy as np
+        target=np.full((512,512,3),100,np.uint8)
+        proposal=np.full_like(target,140)
+        mask=np.zeros((512,512),bool);mask[100:400,100:400]=True
+        result=h.protect_head_candidate(target,proposal,mask)
+        np.testing.assert_array_equal(result[~mask],target[~mask])
+        np.testing.assert_array_equal(result[mask],proposal[mask])
+        with self.assertRaises(ValueError):h.protect_head_candidate(target,target,mask)
+        with self.assertRaises(ValueError):h.decode_head_mask(data((128,128)))
+        with self.assertRaises(ValueError):h.decode_head_mask(data())

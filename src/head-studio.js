@@ -55,8 +55,15 @@ $("scanCandidate").onclick=()=>{if(busy)return;try{
 function square(view,b){const win=cropWindow(b,view.image.width,view.image.height),c=canvas(512,512),ctx=c.getContext("2d");ctx.fillStyle="#888";ctx.fillRect(0,0,512,512);const scale=512/win.side;ctx.drawImage(view.image,-win.x*scale,-win.y*scale,view.image.width*scale,view.image.height*scale);return {c,win};}
 $("gpu").onclick=async()=>{if(busy)return;let controls=[];try{invalidate();assertAngle();const a=bounds(target),b=bounds(source),engine=loadEngineSettings(localStorage);if(engine.remote)throw Error("Bu deneysel GPU yolu yalnız bilgisayarda doğrudan yerel motorla çalışır.");if(!confirm("İki kafa kırpımı bu bilgisayardaki yerel FLUX motoruna gönderilsin mi?"))return;
  busy=true;controls=[...document.querySelectorAll("button,input,select")].filter(x=>!x.disabled);controls.forEach(x=>x.disabled=true);status("Yerel FLUX adayı işleniyor…");
- const health=await fetch(engine.origin+"/health",{headers:engineHeaders(engine),signal:AbortSignal.timeout(6000)});if(!health.ok)throw Error("Yerel motor hazır değil.");const info=await health.json();if(info.head_view_route!==true)throw Error("Önce Retake yerel motorunu güncelle.");if(!info.nim_editors_configured?.includes("retake-local/flux2-klein-4b"))throw Error("Yerel FLUX.2 Klein kurulumu gerekli.");
- const t=square(target,a),s=square(source,b);const res=await fetch(engine.origin+"/api/head-view",{method:"POST",headers:engineHeaders(engine,{"Content-Type":"application/json"}),body:JSON.stringify({images:[t.c.toDataURL("image/png"),s.c.toDataURL("image/png")]}),signal:AbortSignal.timeout(420000)});
+ const health=await fetch(engine.origin+"/health",{headers:engineHeaders(engine),signal:AbortSignal.timeout(6000)});if(!health.ok)throw Error("Yerel motor hazır değil.");const info=await health.json();if(info.head_view_route!==true||info.head_view_mask_guard!==true)throw Error("Önce Retake yerel motorunu güncelle.");if(!info.nim_editors_configured?.includes("retake-local/flux2-klein-4b"))throw Error("Yerel FLUX.2 Klein kurulumu gerekli.");
+ const t=square(target,a),s=square(source,b);
+ const m=canvas(512,512),mc=m.getContext("2d"),scale=512/t.win.side;
+ mc.fillStyle="#000";mc.fillRect(0,0,512,512);mc.fillStyle="#fff";
+ const map=points=>points.map(([x,y])=>[(x-t.win.x)*scale,(y-t.win.y)*scale]);
+ polygon(mc,map(target.points));mc.clip();
+ if(depthGuide?.active()){polygon(mc,map(depthGuide.guide(a)));mc.clip();}
+ mc.fillRect(0,0,512,512);
+ const res=await fetch(engine.origin+"/api/head-view",{method:"POST",headers:engineHeaders(engine,{"Content-Type":"application/json"}),body:JSON.stringify({images:[t.c.toDataURL("image/png"),s.c.toDataURL("image/png")],mask:m.toDataURL("image/png")}),signal:AbortSignal.timeout(420000)});
  if(!res.ok){const err=await res.json().catch(()=>({}));throw Error(err.error||"Yerel motor HTTP "+res.status);}
  const out=await decode(await res.blob());if(out.width!==512||out.height!==512)throw Error("Motor kırpımı beklenen ölçüde değil.");
  const patch=canvas(a.w,a.h);patch.getContext("2d").drawImage(out,(a.x-t.win.x)*512/t.win.side,(a.y-t.win.y)*512/t.win.side,a.w*512/t.win.side,a.h*512/t.win.side,0,0,a.w,a.h);finish(patch,a);

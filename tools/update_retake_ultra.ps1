@@ -116,6 +116,8 @@ function Publish-VerifiedRetakeWeb {
         if (-not (Get-Command firebase -ErrorAction SilentlyContinue)) {
             throw "Firebase CLI bulunamadi; web yayini yapilmadi."
         }
+        python tools/validate_assets.py
+        if ($LASTEXITCODE -ne 0) { throw "Retake asset validation failed; no Firebase deployment." }
         Write-Host "Firebase Hosting retake06-ua yayinlaniyor..." -ForegroundColor Cyan
         firebase deploy --only "hosting:retake06" --project "projelerim-8fecd"
         if ($LASTEXITCODE -ne 0) { throw "Firebase yayini basarisiz; web yayini dogrulanmadi." }
@@ -123,7 +125,17 @@ function Publish-VerifiedRetakeWeb {
         # Never send local pairing headers or secrets to the public host.
         $temp = [System.IO.Path]::GetTempFileName()
         try {
-            foreach ($file in @("app.js", "src/diagnostics.js", "sw.js")) {
+            $releaseFiles = @("app.js", "src/diagnostics.js", "sw.js", "index.html", "styles.css", "head-studio.html", "head-studio.css", "src/head-bank.js", "src/dense-head-bank.js", "src/head-studio.js", "src/depth-scan.js", "src/depth-studio.js", "src/depth-scan-worker.js", "head-references/manifest.json")
+            $denseManifest = Join-Path $Root "head-references/dense/manifest.json"
+            if (Test-Path -LiteralPath $denseManifest) {
+                $releaseFiles += "head-references/dense/manifest.json"
+                $dense = Get-Content -LiteralPath $denseManifest -Raw | ConvertFrom-Json
+                foreach ($entry in $dense.entries) {
+                    if ($entry.file -notmatch '^frame-[0-9]{4}\.jpeg$') { throw "Invalid dense reference path." }
+                    $releaseFiles += "head-references/dense/" + $entry.file
+                }
+            }
+            foreach ($file in $releaseFiles) {
                 $localHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Root $file)).Hash
                 $verified = $false
                 for ($attempt = 0; $attempt -lt 3; $attempt++) {
@@ -136,7 +148,7 @@ function Publish-VerifiedRetakeWeb {
                 }
                 if (-not $verified) { throw "Firebase komutu basarili fakat yayindaki $file yerel dosyayla eslesmiyor." }
             }
-            Write-Host "Firebase yayini dogrulandi: app.js, diagnostics.js, sw.js (SHA256)." -ForegroundColor Green
+            Write-Host ("Firebase yayini dogrulandi: {0} dosya (SHA256)." -f $releaseFiles.Count) -ForegroundColor Green
         } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
     }
 }

@@ -116,6 +116,8 @@ function Publish-VerifiedRetakeWeb {
         if (-not (Get-Command firebase -ErrorAction SilentlyContinue)) {
             throw "Firebase CLI bulunamadi; web yayini yapilmadi."
         }
+        python tools/validate_assets.py
+        if ($LASTEXITCODE -ne 0) { throw "Retake asset validation failed; no Firebase deployment." }
         Write-Host "Firebase Hosting retake06-ua yayinlaniyor..." -ForegroundColor Cyan
         firebase deploy --only "hosting:retake06" --project "projelerim-8fecd"
         if ($LASTEXITCODE -ne 0) { throw "Firebase yayini basarisiz; web yayini dogrulanmadi." }
@@ -123,7 +125,112 @@ function Publish-VerifiedRetakeWeb {
         # Never send local pairing headers or secrets to the public host.
         $temp = [System.IO.Path]::GetTempFileName()
         try {
-            foreach ($file in @("app.js", "src/diagnostics.js", "sw.js")) {
+            $releaseFiles = @("app.js", "src/diagnostics.js", "sw.js", "index.html", "styles.css", "head-studio.html", "head-studio.css", "src/head-bank.js", "src/dense-head-bank.js", "src/head-studio.js", "src/depth-scan.js", "src/depth-studio.js", "src/depth-scan-worker.js", "head-references/manifest.json")
+            $denseManifest = Join-Path $Root "head-references/dense/manifest.json"
+            if (Test-Path -LiteralPath $denseManifest) {
+                $releaseFiles += "head-references/dense/manifest.json"
+                $dense = Get-Content -LiteralPath $denseManifest -Raw | ConvertFrom-Json
+                foreach ($entry in $dense.entries) {
+                    if ($entry.file -notmatch '^frame-[0-9]{4}\.jpeg
+                $localHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Root $file)).Hash
+                $verified = $false
+                for ($attempt = 0; $attempt -lt 3; $attempt++) {
+                    $nonce = [Guid]::NewGuid().ToString("N")
+                    try {
+                        Invoke-WebRequest -UseBasicParsing -Uri ("https://retake06-ua.web.app/" + $file + "?verify=" + $nonce) -Headers @{"Cache-Control"="no-cache"} -TimeoutSec 20 -OutFile $temp
+                        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $temp).Hash -eq $localHash) { $verified = $true; break }
+                    } catch { }
+                    if ($attempt -lt 2) { Start-Sleep -Seconds 3 }
+                }
+                if (-not $verified) { throw "Firebase komutu basarili fakat yayindaki $file yerel dosyayla eslesmiyor." }
+            }
+            Write-Host ("Firebase yayini dogrulandi: {0} dosya (SHA256)." -f $releaseFiles.Count) -ForegroundColor Green
+        } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+Push-Location $Root
+try {
+    if (-not (Test-Path ".git")) {
+        throw "Bu dosyayi Retake GitHub deposu icinden calistir: $Root"
+    }
+    if (-not $SkipPull) {
+        Write-Host "Retake GitHub main guncellemesi..." -ForegroundColor Cyan
+        git pull --ff-only origin main
+        if ($LASTEXITCODE -ne 0) {
+            throw "Git pull basarisiz. Yerel degisikliklerinizi kontrol edin; otomatik overwrite yapilmadi."
+        }
+    }
+
+    if ($managedTask) {
+        # Do not start a competing manual server; the registered task keeps its options.
+        Start-ScheduledTask -TaskName $managedTask.TaskName
+        $managedStopped = $false
+        $expectedLine = Select-String -LiteralPath (Join-Path $PSScriptRoot "facefusion_local_server.py") -Pattern '^QUALITY_PIPELINE_REVISION = "([^"]+)"$' | Select-Object -First 1
+        if ($expectedLine) {
+            $expected = $expectedLine.Matches[0].Groups[1].Value
+            $verifyHeaders = @{}
+            $pairingPath = Join-Path $HOME ".retake\pairing-token"
+            if (Test-Path $pairingPath) { $verifyHeaders["X-Retake-Token"] = (Get-Content $pairingPath -Raw).Trim() }
+            $verifyUntil = (Get-Date).AddSeconds([Math]::Max(0, $WaitSeconds))
+            $verified = $false
+            do {
+                try {
+                    $current = Invoke-RestMethod "http://127.0.0.1:8765/health" -Headers $verifyHeaders -TimeoutSec 5
+                    if ($current.ok -eq $true -and $current.background_mode -eq $true -and $current.quality_revision -eq $expected) { $verified = $true; break }
+                } catch { }
+                if ((Get-Date) -ge $verifyUntil) { break }
+                Start-Sleep -Seconds 3
+            } while ($true)
+            if (-not $verified) { throw "Managed engine restart requested, but quality revision $expected was not verified. Run .\tools\install_retake_autostart.ps1 -Action Status." }
+            Write-Host "Managed Retake engine verified: $expected" -ForegroundColor Green
+        } else {
+            throw "Managed engine restart requested, but the local quality revision declaration was not found. Verification failed."
+        }
+        Publish-VerifiedRetakeWeb
+        return
+    }
+
+    Publish-VerifiedRetakeWeb
+
+    # Stop just the Python command with the Retake bridge, not arbitrary
+    # applications using Python, CUDA or port 8765.
+    $pairFromPrevious = $false
+    foreach ($bridge in $bridges) {
+        if ($bridge.CommandLine -match '--enable-pairing') {
+            $pairFromPrevious = $true
+        }
+        Write-Host ("Onceki Retake motoru durduruluyor (PID " + $bridge.ProcessId + ")...") -ForegroundColor Yellow
+        $current = Invoke-RestMethod "http://127.0.0.1:8765/health" -Headers $manualHeaders -TimeoutSec 5
+        if ($current.background_mode -eq $true -or ($current.busy -ne $false -and -not $Force)) { throw "Manual engine state changed; no process was stopped." }
+        $same = Get-CimInstance Win32_Process -Filter ("ProcessId=" + $bridge.ProcessId) -ErrorAction Stop
+        if (-not $same -or $same.CreationDate -ne $bridge.CreationDate -or $same.CommandLine -ne $bridge.CommandLine) { throw "Manual engine changed during update; no process was stopped." }
+        Stop-Process -Id $bridge.ProcessId -ErrorAction Stop
+    }
+    if ($bridges.Count -gt 0) {
+        Start-Sleep -Seconds 2
+    }
+
+    $StartScript = Join-Path $PSScriptRoot "start_facefusion_retake.ps1"
+    if (-not (Test-Path $StartScript)) {
+        throw "Baslatma betigi bulunamadi: $StartScript"
+    }
+    Write-Host "Retake Ultra-420 guncel FaceFusion servisi baslatiliyor..." -ForegroundColor Green
+    Write-Host "Bu PowerShell penceresini kapatmayin. Ayrica http://127.0.0.1:8765/health kontrol edin." -ForegroundColor Yellow
+    if ($EnablePairing -or $pairFromPrevious) {
+        & $StartScript -EnablePairing
+    } else {
+        & $StartScript
+    }
+} finally {
+    Pop-Location
+    if ($managedStopped) { Start-ScheduledTask -TaskName $managedTask.TaskName -ErrorAction Continue }
+}
+) { throw "Invalid dense reference path." }
+                    $releaseFiles += "head-references/dense/" + $entry.file
+                }
+            }
+            foreach ($file in $releaseFiles) {
                 $localHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Root $file)).Hash
                 $verified = $false
                 for ($attempt = 0; $attempt -lt 3; $attempt++) {

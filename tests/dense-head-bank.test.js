@@ -33,3 +33,16 @@ test("dense selection excludes distant angles and prefers distinct moments",()=>
   assert.deepEqual(selectDenseFrames(rows,"right-30",3).map(e=>e.file),["frame-0001.jpeg","frame-0003.jpeg","frame-0005.jpeg"]);
   assert.equal(selectDenseFrames(rows,"right-30",0).length,0);
 });
+
+test("full head studio mode accepts rear frames without exposing them to face-only pipeline",async()=>{
+  const rear={...entry,slot:"rear-1"};
+  const get=async url=>url.href===DENSE_MANIFEST_URL.href?Response.json({version:1,entries:[rear]}):new Response(bytes);
+  assert.deepEqual(selectDenseFrames([rear],"rear-2"),[]);
+  assert.deepEqual(selectDenseFrames([rear],"rear-2",4,{faceOnly:false}),[rear]);
+  assert.deepEqual(await readDenseCandidates("rear-2",get),[]);
+  const rows=await readDenseCandidates("rear-2",get,{faceOnly:false});
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].id,"rear-1");
+  assert.equal(rows[0].file,entry.file);
+  assert.deepEqual(selectDenseFrames([rear],"unknown",4,{faceOnly:false}),[]);
+});

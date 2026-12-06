@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "source": "360-degree rotation video",
+  "angleLabels": "visual estimates",
+  "entries": [
+    {
+      "id": "front-1",
+      "file": "video/front-1.jpg",
+      "size": 156907,
+      "gitBlob": "26a43244a024453f9246b3a0a3d61719709b4f6c"
+    },
+    {
+      "id": "right-15",
+      "file": "video/right-15.jpg",
+      "size": 148180,
+      "gitBlob": "dd8d1bb7c4101222a38b72585f65f84c11eab784"
+    },
+    {
+      "id": "right-30",
+      "file": "video/right-30.jpg",
+      "size": 155400,
+      "gitBlob": "b4ae2573cf7f33535756fc6399e95053a4f5e522"
+    },
+    {
+      "id": "right-45",
+      "file": "video/right-45.jpg",
+      "size": 145858,
+      "gitBlob": "dfaeac0ef05c70ca4040e44cf735fc4dc0f23c7d"
+    },
+    {
+      "id": "right-60",
+      "file": "video/right-60.jpg",
+      "size": 162201,
+      "gitBlob": "06560f460f2a8783066d72830dfa45b4e614f475"
+    },
+    {
+      "id": "right-75",
+      "file": "video/right-75.jpg",
+      "size": 191120,
+      "gitBlob": "9845cf7c4107adca14aeb1a21bdd744d010c40bf"
+    },
+    {
+      "id": "right-90",
+      "file": "video/right-90.jpg",
+      "size": 185683,
+      "gitBlob": "33165a023b4616c93f79a2c08fc3fad54ca28c9c"
+    },
+    {
+      "id": "rear-right-120",
+      "file": "video/rear-right-120.jpg",
+      "size": 191435,
+      "gitBlob": "3a5cd8c6dd06aac711be3fb9218ef69ef3c0ea16"
+    },
+    {
+      "id": "rear-right-150",
+      "file": "video/rear-right-150.jpg",
+      "size": 166429,
+      "gitBlob": "e66803d13c70b80ae292781fb0b450fd97bad9a8"
+    },
+    {
+      "id": "rear-1",
+      "file": "video/rear-1.jpg",
+      "size": 160158,
+      "gitBlob": "343cbb2ef27092c887efe9b46de4bf1863c4dcb7"
+    },
+    {
+      "id": "rear-2",
+      "file": "video/rear-2.jpg",
+      "size": 148652,
+      "gitBlob": "8d923f20f9a2fec8dec0495e825eea7d071301b2"
+    },
+    {
+      "id": "rear-left-150",
+      "file": "video/rear-left-150.jpg",
+      "size": 163598,
+      "gitBlob": "46497624623f0a6816c7a3ed0041df4cf81aeb36"
+    },
+    {
+      "id": "rear-left-120",
+      "file": "video/rear-left-120.jpg",
+      "size": 172809,
+      "gitBlob": "da6ae9b2abab4f2a2ba4ca99dfea6aa2fca31d66"
+    },
+    {
+      "id": "left-90",
+      "file": "video/left-90.jpg",
+      "size": 166119,
+      "gitBlob": "5c468b33ee9f4b01cad9d038ed27352e9b07c020"
+    },
+    {
+      "id": "left-75",
+      "file": "video/left-75.jpg",
+      "size": 185611,
+      "gitBlob": "12ec941b12148869e74dc4408ace782b3cc0794c"
+    },
+    {
+      "id": "left-60",
+      "file": "video/left-60.jpg",
+      "size": 170352,
+      "gitBlob": "34fa7fad0b0e4fc86899b88683683da49325a2dc"
+    },
+    {
+      "id": "left-45",
+      "file": "video/left-45.jpg",
+      "size": 164556,
+      "gitBlob": "d40da15f6808507b8e7cecd471a389792bc945bf"
+    },
+    {
+      "id": "left-30",
+      "file": "video/left-30.jpg",
+      "size": 151447,
+      "gitBlob": "f23d37d4308e25669b27c8d525acb3c34d61ed45"
+    },
+    {
+      "id": "left-15",
+      "file": "video/left-15.jpg",
+      "size": 141836,
+      "gitBlob": "d787cbc214680d35734b26e87b1afae5a4ef00be"
+    },
+    {
+      "id": "front-2",
+      "file": "video/front-2.jpg",
+      "size": 134076,
+      "gitBlob": "21e63d744b845ad01b57e9421c85871f1e5b9fb5"
+    },
+    {
+      "id": "front-3",
+      "file": "video/front-3.jpg",
+      "size": 156505,
+      "gitBlob": "16d75dece2e42cb6eef913223101d874a1498d6d"
+    }
+  ]
+}

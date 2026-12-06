@@ -128,7 +128,7 @@ export function mergeHeadBank(published, local) {
 }
 export async function readPublishedHeadBank(fetcher=globalThis.fetch) {
   const response=await fetcher(PUBLISHED_HEAD_BANK_URL,{cache:"no-cache",signal:AbortSignal.timeout(15000)});
-  if(response.status===404)return [];
+  if(response.status===404)return readPublishedHeadManifest(fetcher);
   if(!response.ok)throw Error("GitHub açı bankası HTTP "+response.status);
   if(!response.body||Number(response.headers.get("Content-Length"))>MAX_PUBLISHED_BYTES)throw Error("GitHub açı arşivi çok büyük veya okunamıyor.");
   const reader=response.body.getReader(), chunks=[];
@@ -155,4 +155,42 @@ export async function loadHeadBank() {
 }
 export async function readHeadBank() {
   return (await loadHeadBank()).records;
+}
+
+export const PUBLISHED_HEAD_MANIFEST_URL = new URL("../head-references/manifest.json",import.meta.url);
+export function validatePublishedHeadManifest(payload) {
+  if(payload?.version!==1||!Array.isArray(payload.entries)||!payload.entries.length||payload.entries.length>HEAD_SLOTS.length)throw Error("Geçersiz GitHub açı manifesti.");
+  const seen=new Set();let total=0;
+  return payload.entries.map(entry=>{
+    if(!entry||!HEAD_SLOTS.some(slot=>slot.id===entry.id)||seen.has(entry.id)||
+      entry.file!==("video/"+entry.id+".jpg")||!Number.isInteger(entry.size)||entry.size<4||entry.size>MAX_SLOT_BYTES)throw Error("Geçersiz GitHub açı kaydı.");
+    seen.add(entry.id);total+=entry.size;
+    if(total>MAX_PUBLISHED_BYTES)throw Error("GitHub açı bankası 64 MB sınırını aşıyor.");
+    return {id:entry.id,file:entry.file,size:entry.size};
+  });
+}
+async function boundedPublishedBytes(response,limit) {
+  if(!response.ok||!response.body||Number(response.headers.get("Content-Length"))>limit)throw Error("GitHub açı dosyası okunamadı.");
+  const reader=response.body.getReader(),chunks=[];let total=0;
+  try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();throw Error("GitHub açı dosyası boyutu aşıldı.");}chunks.push(value);}}
+  finally{reader.releaseLock();}
+  return new Blob(chunks);
+}
+export async function readPublishedHeadManifest(fetcher=globalThis.fetch){
+  const response=await fetcher(PUBLISHED_HEAD_MANIFEST_URL,{cache:"no-cache",signal:AbortSignal.timeout(15000)});
+  if(response.status===404)return [];
+  const manifest=validatePublishedHeadManifest(JSON.parse(await (await boundedPublishedBytes(response,MAX_MANIFEST_BYTES)).text()));
+  const records=[];
+  // Small batches avoid loading all full-resolution images simultaneously.
+  for(let i=0;i<manifest.length;i+=4){
+    const batch=await Promise.all(manifest.slice(i,i+4).map(async entry=>{
+      const result=await fetcher(new URL(entry.file,PUBLISHED_HEAD_MANIFEST_URL),{cache:"no-cache",signal:AbortSignal.timeout(20000)});
+      const blob=await boundedPublishedBytes(result,entry.size);
+      const start=new Uint8Array(await blob.slice(0,2).arrayBuffer()),end=new Uint8Array(await blob.slice(-2).arrayBuffer());
+      if(blob.size!==entry.size||start[0]!==255||start[1]!==216||end[0]!==255||end[1]!==217)throw Error("GitHub JPEG açı dosyası geçersiz.");
+      return {id:entry.id,blob:blob.slice(0,blob.size,"image/jpeg")};
+    }));
+    records.push(...batch);
+  }
+  return records;
 }

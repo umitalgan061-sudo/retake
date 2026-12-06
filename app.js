@@ -323,6 +323,8 @@ function updateSwapAvailability() {
             : "Yeniden oluştur, farklı bir kafa oranı ve sakal dengesi dener.";
   }
   qualityDepthInputs().forEach((input) => { input.disabled = state.isSwapping || Boolean(state.benchmark?.running); });
+  const angularToggle = document.getElementById('angularReferenceToggle');
+  if (angularToggle) angularToggle.disabled = !state.faceFusionStatus.configured || !state.faceFusionStatus.angularReferences || state.isSwapping || Boolean(state.benchmark?.running);
   elements.chooseReferences.disabled = state.referencesLoading || state.isSwapping;
   elements.reloadReferences.disabled = state.referencesLoading || state.isSwapping;
   elements.clearReferences.disabled = state.referencesLoading || state.isSwapping;
@@ -361,6 +363,7 @@ async function checkFaceFusionStatus() {
         nimEditors: Array.isArray(health.nim_editors_configured) ? health.nim_editors_configured : [],
         // Only an engine with a Hafize project token or a local NVIDIA key may offer the jury.
         openaiPortrait: health.openai_portrait_configured === true,
+        angularReferences: health.angular_reference_sources === true,
         nvidiaJudge: health.nvidia_judge === "configured",
         nvidiaJudgeDirect: health.nvidia_judge_transport === "direct",
         // Strict leave-one-out self-tests and learned variant order (v22.3+).
@@ -403,6 +406,8 @@ async function checkFaceFusionStatus() {
   elements.engineSummary.textContent = state.engine.remote
     ? (state.faceFusionStatus.configured ? "Eşleşti" : "Bağlanamadı")
     : "Bu bilgisayar";
+  const angularToggle = document.getElementById('angularReferenceToggle');
+  if (angularToggle) angularToggle.disabled = !state.faceFusionStatus.configured || !state.faceFusionStatus.angularReferences || state.isSwapping;
   const portraitReady = state.faceFusionStatus.openaiPortrait === true;
   elements.openaiPortraitRow.hidden = !portraitReady;
   elements.openaiPortraitToggle.disabled = !portraitReady;
@@ -2429,7 +2434,7 @@ async function runFaceFusionEdit(options = {}) {
   const consentEngine = state.engine;
   const samePortraitJob = () => consentTarget === state.target && consentFace === state.selectedFaceIndex
     && consentBank === state.referenceLoadToken && consentEngine === state.engine;
-  const useAngular = !benchmark && document.getElementById('angularReferenceToggle')?.checked === true;
+  const useAngular = !benchmark && state.faceFusionStatus.angularReferences === true && document.getElementById('angularReferenceToggle')?.checked === true;
   const useNvidiaJudge = isNvidiaJudgeEnabled();
   // A benchmark stays at the seven-minute depth so its results compare.
   const qualityDepth = requestedDepth(selectedQualityDepth(), { supported: supportsQualityDepth(), benchmark });

@@ -3762,6 +3762,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "native_input_recovery": True,
             "reference_appearance_tiebreak": True,
             "adaptive_finalists": True,
+            "angular_reference_sources": True,
+            "head_view_route": True,
             "nvidia_judge": getattr(self.server, "judge_status", judge_status)(),
             "nvidia_judge_transport": judge_transport()[0],
             "nim_editors_configured": list(configured_editors() if getattr(self.server, "dynamic_editors", False) else getattr(self.server, 'nim_editors', {}) or {}),

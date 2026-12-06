@@ -29,3 +29,13 @@ python tools/paired_quality_gate.py --cases C:\RetakePrivate\evaluation --facefu
 ```
 
 The command checks all known original and dense-frame SHA-256 values against held-out references, compares each output's ArcFace embedding against its held-out photo, and measures pixel changes outside the allowed mask. It rejects missing measurements, individual and lower-tail identity regressions, insufficient median gain and outside-mask deterioration. Thresholds are conservative engineering defaults, not calibrated biometric guarantees. It prints aggregate results without names or embeddings. Same target, seeds and settings must be controlled by the operator; this script evaluates existing outputs and does not generate them or authenticate their provenance. Visual review, GPU memory/timing tests and explicit activation remain necessary. No new model is automatically promoted.
+
+## Identity-screened supplemental training candidates (R28)
+
+With FaceFusion's existing local models installed and the engine idle, run in the FaceFusion Python environment:
+
+```powershell
+python tools/prepare_personal_dataset.py --facefusion-dir C:\AI\facefusion --destination C:\RetakePrivate\training-r28
+```
+
+The destination must be a new folder outside the repository. The existing 25 identity references must pass consistency screening; at most 12 diverse visible-face video candidates are then measured against that reference centroid, with strict single-face detection. The tool copies only accepted files, verifies the copied bytes, and writes aggregate audit results. Review them manually for identity, quality, occlusion and near-duplicates. If approved, use ` .\tools\train_personal_model.ps1 -References C:\RetakePrivate\training-r28` in the existing realism environment. No source files or active LoRA are modified, no images are uploaded, and a real trained candidate still needs the independent paired evaluation. The screening threshold is heuristic, not biometric proof.

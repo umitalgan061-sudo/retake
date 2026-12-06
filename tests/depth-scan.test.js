@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseOBJ,parsePLY,projectScan,scanHull,fitScanHull,scanAllowed,readScan} from "../src/depth-scan.js";
+import {parseOBJ,parsePLY,projectScan,scanHull,fitScanHull,scanAllowed,readScan,rasterScanColors} from "../src/depth-scan.js";
 const enc=new TextEncoder(),buf=s=>enc.encode(s).buffer;
 const obj="v -1 -2 -1 1 0 0\nv 1 -2 -1 0 1 0\nv 1 2 1 0 0 1\nv -1 2 1 1 1 1\nv 0 0 2\nmtllib remote.mtl\nf 1 2 3\n";
 test("OBJ only reads finite vertex geometry, with optional vertex colors",()=>{const s=parseOBJ(obj);assert.equal(s.count,5);assert.deepEqual(s.dimensions,[2,4,3]);assert.deepEqual(s.points[0][3],[255,0,0]);assert.throws(()=>parseOBJ(obj.replace("-1 -2 -1","NaN -2 -1")));});
@@ -8,3 +8,5 @@ test("rotation and isotropic fitted silhouette do not distort geometry",()=>{con
 test("PLY ASCII and binary endian vertex parsing",()=>{const header=f=>"ply\nformat "+f+" 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n";const rows=[[0,0,0,255,0,0],[1,0,0,0,255,0],[1,1,1,0,0,255],[0,1,1,255,255,255]];const ascii=parsePLY(buf(header("ascii")+rows.map(x=>x.join(" ")).join("\n")));for(const le of [true,false]){const h=enc.encode(header(le?"binary_little_endian":"binary_big_endian"));const b=new Uint8Array(h.length+15*4);b.set(h);const v=new DataView(b.buffer);rows.forEach((r,i)=>{for(let k=0;k<3;k++)v.setFloat32(h.length+i*15+k*4,r[k],le);for(let k=0;k<3;k++)v.setUint8(h.length+i*15+12+k,r[k+3]);});assert.deepEqual(parsePLY(b.buffer),ascii);assert.throws(()=>parsePLY(b.buffer.slice(0,-1)));}assert.throws(()=>parsePLY(buf(header("ascii").replace("property uchar red","property float opacity")+rows.map(x=>x.join(" ")).join("\n"))));});
 test("front-only scan cannot guide a rear or side view",()=>{assert.equal(scanAllowed("face",180,0),false);assert.equal(scanAllowed("face",90,0),false);assert.equal(scanAllowed("face",30,10),true);assert.equal(scanAllowed("head",180,0),true);});
 test("only OBJ or PLY files accepted",async()=>{await assert.rejects(readScan(new Blob([obj]),"face.splat"));assert.equal((await readScan(new Blob([obj]),"face.obj")).count,5);});
+
+test("colored scan raster uses frontmost actual RGB and transparent exterior",()=>{const p=[];for(let y=0;y<=30;y++)for(let x=0;x<=30;x++){p.push([x/30,y/30,0,[0,0,255]]);p.push([x/30,y/30,1,[255,0,0]]);}const r=rasterScanColors(p,32,32);assert.ok(r.coverage>.95);assert.deepEqual([...r.rgba.slice((16*32+16)*4,(16*32+16)*4+4)],[255,0,0,255]);assert.equal(r.rgba[3],0);assert.throws(()=>rasterScanColors(p.map(x=>[...x.slice(0,3),null]),32,32));});

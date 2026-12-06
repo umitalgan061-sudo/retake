@@ -1,4 +1,4 @@
-import {readScan,readSavedScan,saveScan,deleteScan,projectScan,scanHull,fitScanHull,scanAllowed} from "./depth-scan.js";
+import {readScan,readSavedScan,saveScan,deleteScan,projectScan,scanHull,fitScanHull,scanAllowed,rasterScanColors} from "./depth-scan.js";
 import {HEAD_SLOTS} from "./head-bank.js";
 export function mountDepthStudio({onChange,status,isBusy}){
   const $=id=>document.getElementById(id);
@@ -40,12 +40,19 @@ export function mountDepthStudio({onChange,status,isBusy}){
   $("scanUse").onchange=()=>{if(!isBusy())onChange();};
   $("scanMatchAngle").onclick=()=>{if(isBusy())return;const slot=HEAD_SLOTS.find(s=>s.id===$("angle").value);if(!slot)return;$("scanYaw").value=slot.yaw;$("scanPitch").value=slot.pitch;$("scanRoll").value=0;render();};
   loading=true;restore(kind()).finally(()=>{loading=false;render();});
+  function checkedProjection(){
+    const scan=current(),slot=HEAD_SLOTS.find(s=>s.id===$("angle").value),a=angles();
+    if(loading||!scan||!slot)throw Error("Önce 3B taramayı ve hedef açısını seç.");
+    if(!scanAllowed(kind(),slot.yaw,slot.pitch)||!scanAllowed(kind(),a.yaw,a.pitch))throw Error("Bu açı için tam kafa taraması kullan.");
+    return projectScan(scan,a);
+  }
   return {
     active:()=>$("scanUse").checked===true,
-    guide(bounds){
-      const scan=current(),slot=HEAD_SLOTS.find(s=>s.id===$("angle").value),a=angles();
-      if(!scan||!slot||!scanAllowed(kind(),slot.yaw,slot.pitch)||!scanAllowed(kind(),a.yaw,a.pitch))throw Error("Bu açı için tam kafa taraması kullan.");
-      return fitScanHull(scanHull(projectScan(scan,a)),bounds);
+    guide(bounds){return fitScanHull(scanHull(checkedProjection()),bounds);},
+    colored(bounds){
+      const scale=Math.min(1,384/Math.max(bounds.w,bounds.h));
+      const w=Math.max(12,Math.round(bounds.w*scale)),h=Math.max(12,Math.round(bounds.h*scale));
+      return rasterScanColors(checkedProjection(),w,h);
     }
   };
 }

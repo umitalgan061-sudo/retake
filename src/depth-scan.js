@@ -113,6 +113,35 @@ export function fitScanHull(hull,bounds){
   const s=Math.min(bounds.w/w,bounds.h/h),x=bounds.x+(bounds.w-w*s)/2,y=bounds.y+(bounds.h-h*s)/2;
   return hull.map(p=>[x+(p[0]-left)*s,y+(p[1]-top)*s]);
 }
+// Render a measured, vertex-colored point cloud into a transparent view.
+ // Z-buffer retains the closest measured surface. Unknown pixels remain transparent.
+export function rasterScanColors(points,width,height) {
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<12||height<12||width>384||height>384)throw Error("Tarama çizim ölçüsü geçersiz.");
+  if(points.length<128||points.filter(p=>Array.isArray(p[3])&&p[3].length===3).length<points.length*.9)throw Error("Renkli tarama için yeterli gerçek RGB noktası yok.");
+  const hull=scanHull(points),box={x:1,y:1,w:width-2,h:height-2},fit=fitScanHull(hull,box);
+  const x0=Math.min(...hull.map(p=>p[0])),y0=Math.min(...hull.map(p=>p[1])),x1=Math.max(...hull.map(p=>p[0])),y1=Math.max(...hull.map(p=>p[1]));
+  const scale=Math.min(box.w/(x1-x0),box.h/(y1-y0)),ox=box.x+(box.w-(x1-x0)*scale)/2,oy=box.y+(box.h-(y1-y0)*scale)/2;
+  const rgba=new Uint8ClampedArray(width*height*4),z=new Float32Array(width*height);z.fill(-Infinity);
+  const radius=Math.max(1,Math.min(3,Math.ceil(Math.sqrt((x1-x0)*(y1-y0)*scale*scale/points.length))));
+  // Rasterize only within the convex projection; no fabricated colors for gaps.
+  const inside=(x,y)=>{let sign=0;for(let i=0;i<fit.length;i++){const a=fit[i],b=fit[(i+1)%fit.length],c=(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);if(Math.abs(c)<1e-6)continue;const s=Math.sign(c);if(sign&&s!==sign)return false;sign=s;}return true;};
+  const mask=new Uint8Array(width*height);let expected=0;
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(inside(x+.5,y+.5)){mask[y*width+x]=1;expected++;}
+  for(const [a,b,depth,color] of points){
+    if(!Array.isArray(color))continue;
+    const px=Math.floor(ox+(a-x0)*scale),py=Math.floor(oy+(b-y0)*scale);
+    for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
+      if(dx*dx+dy*dy>radius*radius)continue;
+      const x=px+dx,y=py+dy;if(x<0||y<0||x>=width||y>=height)continue;
+      const i=y*width+x;if(!mask[i]||depth<=z[i])continue;
+      z[i]=depth;rgba.set([color[0],color[1],color[2],255],i*4);
+    }
+  }
+  let covered=0;for(let i=3;i<rgba.length;i+=4)if(rgba[i])covered++;
+  const coverage=covered/Math.max(1,expected);
+  if(coverage<.65)throw Error("Bu açıdaki renkli tarama çok eksik (%"+Math.round(coverage*100)+"). Daha iyi tarama veya fotoğraf kullan.");
+  return {rgba,width,height,coverage};
+}
 export function scanAllowed(kind,yaw,pitch){
   // A frontal face scan is not evidence for the rear or full side of a head.
   return kind==="head" || (kind==="face"&&Math.abs(yaw)<=45&&Math.abs(pitch)<=30);

@@ -42,6 +42,16 @@ function harmonize(patch,b){if(!$("harmonize").checked)return;const ctx=patch.ge
 function finish(patch,b){if(depthGuide?.active()){const guide=depthGuide.guide(b);maskWithin(patch,guide,b,Math.max(1,Math.min(b.w,b.h)*.025),1);}const r=$("result");r.width=target.image.width;r.height=target.image.height;const ctx=r.getContext("2d");ctx.drawImage(target.image,0,0);maskWithin(patch,target.points,b,Math.max(1,Math.min(b.w,b.h)*Number($("feather").value)/100),Number($("strength").value)/100);ctx.drawImage(patch,b.x,b.y);resultReady=true;$("download").disabled=false;status("Aday hazır. Yüz görünmüyorsa kimlik otomatik doğrulanmış değildir.");}
 function assertAngle(){const a=HEAD_SLOTS.find(s=>s.id===$("angle").value),b=HEAD_SLOTS.find(s=>s.id===$("source").value);if(!a||!b||angularDistance(a,b)>35)throw Error("Açı farkı 35° üzerinde. Daha yakın açı yükle.");}
 $("direct").onclick=()=>{if(busy)return;try{invalidate();assertAngle();const a=bounds(target),b=bounds(source);if(Math.max(a.w/a.h/(b.w/b.h),b.w/b.h/(a.w/a.h))>1.45)throw Error("Kafa oranları çok farklı; sınırı düzelt veya başka açı seç.");const patch=canvas(a.w,a.h);patch.getContext("2d").drawImage(crop(source,b,true),0,0,a.w,a.h);harmonize(patch,a);finish(patch,a);}catch(e){status(e.message);}};
+$("scanCandidate").onclick=()=>{if(busy)return;try{
+  invalidate();if(!target.image||targetLoading)throw Error("Hedef fotoğrafı seç.");
+  const b=polygonBounds(target.points,target.image.width,target.image.height);
+  if(!depthGuide)throw Error("3B tarama henüz hazır değil.");
+  if(!confirm("3B tarama yönü hedef fotoğrafla uyumlu mu? Renkli nokta bulutundan deneysel aday oluşturulsun mu?"))return;
+  const rendered=depthGuide.colored(b),c=canvas(rendered.width,rendered.height);
+  c.getContext("2d").putImageData(new ImageData(rendered.rgba,rendered.width,rendered.height),0,0);
+  const patch=canvas(b.w,b.h);patch.getContext("2d").drawImage(c,0,0,b.w,b.h);harmonize(patch,b);finish(patch,b);
+  status("Renkli tarama adayı · ölçülen siluet doluluğu %"+Math.round(rendered.coverage*100)+" · kimlik doğrulanmadı, gözle kontrol et.");
+}catch(e){status(e.message);}};
 function square(view,b){const win=cropWindow(b,view.image.width,view.image.height),c=canvas(512,512),ctx=c.getContext("2d");ctx.fillStyle="#888";ctx.fillRect(0,0,512,512);const scale=512/win.side;ctx.drawImage(view.image,-win.x*scale,-win.y*scale,view.image.width*scale,view.image.height*scale);return {c,win};}
 $("gpu").onclick=async()=>{if(busy)return;let controls=[];try{invalidate();assertAngle();const a=bounds(target),b=bounds(source),engine=loadEngineSettings(localStorage);if(engine.remote)throw Error("Bu deneysel GPU yolu yalnız bilgisayarda doğrudan yerel motorla çalışır.");if(!confirm("İki kafa kırpımı bu bilgisayardaki yerel FLUX motoruna gönderilsin mi?"))return;
  busy=true;controls=[...document.querySelectorAll("button,input,select")].filter(x=>!x.disabled);controls.forEach(x=>x.disabled=true);status("Yerel FLUX adayı işleniyor…");

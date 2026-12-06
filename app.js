@@ -42,6 +42,7 @@ import { mountSculpture, placeWideSculpture } from "./src/forma-sculpture.js";
 import { buildBenchmarkReport, pickBenchmarkReferences, runBenchmark, summarizeBenchmark, fidelityScore } from "./src/benchmark.js";
 import { descriptorDistance, meshToPixels, poseDescriptor, rankRealReferences, referenceCrop, MAX_POSE_DISTANCE } from "./src/real-face.js";
 import { readHeadBank, visibleFaceSlots } from "./src/head-bank.js";
+import { readDenseCandidates } from "./src/dense-head-bank.js";
 import { FACE_SHAPE_VERSION, describeShapePlan, mapShapeSample, planShapeWarp, shapeSampleFromMesh, summarizeFaceShape3d } from "./src/face-shape.js";
 import {
   DEFAULT_QUALITY_DEPTH, QUALITY_DEPTHS, QUALITY_DEPTH_STORAGE_KEY,
@@ -2133,8 +2134,9 @@ async function prepareRealFace(face, profile, readyReferences, toCanvas, exactRe
 }
 
 async function bestAngularFace(face) {
-  let best=null, bestDistance=MAX_POSE_DISTANCE;
-  for (const record of visibleFaceSlots(await readHeadBank())) {
+  let best=null, bestDistance=MAX_POSE_DISTANCE, bestSlot=null;
+  async function evaluate(records) {
+  for (const record of records) {
     const blob=record.blob;
     if (!(blob instanceof Blob) || !validateImageFile(blob).valid) continue;
     // Conservative protection against copying the target itself.
@@ -2150,10 +2152,14 @@ async function bestAngularFace(face) {
       const bounds=getLandmarkBounds(mesh);
       if (!bounds || Math.min(bounds.width*w,bounds.height*h)<100) continue;
       const candidate=await cropRealReference({image,name:"Ek açı"},mesh);
-      if(candidate){best={...candidate,angular:true};bestDistance=distance;}
+      if(candidate){best={...candidate,angular:true};bestDistance=distance;bestSlot=record.id;}
     } catch { /* skip a failed profile, continue with the original 25 */ }
     finally { if(loaded?.url)URL.revokeObjectURL(loaded.url); }
   }
+  }
+  await evaluate(visibleFaceSlots(await readHeadBank()));
+  // Fetch only four nearby supplemental views; missing or invalid catalog never blocks primary references.
+  if(bestSlot){try{await evaluate(await readDenseCandidates(bestSlot));}catch{/* optional catalog */}}
   return best;
 }
 

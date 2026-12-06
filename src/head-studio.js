@@ -36,6 +36,7 @@ $("denseButton").onclick=async()=>{
     const rows=await readDenseCandidates(angle,globalThis.fetch,{faceOnly:false});
     if($("angle").value!==angle)return;
     // Keep primary options and all local records; only replace supplemental options.
+    const previous=$("source").value;
     for(const opt of [...$("source").options])if(denseSources.has(opt.value))opt.remove();
     denseSources.clear();
     for(const [i,row] of rows.entries()){
@@ -45,8 +46,9 @@ $("denseButton").onclick=async()=>{
       const o=document.createElement("option");o.value=key;o.textContent=slot.label+" · Video "+(i+1);$("source").append(o);
     }
     $("denseNote").textContent=denseSources.size?denseSources.size+" doğrulanmış ek video karesi hazır. Kaynağı listeden seçebilirsin.":"Bu açı için doğrulanmış ek kare bulunamadı; ana banka kullanılabilir.";
-    if(!$("source").value&&denseSources.size){$("source").value=denseSources.keys().next().value;await loadSource();}
-    else await loadSource();
+    if([...$("source").options].some(o=>o.value===previous))$("source").value=previous;
+    else if(!$("source").value&&denseSources.size)$("source").value=denseSources.keys().next().value;
+    if($("source").value!==previous||!source.image)await loadSource();
   }catch(e){$("denseNote").textContent="Ek kareler okunamadı; ana referanslar korunuyor.";}
   finally{controls.forEach(e=>e.disabled=false);$("denseButton").disabled=false;busy=false;}
 };

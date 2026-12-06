@@ -62,7 +62,8 @@ def local_portrait_candidates(base, full, local=True):
     Partial strengths keep the locally verified structure when the generative
     proposal has useful detail but full replacement loses identity.
     """
-    if base.shape != full.shape or base.dtype != np.uint8 or full.dtype != np.uint8:
+    if (base.shape != full.shape or base.dtype != np.uint8 or full.dtype != np.uint8
+            or base.ndim != 3 or base.shape[2] != 4):
         raise ValueError("Portre aday boyutu geçersiz.")
     if np.array_equal(base, full):
         return
@@ -71,6 +72,8 @@ def local_portrait_candidates(base, full, local=True):
     for strength in strengths:
         pixels = base.copy()
         pixels[:, :, :3] = cv2.addWeighted(base[:, :, :3], 1-strength, full[:, :, :3], strength, 0)
+        # Transparent pixels belong to the original image, including hidden RGB.
+        pixels[base[:, :, 3] == 0] = base[base[:, :, 3] == 0]
         if np.array_equal(pixels, base) or (previous is not None and np.array_equal(previous, pixels)):
             continue
         previous = pixels
@@ -81,9 +84,14 @@ def select_portrait_candidate(rows, identity_band=.002):
     """Identity first; choose naturalness only within a narrow verified tie."""
     if not rows:
         return None
+    rows = [row for row in rows if row[1] is not None and math.isfinite(row[1])]
+    if not rows:
+        return None
     peak = max(row[1] for row in rows)
     eligible = [row for row in rows if row[1] >= peak-identity_band]
-    return max(eligible, key=lambda row: (row[2] if row[2] is not None else -math.inf, row[1], -row[3]))
+    return max(eligible, key=lambda row: (
+        row[2] if row[2] is not None and math.isfinite(row[2]) else -math.inf,
+        row[1], -row[3]))
 
 
 def openai_available():
@@ -206,6 +214,7 @@ def align_proposal(base, patch, points):
     eyes = ((33, 133), (263, 362))
     def consistent(image):
         matched = 0
+        eye_matched = 0
         for a, b in (*eyes, (1, 4), (61, 291)):
             match = locate(image, a, b, max(3, round(.14 * eye_span)))
             if match is None or match[0] < .45:
@@ -213,7 +222,10 @@ def align_proposal(base, patch, points):
             if np.linalg.norm(match[1]) > max(2, eye_span*.085):
                 return False
             matched += 1
-        return matched >= 2
+            if (a, b) in eyes:
+                eye_matched += 1
+        # Nose and mouth alone cannot establish gaze or eye placement.
+        return matched >= 2 and eye_matched >= 1
 
     if consistent(edited):
         return patch

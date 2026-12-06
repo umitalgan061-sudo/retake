@@ -9,7 +9,7 @@ const HEALTH_KEYS = Object.freeze([
   "realism", "personal_model", "cuda", "ultra_learning", "self_test_benchmark",
   "neck_harmonization", "last_job_cleanup", "quality_revision", "regional_edit_evidence",
   "lower_face_texture_evidence", "native_input_recovery", "reference_appearance_tiebreak",
-  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache"
+  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard"
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;

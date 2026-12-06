@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {HEAD_SLOTS,visibleFaceSlots,angularDistance,rankHeadSlots,polygonBounds,cropWindow,headColorOffsets,createHeadBundle,readHeadBundle} from "../src/head-bank.js";
+import {HEAD_SLOTS,visibleFaceSlots,angularDistance,rankHeadSlots,polygonBounds,cropWindow,headColorOffsets,createHeadBundle,readHeadBundle,mergeHeadBank,readPublishedHeadBank,PUBLISHED_HEAD_BANK_URL} from "../src/head-bank.js";
 test("separate 25 slots cover front, profiles, rear and pitch",()=>{assert.equal(HEAD_SLOTS.length,25);assert.equal(new Set(HEAD_SLOTS.map(s=>s.id)).size,25);assert.equal(angularDistance({yaw:180,pitch:0},{yaw:-150,pitch:0}),30);assert.equal(rankHeadSlots("rear-1",new Set(["front-1","rear-left-150","rear-2"]))[0].id,"rear-2");assert.equal(rankHeadSlots("front-2",new Set(["front-1","front-2"]))[0].id,"front-2");});
 test("manual head area rejects invalid points and degenerate regions",()=>{assert.deepEqual(polygonBounds([[10,10],[50,10],[50,60],[10,60]],100,100),{x:10,y:10,w:40,h:50});for(const p of [[[0,0],[1,1],[2,2]],[[0,0],[20,20],[120,30]],[[0,0],[50,50],[100,100]]])assert.throws(()=>polygonBounds(p,100,100));assert.equal(cropWindow({x:0,y:0,w:40,h:50},100,100).side,75);});
 
@@ -9,3 +9,27 @@ test("local color adjustment ignores protected pixels and limits shifts",()=>{co
 test("private bank bundle preserves exact bytes and rejects duplicates/trailing bytes",async()=>{const records=[{id:"rear-1",blob:new Blob(["abc"],{type:"image/jpeg"})},{id:"left-90",blob:new Blob(["xyz"],{type:"image/png"})}];const bundle=createHeadBundle(records);const result=await readHeadBundle(bundle);assert.equal(result[0].id,"rear-1");assert.equal(await result[1].blob.text(),"xyz");assert.throws(()=>createHeadBundle([records[0],records[0]]));await assert.rejects(readHeadBundle(new Blob([bundle,"x"])));await assert.rejects(readHeadBundle(bundle.slice(0,bundle.size-1)));});
 
 test("rear and full profile head slots are excluded from face bank",()=>{const r=visibleFaceSlots([{id:"rear-1"},{id:"left-90"},{id:"left-75"},{id:"front-2"},{id:"above-15"}]);assert.deepEqual(r.map(x=>x.id),["left-75","front-2","above-15"]);});
+
+test("published angles merge with device records without overwriting them",()=>{
+  const a={id:"front-1",blob:new Blob(["published"],{type:"image/jpeg"})};
+  const b={id:"left-45",blob:new Blob(["side"],{type:"image/jpeg"})};
+  const local={...a,blob:new Blob(["local"],{type:"image/jpeg"})};
+  const merged=mergeHeadBank([a,b],[local]);
+  assert.deepEqual(merged.map(r=>[r.id,r.origin]),[["front-1","local"],["left-45","published"]]);
+  assert.equal(merged[0].blob,local.blob);
+  assert.equal(merged[1].blob,b.blob);
+});
+test("repository archive uses fixed relative URL and validates complete bundle",async()=>{
+  const records=[{id:"front-1",blob:new Blob(["abc"],{type:"image/jpeg"})}];
+  const result=await readPublishedHeadBank(async(url,options)=>{
+    assert.equal(url.href,PUBLISHED_HEAD_BANK_URL.href);
+    assert.equal(options.cache,"no-cache");
+    return new Response(createHeadBundle(records));
+  });
+  assert.equal(result.length,1);
+  assert.equal(await result[0].blob.text(),"abc");
+  assert.deepEqual(await readPublishedHeadBank(async()=>new Response(null,{status:404})),[]);
+  await assert.rejects(readPublishedHeadBank(async()=>new Response("invalid")));
+  await assert.rejects(readPublishedHeadBank(async()=>new Response("x",{headers:{"Content-Length":String(65*1024*1024)}})));
+  await assert.rejects(readPublishedHeadBank(async()=>new Response(null,{status:503})));
+});

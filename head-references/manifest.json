@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "source": "IMG_5487.mov",
+  "width": 2112,
+  "height": 1912,
+  "angleLabels": "approximate visual estimates",
+  "entries": [
+    {
+      "id": "front-1",
+      "file": "video-5487-front-1.jpeg",
+      "size": 156907,
+      "timeApproxSeconds": 0.5
+    },
+    {
+      "id": "right-15",
+      "file": "video-5487-right-15.jpeg",
+      "size": 148180,
+      "timeApproxSeconds": 1.1
+    },
+    {
+      "id": "right-30",
+      "file": "video-5487-right-30.jpeg",
+      "size": 155400,
+      "timeApproxSeconds": 1.9
+    },
+    {
+      "id": "right-45",
+      "file": "video-5487-right-45.jpeg",
+      "size": 145858,
+      "timeApproxSeconds": 2.7
+    },
+    {
+      "id": "right-60",
+      "file": "video-5487-right-60.jpeg",
+      "size": 162201,
+      "timeApproxSeconds": 3.3
+    },
+    {
+      "id": "right-75",
+      "file": "video-5487-right-75.jpeg",
+      "size": 191120,
+      "timeApproxSeconds": 4
+    },
+    {
+      "id": "right-90",
+      "file": "video-5487-right-90.jpeg",
+      "size": 185683,
+      "timeApproxSeconds": 4.8
+    },
+    {
+      "id": "rear-right-120",
+      "file": "video-5487-rear-right-120.jpeg",
+      "size": 191435,
+      "timeApproxSeconds": 6.6
+    },
+    {
+      "id": "rear-right-150",
+      "file": "video-5487-rear-right-150.jpeg",
+      "size": 166429,
+      "timeApproxSeconds": 7.7
+    },
+    {
+      "id": "rear-1",
+      "file": "video-5487-rear-1.jpeg",
+      "size": 160158,
+      "timeApproxSeconds": 9.4
+    },
+    {
+      "id": "rear-2",
+      "file": "video-5487-rear-2.jpeg",
+      "size": 148652,
+      "timeApproxSeconds": 10.7
+    },
+    {
+      "id": "rear-left-150",
+      "file": "video-5487-rear-left-150.jpeg",
+      "size": 163598,
+      "timeApproxSeconds": 12.2
+    },
+    {
+      "id": "rear-left-120",
+      "file": "video-5487-rear-left-120.jpeg",
+      "size": 172809,
+      "timeApproxSeconds": 14
+    },
+    {
+      "id": "left-90",
+      "file": "video-5487-left-90.jpeg",
+      "size": 166119,
+      "timeApproxSeconds": 15.5
+    },
+    {
+      "id": "left-75",
+      "file": "video-5487-left-75.jpeg",
+      "size": 185611,
+      "timeApproxSeconds": 16.6
+    },
+    {
+      "id": "left-60",
+      "file": "video-5487-left-60.jpeg",
+      "size": 170352,
+      "timeApproxSeconds": 16.9
+    },
+    {
+      "id": "left-45",
+      "file": "video-5487-left-45.jpeg",
+      "size": 164556,
+      "timeApproxSeconds": 17.6
+    },
+    {
+      "id": "left-30",
+      "file": "video-5487-left-30.jpeg",
+      "size": 151447,
+      "timeApproxSeconds": 18.9
+    },
+    {
+      "id": "left-15",
+      "file": "video-5487-left-15.jpeg",
+      "size": 141836,
+      "timeApproxSeconds": 19.6
+    },
+    {
+      "id": "front-2",
+      "file": "video-5487-front-2.jpeg",
+      "size": 134076,
+      "timeApproxSeconds": 20.9
+    },
+    {
+      "id": "front-3",
+      "file": "video-5487-front-3.jpeg",
+      "size": 156505,
+      "timeApproxSeconds": 21.7
+    }
+  ]
+}

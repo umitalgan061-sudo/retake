@@ -1,4 +1,4 @@
-import { HEAD_SLOTS, rankHeadSlots } from "./head-bank.js";
+import { HEAD_SLOTS, angularDistance } from "./head-bank.js";
 export const DENSE_MANIFEST_URL=new URL("../head-references/dense/manifest.json",import.meta.url);
 const MAX_FRAME=2*1024*1024, MAX_MANIFEST=65536, MAX_COUNT=128;
 const visible=new Set(HEAD_SLOTS.filter(s=>Math.abs(s.yaw)<=75).map(s=>s.id));
@@ -17,8 +17,16 @@ export function parseDenseManifest(data){
 }
 export function selectDenseFrames(entries,slot,limit=4){
   if(!visible.has(slot))return [];
-  const ranks=new Map(rankHeadSlots(slot,visible).map((s,i)=>[s.id,i]));
-  return entries.filter(e=>visible.has(e.slot)).sort((a,b)=>ranks.get(a.slot)-ranks.get(b.slot)||b.sharpness-a.sharpness||a.file.localeCompare(b.file)).slice(0,Math.min(4,Math.max(0,Math.floor(limit)||0)));
+  const goal=HEAD_SLOTS.find(s=>s.id===slot),cap=Math.min(4,Math.max(0,Math.floor(limit)||0));
+  const slots=new Map(HEAD_SLOTS.map(s=>[s.id,s]));
+  const ranked=entries.filter(e=>visible.has(e.slot)).map(e=>({entry:e,distance:angularDistance(goal,slots.get(e.slot))}))
+    .filter(e=>e.distance<=30).sort((a,b)=>a.distance-b.distance||b.entry.sharpness-a.entry.sharpness||a.entry.file.localeCompare(b.entry.file));
+  const selected=[],deferred=[];
+  for(const {entry} of ranked){
+    if(selected.some(s=>Math.abs(s.timeApproxSeconds-entry.timeApproxSeconds)<0.22))deferred.push(entry);
+    else if(selected.length<cap)selected.push(entry);
+  }
+  return selected.concat(deferred).slice(0,cap);
 }
 async function bounded(response,limit){
   if(!response.ok||!response.body||Number(response.headers.get("Content-Length"))>limit)throw Error("Ek açı okunamadı.");
@@ -39,7 +47,7 @@ export async function readDenseCandidates(slot,fetcher=globalThis.fetch){
     if(bytes.length!==e.size||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)throw Error("Ek açı JPEG doğrulaması başarısız.");
     const hash=Array.from(new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
     if(hash!==e.sha256)throw Error("Ek açı SHA-256 uyuşmuyor.");
-    return {id:e.slot,blob:new Blob([bytes],{type:"image/jpeg"}),origin:"dense"};
+    return {id:e.slot,blob:new Blob([bytes],{type:"image/jpeg"}),origin:"dense",sha256:e.sha256};
   }));
   return settled.flatMap(x=>x.status==="fulfilled"?[x.value]:[]);
 }

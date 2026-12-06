@@ -167,15 +167,20 @@ export async function readPublishedHeadManifest(fetcher=globalThis.fetch) {
     for(;;){
       const index=next++;if(index>=entries.length)return;
       const entry=entries[index],url=new URL(entry.file,PUBLISHED_HEAD_MANIFEST_URL);
-      const blob=await boundedResponseBlob(await fetcher(url,options()),entry.size,"image/jpeg");
-      if(blob.size!==entry.size)throw Error("GitHub açı dosyası boyutu eşleşmiyor.");
-      const sig=new Uint8Array(await blob.slice(0,3).arrayBuffer());
-      if(sig[0]!==255||sig[1]!==216||sig[2]!==255)throw Error("GitHub açı dosyası JPEG değil.");
-      records[index]={id:entry.id,blob};
+      try{
+        const blob=await boundedResponseBlob(await fetcher(url,options()),entry.size,"image/jpeg");
+        if(blob.size!==entry.size)throw Error("GitHub açı dosyası boyutu eşleşmiyor.");
+        const sig=new Uint8Array(await blob.slice(0,3).arrayBuffer());
+        const end=new Uint8Array(await blob.slice(-2).arrayBuffer());
+        if(sig[0]!==255||sig[1]!==216||sig[2]!==255||end[0]!==255||end[1]!==217)throw Error("GitHub açı dosyası JPEG değil.");
+        records[index]={id:entry.id,blob};
+      }catch{ /* Keep independently validated frames even if another file fails. */ }
     }
   }
   await Promise.all(Array.from({length:Math.min(3,entries.length)},worker));
-  return records;
+  const valid=records.filter(Boolean);
+  if(!valid.length)throw Error("GitHub açı kataloğunda geçerli fotoğraf kalmadı.");
+  return valid;
 }
 export async function readPublishedHeadBank(fetcher=globalThis.fetch) {
   const response=await fetcher(PUBLISHED_HEAD_BANK_URL,{cache:"no-cache",signal:AbortSignal.timeout(15000)});

@@ -2134,7 +2134,7 @@ async function prepareRealFace(face, profile, readyReferences, toCanvas, exactRe
 }
 
 async function bestAngularFace(face) {
-  let best=null, bestDistance=MAX_POSE_DISTANCE, bestSlot=null;
+  let best=null, bestDistance=MAX_POSE_DISTANCE, bestSlot=null, anchorSlot=null, anchorDistance=Infinity;
   async function evaluate(records) {
   for (const record of records) {
     const blob=record.blob;
@@ -2148,9 +2148,12 @@ async function bestAngularFace(face) {
       const meshes=state.detector.detect(image).faceLandmarks || [];
       if (meshes.length!==1 || meshes[0].length<478) continue;
       const mesh=meshes[0],distance=descriptorDistance(poseDescriptor(mesh,w,h),face.pose);
-      if (!Number.isFinite(distance)||distance>bestDistance) continue;
+      if (!Number.isFinite(distance)) continue;
       const bounds=getLandmarkBounds(mesh);
       if (!bounds || Math.min(bounds.width*w,bounds.height*h)<100) continue;
+      // A nearby but ineligible primary view can still guide the supplemental search.
+      if(distance<anchorDistance){anchorDistance=distance;anchorSlot=record.id;}
+      if(distance>bestDistance)continue;
       const candidate=await cropRealReference({image,name:"Ek açı"},mesh);
       if(candidate){best={...candidate,angular:true};bestDistance=distance;bestSlot=record.id;}
     } catch { /* skip a failed profile, continue with the original 25 */ }
@@ -2159,7 +2162,7 @@ async function bestAngularFace(face) {
   }
   await evaluate(visibleFaceSlots(await readHeadBank()));
   // Fetch only four nearby supplemental views; missing or invalid catalog never blocks primary references.
-  if(bestSlot){try{await evaluate(await readDenseCandidates(bestSlot));}catch{/* optional catalog */}}
+  if(bestSlot||anchorSlot){try{await evaluate(await readDenseCandidates(bestSlot||anchorSlot));}catch{/* optional catalog */}}
   return best;
 }
 

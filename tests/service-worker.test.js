@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
 
 // Load sw.js with a fake service-worker global and drive its fetch handler.
-function loadWorker({ network, cached = {} }) {
+function loadWorker({ network, cached = {}, failPut = false }) {
   const listeners = {};
   const store = new Map(Object.entries(cached));
   const cache = {
     match: async (request) => store.get(typeof request === "string" ? request : request.url)?.clone(),
-    put: async (request, response) => store.set(typeof request === "string" ? request : request.url, response),
+    put: async (request, response) => { if(failPut) throw Error("quota"); store.set(typeof request === "string" ? request : request.url, response); },
     addAll: async () => {}
   };
   const self = {
@@ -62,5 +62,20 @@ test("sculpture images are downloaded once", async () => {
 });
 
 test("the reference photo cache survives service-worker updates", () => {
-  assert.match(source, /\[SHELL_CACHE, AI_CACHE, REFERENCE_CACHE\]\.includes\(key\)/);
+  assert.match(source, /key\.startsWith\("retake-shell-"\)/);
+  assert.match(source, /key\.startsWith\("retake-ai-assets-"\)/);
+  assert.match(source, /retake-reference-photos-v1/);
+});
+
+test("storage quota does not turn successful network fetch into stale app code",async()=>{
+  const worker=loadWorker({network:async()=>ok("fresh"),cached:{"https://retake.example/app.js":ok("stale")},failPut:true});
+  assert.equal(await (await worker("https://retake.example/app.js")).text(),"fresh");
+});
+test("dense reference loader is precached and individual JPEGs do not enter shell cache",async()=>{
+  assert.match(source,/APP_SHELL = \[[^\n]*"\.\/src\/dense-head-bank\.js"/);
+  let calls=0;
+  const worker=loadWorker({network:async()=>ok("frame-"+(++calls))});
+  const url="https://retake.example/head-references/dense/frame-0001.jpeg";
+  assert.equal(await (await worker(url)).text(),"frame-1");
+  assert.equal(await (await worker(url)).text(),"frame-2");
 });

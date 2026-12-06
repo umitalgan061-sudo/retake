@@ -62,7 +62,7 @@ async function transaction(mode,action) {
     tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error("Yerel saklama başarısız."));
   });}finally{db.close();}
 }
-export const readHeadBank=()=>transaction("readonly",s=>s.getAll());
+export const readLocalHeadBank=()=>transaction("readonly",s=>s.getAll());
 export function saveHeadSlot(id,blob,thumbnail=null) {
   if(!HEAD_SLOTS.some(s=>s.id===id)||!(blob instanceof Blob)||blob.size<1||blob.size>25*1024*1024) throw Error("Geçersiz referans.");
   return transaction("readwrite",s=>s.put({id,blob,thumbnail}));
@@ -114,4 +114,45 @@ export async function replaceHeadBank(records) {
     for(const record of records)store.put(record);
     tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error("Arşiv kaydedilemedi."));
   });}finally{db.close();}
+}
+
+ // The repository archive is read-only; local records override the same angle.
+ // Never POST private device records to the repository or hosting service.
+export const PUBLISHED_HEAD_BANK_URL = new URL("../head-references/bank.retakehead", import.meta.url);
+const MAX_PUBLISHED_BYTES = 64 * 1024 * 1024;
+export function mergeHeadBank(published, local) {
+  const records = new Map();
+  for (const record of published) records.set(record.id, {...record, origin:"published"});
+  for (const record of local) records.set(record.id, {...record, origin:"local"});
+  return HEAD_SLOTS.flatMap(slot=>records.has(slot.id)?[records.get(slot.id)]:[]);
+}
+export async function readPublishedHeadBank(fetcher=globalThis.fetch) {
+  const response=await fetcher(PUBLISHED_HEAD_BANK_URL,{cache:"no-cache",signal:AbortSignal.timeout(15000)});
+  if(response.status===404)return [];
+  if(!response.ok)throw Error("GitHub açı bankası HTTP "+response.status);
+  if(!response.body||Number(response.headers.get("Content-Length"))>MAX_PUBLISHED_BYTES)throw Error("GitHub açı arşivi çok büyük veya okunamıyor.");
+  const reader=response.body.getReader(), chunks=[];
+  let total=0;
+  try{
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      total+=value.byteLength;
+      if(total>MAX_PUBLISHED_BYTES){await reader.cancel();throw Error("GitHub açı arşivi 64 MB sınırını aşıyor.");}
+      chunks.push(value);
+    }
+  }finally{reader.releaseLock();}
+  return readHeadBundle(new Blob(chunks));
+}
+export async function loadHeadBank() {
+  const [published,local]=await Promise.allSettled([readPublishedHeadBank(),readLocalHeadBank()]);
+  return {
+    records:mergeHeadBank(published.status==="fulfilled"?published.value:[],local.status==="fulfilled"?local.value:[]),
+    publishedCount:published.status==="fulfilled"?published.value.length:0,
+    publishedError:published.status==="rejected",
+    localError:local.status==="rejected",
+  };
+}
+export async function readHeadBank() {
+  return (await loadHeadBank()).records;
 }

@@ -1,0 +1,3 @@
+# GitHub açı bankası
+
+Bu klasöre `bank.retakehead` adıyla Retake HEAD-1 açı arşivi eklenebilir. Mevcut 25 yüz referansından ayrı kalır; arşiv en çok 25 benzersiz açı ve 64 MB içerebilir. Arşiv aynı kök dizinden Firebase Hosting'e dağıtılır. GitHub ve Hosting herkese açık olduğundan yayımlanan fotoğraflar herkesçe indirilebilir; yalnız açıkça yayımlanması istenen görselleri yükleyin. Tarayıcı yerel kayıtları otomatik yüklemez veya GitHub'a göndermez; aynı açıdaki yerel kayıt yayımlanan varsayılanı geçersiz kılar. Yerel kayıt silindiğinde yayımlanan açı tekrar görünür. Arşiv mevcut değilse yerel banka çalışmaya devam eder.

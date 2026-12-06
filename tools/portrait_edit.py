@@ -45,8 +45,41 @@ def portrait_indices(weights, report, distances, exclude=None):
         agreement = medians[i] if i < len(medians) else None
         agreement = agreement if type(agreement) in (float, int) and math.isfinite(agreement) else 0
         # Compare small bands of similar poses before preferring a sharper face.
-        return (not known, int(d / .015) if known else 0, -weights[i], -agreement, d if known else 0, i)
+        # A missing measurement is a better reserve than a known incompatible pose.
+        measured = type(d) in (float, int) and math.isfinite(d) and d >= 0
+        group = 0 if known else 2 if measured else 1
+        return (group, int(d / .015) if measured else 0, -weights[i], -agreement, d if measured else 0, i)
     return sorted((i for i in range(len(weights)) if i != exclude and i not in outliers), key=rank)
+
+
+def local_portrait_candidates(base, full, local=True):
+    """Reuse a single rendered proposal; never accumulate edits or change alpha.
+
+    Partial strengths keep the locally verified structure when the generative
+    proposal has useful detail but full replacement loses identity.
+    """
+    if base.shape != full.shape or base.dtype != np.uint8 or full.dtype != np.uint8:
+        raise ValueError("Portre aday boyutu geçersiz.")
+    if np.array_equal(base, full):
+        return
+    strengths = (.35, .65, 1.0) if local else (1.0,)
+    previous = None
+    for strength in strengths:
+        pixels = base.copy()
+        pixels[:, :, :3] = cv2.addWeighted(base[:, :, :3], 1-strength, full[:, :, :3], strength, 0)
+        if np.array_equal(pixels, base) or (previous is not None and np.array_equal(previous, pixels)):
+            continue
+        previous = pixels
+        yield strength, pixels
+
+
+def select_portrait_candidate(rows, identity_band=.002):
+    """Identity first; choose naturalness only within a narrow verified tie."""
+    if not rows:
+        return None
+    peak = max(row[1] for row in rows)
+    eligible = [row for row in rows if row[1] >= peak-identity_band]
+    return max(eligible, key=lambda row: (row[2] if row[2] is not None else -math.inf, row[1], -row[3]))
 
 
 def openai_available():
@@ -207,7 +240,9 @@ class PortraitEdit:
         # Mark attempted before calling. A network failure must never resubmit a paid edit.
         self.status = "editor-error"
         crop, self.window = square_crop(target, bounds)
-        size = 1024 if self.provider == "OpenAI" else 512
+        # Do not invent extra pixels for distant faces. Native larger crops
+        # can use the existing local worker's 768px capacity.
+        size = 1024 if self.provider == "OpenAI" else (768 if crop.shape[0] > 512 else 512)
         crop = cv2.resize(crop, (size, size), interpolation=cv2.INTER_AREA if len(crop) >= size else cv2.INTER_CUBIC)
         images = [png_bytes(crop)]
         seen = set()
@@ -216,7 +251,9 @@ class PortraitEdit:
                 break
             image = cv2.imread(str(path))
             if image is None:
-                raise ValueError("Referans yüz kırpımı okunamadı.")
+                # A damaged optional crop must not prevent use of the other
+                # verified reference photos. The 25-photo verifier is unchanged.
+                continue
             encoded = png_bytes(image)
             digest = hashlib.sha256(encoded).digest()
             if digest not in seen:

@@ -127,6 +127,31 @@ class PortraitTests(unittest.TestCase):
         wrong[:, 80:] = np.roll(scene+5, -12, axis=0)[:, 80:]
         self.assertIsNone(portrait.align_proposal(scene, wrong, points))
 
+    def test_local_strengths_preserve_alpha_and_untouched_pixels(self):
+        base = np.full((32,32,4), 80, np.uint8)
+        base[:,:,3] = 0
+        base[5:20,5:20,3] = 255
+        full = base.copy()
+        full[5:20,5:20,:3] = 180
+        candidates = list(portrait.local_portrait_candidates(base, full))
+        self.assertEqual([s for s,_ in candidates], [.35,.65,1.0])
+        self.assertEqual([int(im[10,10,0]) for _,im in candidates], [115,145,180])
+        for _,im in candidates:
+            np.testing.assert_array_equal(im[:,:,3],base[:,:,3])
+            np.testing.assert_array_equal(im[base[:,:,3]==0],base[base[:,:,3]==0])
+        self.assertEqual(len(list(portrait.local_portrait_candidates(base,full,local=False))),1)
+        self.assertEqual(list(portrait.local_portrait_candidates(base,base)),[])
+
+    def test_local_choice_prefers_identity_then_naturalness_and_restrained_strength(self):
+        rows = [("a",.84,93,.35),("b",.85,70,.65),("c",.849,90,1.0)]
+        self.assertEqual(portrait.select_portrait_candidate(rows)[0],"c")
+        self.assertEqual(portrait.select_portrait_candidate(rows[:2])[0],"b")
+        self.assertEqual(portrait.select_portrait_candidate([("a",.85,90,.35),("b",.85,90,1.0)])[0],"a")
+        self.assertIsNone(portrait.select_portrait_candidate([]))
+
+    def test_missing_pose_is_reserve_before_known_bad_pose(self):
+        self.assertEqual(portrait.portrait_indices([3,1,2],{},[.9,None,.1]),[2,1,0])
+
     def test_rejects_reframed_output_and_empty_data(self):
         for response in ({}, {"data":[]}, sample_response(np.zeros((150,120,3),np.uint8))):
             with self.assertRaises(ValueError):

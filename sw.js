@@ -75,6 +75,10 @@ self.addEventListener("fetch", (event) => {
       event.respondWith(fetch(request));
       return;
     }
+    if (request.mode === "navigate" && url.pathname.endsWith("/head-studio.html")) {
+      event.respondWith(networkFirst(request, SHELL_CACHE).catch(async () => (await caches.match("./head-studio.html")) || Response.error()));
+      return;
+    }
     if (request.mode === "navigate") {
       event.respondWith(
         fetch(request).then(async (response) => {

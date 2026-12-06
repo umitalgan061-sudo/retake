@@ -28,6 +28,18 @@ export function polygonBounds(points,width,height) {
   if(w<12||h<12||area<w*h*.12) throw Error("Kafa alanı çok küçük veya geçersiz.");
   return {x,y,w,h};
 }
+export function headColorOffsets(source,target,limit=24) {
+  // Estimate robust channel shifts only from mutually visible pixels.
+  if(source.length!==target.length||source.length%4)throw Error("Piksel boyutu uyuşmuyor.");
+  const samples=[[],[],[]],step=Math.max(1,Math.floor(source.length/4/10000));
+  for(let i=0;i<source.length;i+=4*step){
+    if(source[i+3]<245||target[i+3]<245)continue;
+    const a=source[i]+source[i+1]+source[i+2],b=target[i]+target[i+1]+target[i+2];
+    if(a<45||a>720||b<45||b>720)continue;
+    for(let k=0;k<3;k++)samples[k].push(target[i+k]-source[i+k]);
+  }
+  return samples.map(v=>{if(v.length<32)return 0;v.sort((a,b)=>a-b);return Math.max(-limit,Math.min(limit,Math.round(v[Math.floor(v.length/2)]*.5)));});
+}
 export function cropWindow(bounds,width,height) {
   const side=Math.min(Math.max(width,height),Math.ceil(Math.max(bounds.w,bounds.h)*1.5));
   return {x:Math.round(bounds.x+bounds.w/2-side/2),y:Math.round(bounds.y+bounds.h/2-side/2),side};

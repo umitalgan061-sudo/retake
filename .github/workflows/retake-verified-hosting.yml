@@ -1,6 +1,12 @@
 name: Retake verified hosting
 
 on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact successfully tested current main commit
+        required: true
+        type: string
   workflow_run:
     workflows: ["Web quality"]
     types: [completed]
@@ -8,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: retake-hosting-live
@@ -15,14 +22,29 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
+      - name: Require exact green main for manual requests
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          result="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/web-quality.yml/runs" -f head_sha="$EXPECTED_SHA" -f branch=main -f event=push --jq '.workflow_runs[0] | [.head_sha,.status,.conclusion] | @tsv')"
+          test "$result" = "$(printf '%s\tcompleted\tsuccess' "$EXPECTED_SHA")"
       - name: Require current tested main
         id: current
         shell: bash

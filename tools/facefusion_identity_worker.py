@@ -63,7 +63,7 @@ def load_models(facefusion_dir: Path):
     return face_detector, face_recognizer, vision
 
 
-def embed_largest_face(models, image_path: Path) -> list[float]:
+def embed_largest_face(models, image_path: Path, *, require_single: bool = False) -> list[float]:
     """Normalized ArcFace embedding of the largest face in the image."""
     face_detector, face_recognizer, vision = models
     reference_path = image_path
@@ -87,6 +87,8 @@ def embed_largest_face(models, image_path: Path) -> list[float]:
         )
     if len(boxes) == 0:
         raise _fail_reference(reference_path, "ArcFace ön kontrolü yüz bulamadı.")
+    if require_single and len(boxes) != 1:
+        raise _fail_reference(reference_path, "Eğitim için tam bir yüz gerekli.")
     if len(scores) != len(boxes) or len(landmarks) != len(boxes):
         raise _fail_reference(
             reference_path,

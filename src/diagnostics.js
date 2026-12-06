@@ -5,7 +5,7 @@
 const HEALTH_KEYS = Object.freeze([
   "engine", "version", "model", "ultra_rounds", "ultra_min_seconds", "quality_depths",
   "ultra_default_depth", "fine_features", "identity_scorer", "pass_cache", "nvidia_judge",
-  "nim_editors_configured", "pixel_boost", "face_enhancer_enabled", "face_enhancer_model",
+  "openai_portrait_configured", "nim_editors_configured", "pixel_boost", "face_enhancer_enabled", "face_enhancer_model",
   "realism", "personal_model", "cuda", "ultra_learning", "self_test_benchmark",
   "neck_harmonization", "last_job_cleanup", "quality_revision", "regional_edit_evidence",
   "lower_face_texture_evidence", "native_input_recovery", "reference_appearance_tiebreak",
@@ -13,7 +13,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261202-r16";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261206-r17";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -319,4 +319,21 @@ export function describeRealismDiagnostics(headers) {
   if (statuses.length && statuses.length <= 24 && statuses.every(v=>Object.hasOwn(labels,v)))
     rows.push("finalistler: "+statuses.map(v=>labels[v]).join(", "));
   return rows.join(" · ");
+}
+
+
+export function describePortraitEdit(status, provider, count) {
+  const labels = {
+    accepted: "sonuca uygulandı",
+    "quality-rejected": "kalite kontrolünde elendi",
+    "finalist-not-selected": "başka bir finalist seçildi",
+    "editor-error": "düzenleyici yanıtı alınamadı",
+    unavailable: "yeterli referans bulunamadı",
+    "no-mesh": "hedef yüz noktaları ölçülemedi",
+    "not-attempted": "denenmedi"
+  };
+  if (!Object.hasOwn(labels, status)) return "";
+  const source = provider === "OpenAI" ? "OpenAI" : "Yerel";
+  const refs = Number.isInteger(count) && count > 0 && count <= 4 ? ` · ${count} referans` : "";
+  return `${source} portre adayı · ${labels[status]}${refs}`;
 }

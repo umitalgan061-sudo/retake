@@ -2,6 +2,23 @@
 
 Retake, galeriden seçilen bir hedef fotoğraftaki yüzü aynı kişiye ait referans fotoğraflarıyla değiştirmek için geliştirilen kişisel bir fotoğraf stüdyosudur. Kamera açmaz ve hedef fotoğrafın tamamını yeniden üretmez.
 
+## Referanslarla portre düzenleme (r17)
+
+| Aşama | Önceki davranış | r17 ile gelen değişiklik |
+| --- | --- | --- |
+| Referans seçimi | FaceFusion tüm bankaya ek olarak konsensüs ve sekiz benzer pozlu fotoğrafı karşılaştırıyordu. Son görsel düzenleyicisinin girdileri yalnız kalite ağırlığına göre sıralanıyordu. | Ölçülmüş yakın pozlar küçük açı/ifade farkı gruplarında kalite ve kimlik tutarlılığına göre sıralanır. Dört yakın poz varsa FaceFusion bu dört fotoğraftan ayrı bir aday da üretir. Aykırılar ve hedefin birebir referansı bu seçimden çıkarılır. |
+| Üretken modelin görevi | Yerel görsel düzenleyicisi önceden birleştirilmiş yüzde doku iyileştiriyordu. | Ayrı portre adayı özgün hedef yüz kırpımından başlar. İlk görsel sahne ve poz için, diğerleri kimlik için kullanılır. Talimat gözleri, burnu, dudakları, sakalı ve çeneyi referanslardan alıp hedefin bakışına, ifadesine, ışığına ve çekim mesafesine uyarlar. |
+| Fotoğrafın korunması | Retake seçili yüzü zaten özgün çözünürlüğe maskeli olarak yerleştiriyor ve son piksellerde kimliği denetliyordu. | Üretken modelin önerisi yüz ovaliyle mevcut değişim maskesinin kesişimine alınır. Dışarı taşan pikseller, maskedeki delikler ve açık ağzın içi korunur. Göz ve ağız hizası kontrolü bariz kaymaları eler. Uzak yüzün kırpımı kamera ölçeğine geri örneklenir. |
+| Adayın kabulü | Ultra kimlik, bölgesel ayrıntı, ışık, ton, gren, kenar ve sakal uyumunu karşılaştırıyordu. | Yeni aday aynı denetimlerden geçer. Ayrıca kimlikte ölçülebilir artış veya kimlik eşiği içinde daha yüksek fotoğraf doğallığı gerekir. Sonucu üreten yol, referans adedi ve seçim durumu tanı raporunda görünür. |
+
+**Kullanım.** Güncel motorla **Yüzümü uygula** seçeneği dört pozlu FaceFusion adayını, yeterli referans varsa otomatik dener. Desteklenen çok görselli yerel bir düzenleyici kuruluysa ayrıca bağımsız portre önerisi üretir. Kullanılan modele göre iki ile dört ayrı referans gönderilir. Öneri her işte bir kez üretilir ve aynı işin finalistlerinde yeniden ölçülür. Tek görsel alan düzenleyiciler mevcut doku görevinde çalışır.
+
+**İsteğe bağlı OpenAI yolu.** Motor bilgisayarında `RETAKE_OPENAI_API_KEY` ortam değişkenini tanımlayıp servisi yeniden başlat. **OpenAI ile portre adayı** seçeneğini işaretle ve o fotoğraf için gönderimi onayla. Motor `gpt-image-2` ile bir düzenleme ister. OpenAI'ye seçilen yüzün yakın çevresi ve en fazla dört hizalanmış referans kırpımı gönderilir. API kullanımı ayrıca ücretlendirilebilir. Servis yanıt vermezse aynı isteği yinelemeden doğrulanmış yerel sonuçla devam eder. Toplu öz-testlerde bu yol kapalıdır. Web stüdyosu ve telefonun eşleştirildiği motor bu akışı paylaşır.
+
+**Doğrulama kapsamı.** Otomatik testler giriş sırasını, sağlayıcı sınırlarını, tek istek davranışını, yüz hizasını, özgün piksel ve maske korumasını denetler. Modelin bu kişide daha iyi göründüğünü değerlendirmek için aynı hedef, referans bankası ve kalite derinliğiyle yerel motor çıktıları karşılaştırılmalıdır.
+
+[OpenAI Images düzenleme sözleşmesi](https://developers.openai.com/api/reference/resources/images/methods/edit) · [FLUX.2 Klein model kartı](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B)
+
 ## Mevcut web motoru
 
 - Yerel FaceFusion `3.9.2` ile iki geçişli hibrit motor: kimlik için `hyperswap_1b_256` (Ultra'da `alphaface_256` ile dönüşümlü, kullanılamazsa yedek), görünüm/sakal için `uniface_256`.
@@ -13,7 +30,7 @@ Retake, galeriden seçilen bir hedef fotoğraftaki yüzü aynı kişiye ait refe
 - Tüm geçerli referanslardan ağırlıklı kimlik gömmesi ortalaması ve ağırlıklı hizalanmış piksel görünüm profili oluşturulur.
 - Profilin kırpılmış referansları ve hizalanmış görünüm görseli tarayıcı IndexedDB alanında cihazda saklanır; aynı referans kümesiyle sayfa yenilendiğinde tekrar hizalama yapılmaz.
 - AlphaFace geçişi tüm referanslardan ağırlıklı kimlik ortalaması alır; UniFace geçişi 25 fotoğrafın tamamından oluşan tek hizalı görünüm profiliyle çalışır.
-- RTX GPU üzerinde CUDA ile çıkarım; yüzü üreten hiçbir adım NVIDIA hosted API, Firebase Functions veya ücretli inference API kullanmaz. İsteğe bağlı **NVIDIA görsel jürisi** yalnız kimliği eşit finalistler arasında seçim yapar (aşağıya bak).
+- RTX GPU üzerinde CUDA ile çıkarım; varsayılan yüz üretimi yerel GPU üzerinde çalışır. OpenAI portre adayı ayrıca etkinleştirilebilir. İsteğe bağlı **NVIDIA görsel jürisi** yalnız kimliği eşit finalistler arasında seçim yapar (aşağıya bak).
 - Retake, tek yüz sonucu orijinal fotoğrafa maskeli olarak birleştirir ve maske dışındaki pikseller için bütünlük kontrolü yapar.
 - Yerel FaceFusion servisi yalnızca `127.0.0.1:8765` üzerinde dinler.
 - FaceFusion XSeg occlusion + BiSeNet region parser maskeleri iki üretim geçişinde de aktiftir; gözlük sınıfı değiştirme maskesinin dışında tutulur.

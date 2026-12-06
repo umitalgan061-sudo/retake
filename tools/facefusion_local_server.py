@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .portrait_edit import PortraitEdit, openai_available, portrait_indices
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
     from .ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
     from .nvidia_judge import (
@@ -47,6 +48,7 @@ try:
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
+    from portrait_edit import PortraitEdit, openai_available, portrait_indices
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
     from ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
     from nvidia_judge import (
@@ -153,7 +155,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261202-r16"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261206-r17"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -435,6 +437,9 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
     nvidia_judge = metadata.get('nvidiaJudge', False)
     if type(nvidia_judge) is not bool:
         raise ValueError('NVIDIA jüri onayı true/false olmalı.')
+    openai_portrait = metadata.get("openaiPortrait", False)
+    if type(openai_portrait) is not bool or (openai_portrait and self_test):
+        raise ValueError("OpenAI portresi tek fotoğraf için açık işlem onayı gerektirir.")
     neck_harmonize = metadata.get('neckHarmonize', False)
     if type(neck_harmonize) is not bool:
         raise ValueError('Boyun uyumu seçeneği true/false olmalı.')
@@ -447,6 +452,7 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
         'selfTest': self_test,
         'neckHarmonize': neck_harmonize,
         'nvidiaJudge': nvidia_judge,
+        "openaiPortrait": openai_portrait,
         'exactReferenceIndex': exact_index,
         "poseDistances": pose_distances,
         "targetLandmarks": target_landmarks,
@@ -1498,6 +1504,16 @@ def process_swap(
             weights, identity_report, metadata.get("poseDistances")
         )
         exact_index = metadata.get('exactReferenceIndex')
+        distances = metadata.get("poseDistances")
+        ranked = portrait_indices(weights, identity_report, distances, exact_index)
+        portrait_refs = [reference_paths[i] for i in ranked]
+        # An alternative using four distinct, trusted, measured close poses.
+        # All 25 still define the shared identity verifier.
+        nearest = ranked[:4]
+        if (len(nearest) == 4 and distances
+                and all(distances[i] is not None and distances[i] <= .18 for i in nearest)):
+            source_plans.append(("portrait-4", tuple(i for i in nearest for _ in range(weights[i]))))
+
         if type(exact_index) is int and 0 <= exact_index < len(reference_paths):
             # All 25 still build the verifier. Add an independent 24-photo
             # alternative so a duplicate target does not dominate the search.
@@ -2246,8 +2262,6 @@ def process_swap(
         flux_skin_gain = None
         flux_diagnostic_rank = None
         if nim_editors and centroid:
-            indices = sorted((i for i in range(len(weights)) if i != exact_index and i not in outlier_indices), key=lambda i: (-weights[i], i))
-            nim_refs = [reference_paths[i] for i in indices]
             nim_candidates = []
             try:
                 base_detail, _ = check_photo_detail(target_path, final_output, metadata['faceBounds'])
@@ -2261,7 +2275,7 @@ def process_swap(
                     print(f"[NIM] Alt yüz referans ölçümü kullanılamadı: {type(error).__name__}", flush=True)
             for index, (model, port) in enumerate(nim_editors.items()):
                 try:
-                    path = candidate_from_editor(model, port, final_output, nim_refs, metadata["faceBounds"], temp_dir / f"nim-{index}.png",
+                    path = candidate_from_editor(model, port, final_output, portrait_refs, metadata["faceBounds"], temp_dir / f"nim-{index}.png",
                                                  **({"extra_strengths": (.025, .05, .10, .20, .50), "texture_strengths": (.25,.50)} if model == flux_model else {}))
                     alternatives = [(path, .35, "rgb")]
                     if model == flux_model:
@@ -2339,6 +2353,38 @@ def process_swap(
                     flux_status = "candidate-not-selected"
                 advance_visual(path)
                 print(f"[NIM] Ölçümlerle kabul edilen yerel aday: {nim_used}", flush=True)
+        portrait = caches.get("portrait_edit")
+        portrait_used = False
+        if portrait is not None and centroid and metadata.get("targetLandmarks"):
+            try:
+                portrait.prepare(cv2.imread(str(target_path)), portrait_refs, metadata["faceBounds"])
+                if portrait.proposal is not None:
+                    candidate = temp_dir / "portrait-guided.png"
+                    baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
+                    pixels = portrait.composite(baseline, metadata["targetLandmarks"])
+                    if not cv2.imwrite(str(candidate), pixels):
+                        raise OSError("Portre adayı kaydedilemedi.")
+                    bounds = metadata["faceBounds"]
+                    if (not np.array_equal(baseline, pixels)
+                            and check_render_file(final_output, candidate, bounds)[0]
+                            and check_detail_gate(target_path, candidate, bounds)[0]
+                            and measure_final_face_edit(target_path, candidate, bounds)["meaningful"]
+                            and finishing_visual_ok(candidate)):
+                        value = score_visible([candidate])[0]
+                        natural = finishing_measurements[candidate][0].get("score")
+                        previous = visual_current.get("score")
+                        improved = (value is not None and (value > result_similarity + .001
+                                    or (previous is not None and natural is not None and natural > previous + 1)))
+                        if improved and value >= max(finish_floor, result_similarity - ULTRA_REALISM_TIE_LOSS):
+                            shutil.copyfile(candidate, final_output)
+                            verified_probe = visible_probes.get(candidate)
+                            result_similarity = value
+                            finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
+                            advance_visual(candidate)
+                            portrait_used = True
+                            portrait.status = "finalist-not-selected"
+            except Exception as error:
+                print(f"[Retake] Portre adayı atlandı ({type(error).__name__}).", flush=True)
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
         # A soft feature gets its own detail back, a ringing one is softened
@@ -2567,6 +2613,7 @@ def process_swap(
         headers = {
             "X-Retake-Naturalness": "" if natural.get("score") is None else f"{natural['score']:.1f}",
             "X-Retake-Naturalness-Checks": ",".join(f"{name}={value:.0f}" for name, value in natural.get("checks", {}).items()),
+            "X-Retake-Portrait-Edit": "accepted" if portrait_used else "off",
             "X-Retake-Quality-Revision": QUALITY_PIPELINE_REVISION,
             "X-Retake-Identity-Pixel-Scope": "visible-engine-crop",
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
@@ -2823,9 +2870,14 @@ def run_ultra_search(
     # before Retake could actually compare different identities. Compare
     # all feasible identity candidates first, then invest the heavy GPU
     # realism pass in the best validated finalists.
+    metadata = parsed[6] if isinstance(parsed, tuple) and len(parsed) == 7 and isinstance(parsed[6], dict) else {}
+    portrait = PortraitEdit.for_job(metadata, caches.get("nim_editors"))
+    if portrait is not None and not metadata.get("targetLandmarks"):
+        portrait.status = "no-mesh"
+    caches["portrait_edit"] = portrait
     has_realism = bool(caches and caches.get("realism"))
     has_nim = bool(caches and caches.get('nim_editors'))
-    search_caches = {**caches, 'realism': None, 'nim_editors': None} if has_realism or has_nim else caches
+    search_caches = {**caches, 'realism': None, 'nim_editors': None, 'portrait_edit': None}
     # Optional NVIDIA jury (via Hafize): only with a configured judge AND the
     # user's per-job consent. It may only choose among identity near-ties.
     judge = (caches or {}).get("nvidia_judge")
@@ -2838,7 +2890,6 @@ def run_ultra_search(
     # variants that measured most natural for this person first (UCB keeps
     # exploring untried ones). Gates and selection rules are unchanged.
     calibration = (caches or {}).get("calibration")
-    metadata = parsed[6] if isinstance(parsed, tuple) and len(parsed) == 7 and isinstance(parsed[6], dict) else {}
     depth = ultra_depth(metadata.get("qualityDepth"))
     bank = ""
     learning_context=pose_learning_context(metadata)
@@ -3028,7 +3079,7 @@ def run_ultra_search(
     realism_finalists = 0
     realism_reports = []
     editor_attempted = set()
-    if has_realism or has_nim:
+    if has_realism or has_nim or (portrait is not None and portrait.status == "not-attempted"):
         specs = finalist_specs(records, best_spec, peak_identity, max(1, depth.realism_finalists))
         for position, spec in enumerate(specs):
             finalist_attempts += 1
@@ -3112,7 +3163,7 @@ def run_ultra_search(
             extra_reasons.append(reason)
             print(f'[Ultra] Ek arama nedeni: {reason}.', flush=True)
             skip_flux_once = False
-            extra_caches = {**(caches or {}), "realism": None}
+            extra_caches = {**(caches or {}), "realism": None, "portrait_edit": None}
             if local_only:
                 extra_caches["nim_editors"] = None
                 print("[Ultra] New local grid/refinement candidate; editor skipped.", flush=True)
@@ -3279,6 +3330,10 @@ def run_ultra_search(
     gain = identity_gain(best_headers)
     final = {
         **best_headers,
+        "X-Retake-Portrait-Edit": ("accepted" if best_headers.get("X-Retake-Portrait-Edit") == "accepted"
+                                  else portrait.status if portrait else "off"),
+        "X-Retake-Portrait-Provider": portrait.provider if portrait else "",
+        "X-Retake-Portrait-References": str(portrait.count if portrait else 0),
         **flux_diagnostics,
         **realism_summary,
         "X-Retake-Finalist-Attempts": str(finalist_attempts),
@@ -3571,6 +3626,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Schedule, X-Retake-Ultra-Order, X-Retake-Calibration-Samples, "
             "X-Retake-Pixel-Boost, X-Retake-Face-Enhancer, X-Retake-Identity-Weighted-Votes, "
             "X-Retake-Variation, X-Retake-Similarity, X-Retake-Similarity-Before, X-Retake-Real-Face, "
+            "X-Retake-Portrait-Edit, X-Retake-Portrait-Provider, X-Retake-Portrait-References, "
             "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
             "X-Retake-Identity-Source, X-Retake-Texture-Source, "
             "X-Retake-Quality-Revision, X-Retake-Identity-Pixel-Scope, X-Retake-Finishing-Floor, X-Retake-Ultra, X-Retake-Ultra-Rounds, X-Retake-Ultra-Attempted, X-Retake-Ultra-Peak-Identity, X-Retake-Ultra-Winner, X-Retake-Ultra-Elapsed, "
@@ -3645,6 +3701,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "engine": "facefusion",
             "version": "3.9.2",
             "model": HYBRID_PROFILE_VERSION,
+            "openai_portrait_configured": openai_available(),
             "quality_revision": QUALITY_PIPELINE_REVISION,
             "visible_identity_verification": True,
             "job_local_identity_score_cache": True,

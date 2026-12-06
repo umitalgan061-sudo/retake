@@ -71,6 +71,9 @@ def audit(original_dir,dense_dir,validation_dir=None,limit=12):
         h=digest_file(p)
         if h in hashes: raise ValueError("duplicate training source")
         hashes.add(h)
+    # Exclude the entire video capture session, not only sampled candidates.
+    dense_manifest=json.loads((Path(dense_dir)/"manifest.json").read_text(encoding="utf-8"))
+    hashes.update(e["sha256"] for e in dense_manifest["entries"])
     holdout=[]
     if validation_dir is not None:
         folder=Path(validation_dir)

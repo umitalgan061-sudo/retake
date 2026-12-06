@@ -1,5 +1,20 @@
 import {readScan,readSavedScan,saveScan,deleteScan,projectScan,scanHull,fitScanHull,scanAllowed,rasterScanColors} from "./depth-scan.js";
 import {HEAD_SLOTS} from "./head-bank.js";
+async function parseLocal(file,name=file?.name){
+  // No network access: the worker reads the local Blob and releases its
+  // temporary parser allocations immediately after the result.
+  if(typeof Worker==="undefined")return readScan(file,name);
+  let worker;
+  try{worker=new Worker(new URL("./depth-scan-worker.js",import.meta.url),{type:"module"});}
+  catch{return readScan(file,name);}
+  return new Promise((resolve,reject)=>{
+    const finish=(callback,value)=>{clearTimeout(timer);worker.terminate();callback(value);};
+    const timer=setTimeout(()=>finish(reject,Error("Tarama okuma süresi aşıldı. Dosyayı sadeleştir.")),90000);
+    worker.onmessage=({data})=>data.ok?finish(resolve,data.scan):finish(reject,Error(data.error));
+    worker.onerror=()=>finish(reject,Error("Tarama işçisi başlatılamadı; sayfayı güncelle."));
+    worker.postMessage({file,name});
+  });
+}
 export function mountDepthStudio({onChange,status,isBusy}){
   const $=id=>document.getElementById(id);
   const scans=new Map(),records=new Map(),ready=new Map();let loading=false;
@@ -9,6 +24,7 @@ export function mountDepthStudio({onChange,status,isBusy}){
   function render(){
     const c=$("scanCanvas"),ctx=c.getContext("2d");ctx.clearRect(0,0,c.width,c.height);
     const scan=current();
+    for(const id of ["Yaw","Pitch","Roll"])$("scan"+id+"Value").textContent=$("scan"+id).value+"°";
     $("scanInfo").textContent=scan?scan.format+" · "+scan.count.toLocaleString("tr-TR")+" nokta · "+scan.sampled.toLocaleString("tr-TR")+" önizleme noktası":"Bu tarama yuvası boş.";
     $("scanUse").disabled=!scan||loading||isBusy();
     if(!scan){$("scanUse").checked=false;onChange();return;}
@@ -24,12 +40,12 @@ export function mountDepthStudio({onChange,status,isBusy}){
   }
   async function restore(k){
     if(ready.get(k))return;ready.set(k,true);
-    try{const r=await readSavedScan(k);if(r){const parsed=await readScan(r.file,r.name);records.set(k,r);scans.set(k,parsed);}}catch(e){status("Tarama okunamadı: "+e.message);}
+    try{const r=await readSavedScan(k);if(r){const parsed=await parseLocal(r.file,r.name);records.set(k,r);scans.set(k,parsed);}}catch(e){status("Tarama okunamadı: "+e.message);}
   }
   for(const [k,id] of [["face","scanFaceFile"],["head","scanHeadFile"]]){
     $(id).onchange=async()=>{
       if(isBusy()||loading||!$(id).files[0])return;loading=true;
-      try{const file=$(id).files[0],parsed=await readScan(file);await saveScan(k,file);ready.set(k,true);records.set(k,{name:file.name,file});scans.set(k,parsed);$("scanKind").value=k;$("scanUse").checked=false;status("3B tarama cihazda kaydedildi.");}
+      try{const file=$(id).files[0],parsed=await parseLocal(file);await saveScan(k,file);ready.set(k,true);records.set(k,{name:file.name,file});scans.set(k,parsed);$("scanKind").value=k;$("scanUse").checked=false;status("3B tarama cihazda kaydedildi.");}
       catch(e){status(e.message);}finally{loading=false;$(id).value="";render();}
     };
   }

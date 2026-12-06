@@ -123,10 +123,25 @@ export function rasterScanColors(points,width,height) {
   const scale=Math.min(box.w/(x1-x0),box.h/(y1-y0)),ox=box.x+(box.w-(x1-x0)*scale)/2,oy=box.y+(box.h-(y1-y0)*scale)/2;
   const rgba=new Uint8ClampedArray(width*height*4),z=new Float32Array(width*height);z.fill(-Infinity);
   const radius=Math.max(1,Math.min(3,Math.ceil(Math.sqrt((x1-x0)*(y1-y0)*scale*scale/points.length))));
-  // Rasterize only within the convex projection; no fabricated colors for gaps.
-  const inside=(x,y)=>{let sign=0;for(let i=0;i<fit.length;i++){const a=fit[i],b=fit[(i+1)%fit.length],c=(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);if(Math.abs(c)<1e-6)continue;const s=Math.sign(c);if(sign&&s!==sign)return false;sign=s;}return true;};
+  // Scanline intersections: linear in hull length plus pixels, even for
+  // an unusually dense convex hull. Pixel centers determine membership.
+  const left=new Float32Array(height),right=new Float32Array(height);
+  left.fill(Infinity);right.fill(-Infinity);
+  for(let i=0;i<fit.length;i++){
+    const a=fit[i],b=fit[(i+1)%fit.length];
+    if(a[1]===b[1])continue;
+    const from=Math.max(0,Math.ceil(Math.min(a[1],b[1])-.5)),to=Math.min(height,Math.ceil(Math.max(a[1],b[1])-.5));
+    for(let y=from;y<to;y++){
+      const x=a[0]+(b[0]-a[0])*(y+.5-a[1])/(b[1]-a[1]);
+      left[y]=Math.min(left[y],x);right[y]=Math.max(right[y],x);
+    }
+  }
   const mask=new Uint8Array(width*height);let expected=0;
-  for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(inside(x+.5,y+.5)){mask[y*width+x]=1;expected++;}
+  for(let y=0;y<height;y++){
+    if(!Number.isFinite(left[y])||!Number.isFinite(right[y]))continue;
+    const from=Math.max(0,Math.ceil(left[y]-.5)),to=Math.min(width,Math.floor(right[y]-.5)+1);
+    if(to>from){mask.fill(1,y*width+from,y*width+to);expected+=to-from;}
+  }
   for(const [a,b,depth,color] of points){
     if(!Array.isArray(color))continue;
     const px=Math.floor(ox+(a-x0)*scale),py=Math.floor(oy+(b-y0)*scale);

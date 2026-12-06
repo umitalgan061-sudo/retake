@@ -85,7 +85,10 @@ class UpdateScriptContractTest(unittest.TestCase):
     def test_deploy_verifies_live_bytes_and_managed_revision_first(self):
         script=(Path(__file__).resolve().parents[1]/"tools"/"update_retake_ultra.ps1").read_text(encoding="utf-8-sig")
         body=script.split("function Publish-VerifiedRetakeWeb {",1)[1].split("Push-Location $Root",1)[0]
-        self.assertIn('foreach ($file in @("app.js", "src/diagnostics.js", "sw.js"))',body)
+        self.assertIn('foreach ($file in $releaseFiles)',body)
+        for name in ("src/head-bank.js","src/dense-head-bank.js","src/head-studio.js","src/depth-scan.js","src/depth-studio.js","src/depth-scan-worker.js","head-references/dense/manifest.json"):
+            self.assertIn(name,body)
+        self.assertIn("python tools/validate_assets.py",body)
         self.assertIn("Get-FileHash -Algorithm SHA256",body)
         self.assertIn("https://retake06-ua.web.app/",body)
         self.assertNotIn("X-Retake-Token",body)

@@ -13,3 +13,19 @@ The trainer requires CUDA by default, rejects multiple detected faces, duplicate
 Before any promotion, compare the current model and candidate on identical held-out images with fixed seeds and settings. Record ArcFace similarity (median and lower-tail), target mask preservation, seam/texture checks, peak allocated GPU memory and elapsed time. Visually inspect beard, hairline, skin, neck and illumination. Reject deterioration in identity or visible artifacts. A held-out set, GPU runtime, evaluation and manual activation are still required; the audit alone is not a trained model. Never upload private weights, validation photos or the source video.
 
 Existing inference worker loads only the exact active personal-lora directory. No automatic deployment or GPU training is implied by merging this code.
+
+## Paired numerical gate
+
+Create a private local folder containing 8–32 independently captured identity references and matched target images, baseline and candidate PNG outputs, and binary masks of the permitted edit region. Add `cases.json` with this shape (repeat with unique held-out references):
+
+```json
+{"cases":[{"reference":"ref-01.png","target":"target-01.png","mask":"mask-01.png","baseline":"base-01.png","candidate":"new-01.png"}]}
+```
+
+Run inside the existing local FaceFusion environment, with the engine idle:
+
+```powershell
+python tools/paired_quality_gate.py --cases C:\RetakePrivate\evaluation --facefusion-dir C:\AI\facefusion --confirm-independent-session
+```
+
+The command checks all known original and dense-frame SHA-256 values against held-out references, compares each output's ArcFace embedding against its held-out photo, and measures pixel changes outside the allowed mask. It rejects missing measurements, individual and lower-tail identity regressions, insufficient median gain and outside-mask deterioration. Thresholds are conservative engineering defaults, not calibrated biometric guarantees. It prints aggregate results without names or embeddings. Same target, seeds and settings must be controlled by the operator; this script evaluates existing outputs and does not generate them or authenticate their provenance. Visual review, GPU memory/timing tests and explicit activation remain necessary. No new model is automatically promoted.

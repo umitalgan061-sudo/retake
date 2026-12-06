@@ -13,7 +13,8 @@
 param(
     [string]$RealismDir = "C:\AI\RetakeRealism",
     [string]$References = (Join-Path (Split-Path $PSScriptRoot -Parent) "reference-faces"),
-    [int]$Steps = 0
+    [int]$Steps = 0,
+    [switch]$AllowCpu
 )
 
 $ErrorActionPreference = "Stop"
@@ -65,10 +66,12 @@ if ($LASTEXITCODE -ne 0) { throw "Gerekli paketler kurulamadi." }
 
 $Trainer = Join-Path $PSScriptRoot "retake_personal_model.py"
 $TrainArgs = @("--models-dir", $Models, "--references", $References)
+if ($Steps -lt 0 -or $Steps -gt 1500) { throw "Steps 0..1500 olmali." }
 if ($Steps -gt 0) { $TrainArgs += @("--steps", $Steps) }
+if ($AllowCpu) { $TrainArgs += "--allow-cpu" }
 Write-Host "Kisisel model egitiliyor: $References" -ForegroundColor Cyan
 & $Python $Trainer @TrainArgs
 if ($LASTEXITCODE -ne 0) { throw "Egitim basarisiz; yukaridaki hatayi kontrol et." }
 
 Write-Host ""
-Write-Host "Kisisel model hazir. Motoru yeniden baslat: .\tools\start_facefusion_retake.ps1" -ForegroundColor Green
+Write-Host "Aday model hazir. Etkin model degismedi; bagimsiz kalite testi gerekli." -ForegroundColor Green

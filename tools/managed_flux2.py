@@ -14,9 +14,22 @@ MAX_RESPONSE = 32 * 1024 * 1024
 def proof_path():
     return Path.home() / ".retake" / "flux2-managed.json"
 
+def read_proof():
+    try:
+        record = json.loads(proof_path().read_text(encoding="utf-8-sig"))
+        return record if isinstance(record, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def managed_portrait_limit():
+    proof = read_proof()
+    return 4 if proof.get("synthetic_edit_passed") is True and proof.get("portrait_references_tested") == 4 else 2
+
+
 def managed_config():
     try:
-        cfg = json.loads(proof_path().read_text(encoding="utf-8-sig"))
+        cfg = read_proof()
         python = Path.home() / "retake-flux2-venv" / "Scripts" / "python.exe"
         model = Path.home() / "retake-models" / "FLUX.2-klein-4B"
         if (cfg.get("model") == MODEL and cfg.get("ready") is True

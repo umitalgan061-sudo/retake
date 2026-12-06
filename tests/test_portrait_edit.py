@@ -152,6 +152,79 @@ class PortraitTests(unittest.TestCase):
     def test_missing_pose_is_reserve_before_known_bad_pose(self):
         self.assertEqual(portrait.portrait_indices([3,1,2],{},[.9,None,.1]),[2,1,0])
 
+
+    def test_native_scale_and_alignment_use_camera_pixels(self):
+        rng = np.random.default_rng(90)
+        original = rng.integers(45, 170, (180, 180, 3), dtype=np.uint8)
+        original = cv2.GaussianBlur(original, (9, 9), 2)
+        points = geometry()
+        base = cv2.cvtColor(original, cv2.COLOR_BGR2BGRA)
+        base[:, :, :3] = 60
+        crop, window = portrait.square_crop(original, dict(x=40, y=40, width=80, height=90))
+        checker = (np.indices(crop.shape[:2]).sum(axis=0) % 2) * 20
+        job = portrait.PortraitEdit("test", 4, Mock())
+        job.window, job.proposal = window, crop + checker.astype(np.uint8)[:, :, None]
+        with patch.object(portrait, "align_proposal", side_effect=lambda original, patch, points: patch) as align:
+            high = job.composite(base, points, original)
+            native = job.composite(base, points, original, .25)
+        left, top, side = window
+        np.testing.assert_array_equal(align.call_args.args[0], original[top:top+side, left:left+side])
+        center = np.s_[73:97, 70:90, :3]
+        self.assertLess(np.mean(np.abs(np.diff(native[center].astype(float), axis=0))),
+                        .3*np.mean(np.abs(np.diff(high[center].astype(float), axis=0))))
+        np.testing.assert_array_equal(base[:, :, 3], native[:, :, 3])
+        np.testing.assert_array_equal(base[:30], native[:30])
+
+    def test_lighting_uses_scene_context_and_rejects_inconsistent_evidence(self):
+        scene = np.full((100, 100, 3), 120, np.uint8)
+        oval = np.zeros(scene.shape[:2], np.uint8)
+        cv2.circle(oval, (50,50), 30, 1, -1)
+        proposal = scene + np.array([12, 4, 9], np.uint8)
+        proposal[oval == 1] -= 20
+        corrected = portrait.match_scene_cast(proposal, scene, oval)
+        np.testing.assert_array_equal(corrected[50,50], [100,100,100])
+        noisy = np.random.default_rng(9).integers(0, 255, scene.shape, dtype=np.uint8)
+        np.testing.assert_array_equal(portrait.match_scene_cast(proposal, noisy, oval), proposal)
+
+    def test_direct_job_validates_mode_and_scale(self):
+        meta = dict(referenceWeights=[1]*25, faceBounds=dict(x=40,y=40,width=80,height=90),
+                    targetLandmarks=geometry().tolist(), directPortrait=True)
+        self.assertEqual(srv._validate_metadata({**meta, "portraitNativeScale":.18},25)["portraitNativeScale"],.18)
+        for extra in ({"directPortrait":"true"}, {"targetLandmarks":None}, {"nvidiaJudge":True},
+                      {"selfTest":True, "exactReferenceIndex":1}, {"portraitNativeScale":float("nan")},
+                      {"portraitNativeScale":True}, {"portraitNativeScale":1.5}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                srv._validate_metadata({**meta, **extra},25)
+
+    def test_direct_route_makes_one_original_target_pass_and_labels_fallback(self):
+        parsed = (b"original", [b"ref"]*25, ".png", [".png"]*25, b"profile", ".png",
+                  dict(directPortrait=True, targetLandmarks=geometry().tolist()))
+        for accepted in (True, False):
+            def process(_dir, _boost, _enhance, request, _progress, caches):
+                self.assertEqual(request[0], b"original")
+                self.assertIsNone(caches["nim_editors"])
+                self.assertIsNone(caches["realism"])
+                job = caches["portrait_edit"]
+                job.status = "quality-rejected"
+                job.count = 2
+                return b"verified", {"X-Retake-Detail-Gate":"passed", "X-Retake-Similarity":".83",
+                                    "X-Retake-Portrait-Edit":"accepted" if accepted else "off"}
+            with patch.object(srv, "process_swap", side_effect=process) as render:
+                image, headers = srv.run_ultra_search(Path("."), "512x512", False, parsed, Mock(),
+                    {"nim_editors":{"qwen/qwen-image-edit-2511":8005}}, sleeper=Mock(side_effect=AssertionError))
+            render.assert_called_once()
+            self.assertEqual(image,b"verified")
+            self.assertEqual(headers["X-Retake-Edit-Mode"],"portrait")
+            self.assertEqual(headers["X-Retake-Portrait-Edit"],"accepted" if accepted else "quality-rejected")
+        with self.assertRaises(ValueError), patch.object(srv, "process_swap") as render:
+            srv.run_ultra_search(Path("."), "512x512", False, parsed, Mock(), {})
+        render.assert_not_called()
+        with patch.dict(srv.JOBS, {}):
+            job = srv.create_job(direct=True)
+            self.assertEqual(job["total"],len(srv.JOB_STAGES))
+            self.assertEqual(job["minimum_remaining_seconds"],0)
+            self.assertIsNone(srv.estimate_remaining(job,None))
+
     def test_rejects_reframed_output_and_empty_data(self):
         for response in ({}, {"data":[]}, sample_response(np.zeros((150,120,3),np.uint8))):
             with self.assertRaises(ValueError):

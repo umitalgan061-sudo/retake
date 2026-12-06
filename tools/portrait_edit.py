@@ -15,9 +15,11 @@ import numpy as np
 from PIL import Image
 
 try:
+    from .managed_flux2 import MODEL as MANAGED_MODEL, managed_portrait_limit
     from .nim_photo_edit import MODELS, MAX_RESPONSE, local_json, managed_request
     from .retake_detail import FACE_OVAL, INNER_MOUTH
 except ImportError:
+    from managed_flux2 import MODEL as MANAGED_MODEL, managed_portrait_limit
     from nim_photo_edit import MODELS, MAX_RESPONSE, local_json, managed_request
     from retake_detail import FACE_OVAL, INNER_MOUTH
 
@@ -28,7 +30,9 @@ PROMPT = (
     "brows, nose, lips, cheekbones, jaw, chin, moustache and beard as seen in the references. "
     "Seat the jaw and beard naturally against the original neck. Match the first photo's "
     "head size, pose, gaze, expression, light direction, shadows, skin exposure, focus and "
-    "camera grain at the original distance. Keep hair, glasses, occlusions, clothing and "
+    "camera grain at the original distance. Preserve the subject's actual eye openings, brow "
+    "asymmetry, beard density and moustache outline. Use the nearby neck and under-chin shadow "
+    "to match the room light; do not import the lighting of a selfie. Keep hair, glasses, occlusions, clothing and "
     "surroundings in their original positions. Return the first photograph with the same "
     "framing and scale. No collage, retouching, artificial pores, text or watermark."
 )
@@ -158,6 +162,22 @@ def decode_proposal(response):
         return cv2.cvtColor(np.asarray(im.convert("RGB")), cv2.COLOR_RGB2BGR)
 
 
+def match_scene_cast(patch, original, oval):
+    """Remove a consistent editor color cast measured on nearby unedited scenery."""
+    radius = max(2, round(min(oval.shape) * .04))
+    ring = cv2.dilate(oval, cv2.getStructuringElement(cv2.MORPH_ELLIPSE,
+                       (2*radius+1, 2*radius+1))) > oval
+    if np.count_nonzero(ring) < 32:
+        return patch
+    delta = original[ring].astype(np.int16) - patch[ring].astype(np.int16)
+    shift = np.median(delta, axis=0)
+    # A moved background or changed hair is not illumination evidence.
+    if np.mean(np.max(np.abs(delta - shift), axis=1) <= 8) < .70:
+        return patch
+    return np.clip(patch.astype(np.int16) + np.clip(np.rint(shift), -18, 18),
+                   0, 255).astype(np.uint8)
+
+
 def align_proposal(base, patch, points):
     """Correct a common small translation, without warping the person's proportions."""
     gray = cv2.cvtColor(base, cv2.COLOR_BGR2GRAY)
@@ -228,7 +248,10 @@ class PortraitEdit:
             return cls("OpenAI", 4, openai_edit)
         for model, port in (editors or {}).items():
             if MODELS.get(model, 0) >= 3:
-                return cls(model, min(4, MODELS[model] - 1), lambda images: local_edit(model, port, images))
+                # Existing installations keep their proven two-input-reference
+                # workload until the updated four-reference CUDA probe passes.
+                limit = managed_portrait_limit() if model == MANAGED_MODEL and port == 0 else min(4, MODELS[model] - 1)
+                return cls(model, limit, lambda images: local_edit(model, port, images))
         return None
 
     def prepare(self, target, refs, bounds):
@@ -266,22 +289,33 @@ class PortraitEdit:
         self.proposal = decode_proposal(self.edit(images))
         self.status = "quality-rejected"
 
-    def composite(self, base, landmarks):
+    def composite(self, base, landmarks, original=None, native_scale=1.0):
         """Map only the facial oval back into the existing authorized edit extent."""
         left, top, side = self.window
         h, w = base.shape[:2]
         x, y = max(0, left), max(0, top)
         x1, y1 = min(w, left+side), min(h, top+side)
         fitted = cv2.resize(self.proposal, (side, side), interpolation=cv2.INTER_AREA if len(self.proposal) >= side else cv2.INTER_CUBIC)
+        # The browser may enlarge a distant face for FaceFusion. Remove invented
+        # high frequencies at the photograph's own sampling rate before scoring.
+        if 0 < native_scale < 1:
+            native_edge = max(1, round(side * native_scale))
+            native = cv2.resize(fitted, (native_edge, native_edge), interpolation=cv2.INTER_AREA)
+            fitted = cv2.resize(native, (side, side), interpolation=cv2.INTER_LINEAR)
         patch = fitted[y-top:y1-top, x-left:x1-left]
         points = np.asarray(landmarks) - [x, y]
         region = base[y:y1, x:x1]
-        patch = align_proposal(region[:, :, :3], patch, points)
+        # The editor was given the original pose. A verified FaceFusion baseline
+        # may already have changed eye or mouth geometry.
+        scene = original[y:y1, x:x1] if original is not None else region[:, :, :3]
+        patch = align_proposal(scene, patch, points)
         if patch is None:
             return base
         oval = np.rint(points[FACE_OVAL]).astype(np.int32)
         mask = np.zeros(patch.shape[:2], np.uint8)
         cv2.fillPoly(mask, [oval], 1)
+        if original is not None:
+            patch = match_scene_cast(patch, scene, mask)
         # Keep visible teeth and the inside of an open mouth in the verified pose.
         if np.linalg.norm(points[13]-points[14]) > .12 * np.linalg.norm(points[61]-points[291]):
             cv2.fillPoly(mask, [np.rint(points[INNER_MOUTH]).astype(np.int32)], 0)

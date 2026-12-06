@@ -130,6 +130,9 @@ const elements = {
   referenceProgress: $("#referenceProgress"),
   swapButton: $("#swapButton"),
   realFaceToggle: $("#realFaceToggle"),
+  directPortraitRow: $("#directPortraitRow"),
+  directPortraitButton: $("#directPortraitButton"),
+  directPortraitNote: $("#directPortraitNote"),
   openaiPortraitRow: $("#openaiPortraitRow"),
   openaiPortraitToggle: $("#openaiPortraitToggle"),
   nvidiaJudgeRow: $("#nvidiaJudgeRow"),
@@ -294,6 +297,19 @@ function updateSwapAvailability() {
     referenceCount === MAX_REFERENCE_FACES && hasTarget &&
     !state.targetLoading && !state.referencesLoading && !state.isSwapping && !state.benchmark?.running;
   elements.swapButton.disabled = !enabled;
+  const status = state.faceFusionStatus;
+  const directAvailable = status.configured && status.directPortrait;
+  const useOpenAI = status.openaiPortrait && elements.openaiPortraitToggle.checked;
+  const sourceCount = useOpenAI ? 4 : status.localPortraitReferences;
+  elements.directPortraitRow.hidden = !directAvailable;
+  elements.directPortraitButton.disabled = !enabled || !sourceCount || !state.target?.faces[state.selectedFaceIndex]?.mesh;
+  if (directAvailable) {
+    elements.directPortraitNote.textContent = !sourceCount
+      ? (status.openaiPortrait ? "Bu portre için OpenAI seçeneğini aç veya motoruna yerel FLUX.2 Klein kur." : "Bu portre için motoruna yerel FLUX.2 Klein kur veya motorda OpenAI portresini yapılandır.")
+      : hasTarget && !state.target.faces[state.selectedFaceIndex].mesh
+        ? "Bu yüzde göz ve çene noktaları ölçülemedi. Daha net bir yüz seç."
+        : `25 fotoğraftan poza uygun en fazla ${sourceCount} referansla tek düzenleme yapar. Sonucu yüz benzerliği ve doku açısından kontrol eder.`;
+  }
   updateBenchmarkAvailability(referenceCount);
   elements.downloadButton.disabled = !state.result || state.isSwapping;
   elements.shareButton.disabled = !state.result || state.isSwapping;
@@ -363,6 +379,8 @@ async function checkFaceFusionStatus() {
         nimEditors: Array.isArray(health.nim_editors_configured) ? health.nim_editors_configured : [],
         // Only an engine with a Hafize project token or a local NVIDIA key may offer the jury.
         openaiPortrait: health.openai_portrait_configured === true,
+        directPortrait: health.direct_portrait === true,
+        localPortraitReferences: [2, 3, 4].includes(health.local_portrait_references) ? health.local_portrait_references : 0,
         angularReferences: health.angular_reference_sources === true,
         nvidiaJudge: health.nvidia_judge === "configured",
         nvidiaJudgeDirect: health.nvidia_judge_transport === "direct",
@@ -2413,6 +2431,7 @@ async function waitForEngineJob(jobId, total, timeoutMs = depthTimeoutMs("standa
 async function runFaceFusionEdit(options = {}) {
   // Also used as a click handler: only an explicit benchmark flag counts.
   const benchmark = options?.benchmark === true;
+  const direct = !benchmark && options?.directPortrait === true;
   if (state.isSwapping) return;
   if (!state.faceFusionStatus.configured) {
     showToast("Önce bilgisayarındaki FaceFusion servisini başlat.");
@@ -2428,6 +2447,11 @@ async function runFaceFusionEdit(options = {}) {
   }
 
   const useOpenaiPortrait = !benchmark && state.faceFusionStatus.openaiPortrait === true && elements.openaiPortraitToggle.checked;
+  if (direct && (!state.faceFusionStatus.directPortrait || (!useOpenaiPortrait && !state.faceFusionStatus.localPortraitReferences)
+      || !state.target.faces[state.selectedFaceIndex]?.mesh)) {
+    showToast("Referans portresi için ölçülmüş bir yüz ve kullanılabilir bir düzenleyici gerekli.");
+    return;
+  }
   const consentTarget = state.target;
   const consentFace = state.selectedFaceIndex;
   const consentBank = state.referenceLoadToken;
@@ -2435,9 +2459,9 @@ async function runFaceFusionEdit(options = {}) {
   const samePortraitJob = () => consentTarget === state.target && consentFace === state.selectedFaceIndex
     && consentBank === state.referenceLoadToken && consentEngine === state.engine;
   const useAngular = !benchmark && state.faceFusionStatus.angularReferences === true && document.getElementById('angularReferenceToggle')?.checked === true;
-  const useNvidiaJudge = isNvidiaJudgeEnabled();
+  const useNvidiaJudge = !direct && isNvidiaJudgeEnabled();
   // A benchmark stays at the seven-minute depth so its results compare.
-  const qualityDepth = requestedDepth(selectedQualityDepth(), { supported: supportsQualityDepth(), benchmark });
+  const qualityDepth = direct ? "standard" : requestedDepth(selectedQualityDepth(), { supported: supportsQualityDepth(), benchmark });
   const ultraDepths = state.faceFusionStatus.ultraDepths;
   const depthText = describeDepthDuration(qualityDepth, ultraDepths);
   const judgeNotice = useNvidiaJudge
@@ -2450,25 +2474,21 @@ async function runFaceFusionEdit(options = {}) {
     : "";
   // A benchmark asked for consent once, for all of its photos.
   const consent = benchmark || await showAppDialog({
-    title: state.result ? "Yeni bir görünüm oluştur?" : "Yerel düzenlemeyi başlat?",
+    title: direct ? "Referans portresi oluşturulsun mu?" : state.result ? "Yeni bir görünüm oluştur?" : "Yerel düzenlemeyi başlat?",
     message: (state.engine.remote
       ? "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referanstan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 3 referansın yüz kırpımı, şifreli tünel sağlayıcısı (Cloudflare veya Tailscale) üzerinden eşleştirdiğin kendi bilgisayarındaki FaceFusion motoruna gönderilir."
       : "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referanstan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 3 referansın yüz kırpımı bu cihazdaki FaceFusion servisine gönderilir.") + (useAngular ? " Ek açı bankasından en fazla bir uygun yüz kırpımı bu üç gerçek doku adayından biri olabilir." : "") + " Tek yüzlü fotoğraflarda, görünür üst boyun ve çene altındaki ten tonu güvenilir biçimde ayrılabiliyorsa yerel olarak dengelenebilir; boyun şekli değiştirilmez." + portraitNotice + judgeNotice +
       (qualityDepth === "standard" ? "" : ` Kalite derinliği: ${depthText}. Motor daha çok ayarı ölçer, kazananın çevresinde ince ayar yapar ve birden fazla finaliste fotogerçekçilik geçişi uygular; kimlik ve doku kontrolleri aynı kalır. Sonucu alabilmek için bu sayfa açık kalmalı (ekranın uyuması engellenir).`),
     confirmLabel: useOpenaiPortrait ? "OpenAI ile devam et" : state.engine.remote ? "Bilgisayarıma gönder" : "Yerel olarak devam et"
   });
-  if (!consent) return;
-  if (useOpenaiPortrait) {
-    elements.openaiPortraitToggle.checked = false;
-    if (!samePortraitJob()) return;
-  }
+  if (!consent || state.isSwapping || !samePortraitJob()) return;
+  if (useOpenaiPortrait) elements.openaiPortraitToggle.checked = false;
 
   state.isSwapping = true;
   updateSwapAvailability();
-  // Ultra always runs the complete bounded search on the server. No more
-  // rotating a single head-fit variation when the user taps "generate".
+  // The engine owns the variation schedule for both workflows.
   const variation = 0;
-  elements.outputTitle.textContent = qualityDepth === "standard"
+  elements.outputTitle.textContent = direct ? "Referans portresi" : qualityDepth === "standard"
     ? "Ultra-420 · en az 7 dakika kalite araması"
     : `Ultra · ${depthText}`;
   elements.outputStatus.textContent = "Bilgisayarda çalışıyor";
@@ -2478,10 +2498,10 @@ async function runFaceFusionEdit(options = {}) {
     elements.outputMessage.textContent = "İlk kullanımda profil hazırlanması biraz zaman alabilir.";
   }
 
-  showWaitStage(qualityDepth === "standard"
+  showWaitStage(direct ? "Referans portresi · yüz ve sahne ışığı eşleştiriliyor" : qualityDepth === "standard"
     ? "Ultra-420 v22 · tam yüz, çene ve sakal referansları karşılaştırılıyor"
     : `Ultra ${depthLabel(qualityDepth)} · 24 ayar, ince ayar ve gerçekçilik finalistleri karşılaştırılıyor`);
-  if (qualityDepth !== "standard" || benchmark) startLongJob();
+  if (direct || qualityDepth !== "standard" || benchmark) startLongJob();
 
   let generatedUrl = null;
   try {
@@ -2516,6 +2536,8 @@ async function runFaceFusionEdit(options = {}) {
       form.append("reference", blob, `retake-reference-${String(index + 1).padStart(2, "0")}.png`);
     });
     const metadata = { referenceWeights, poseDistances, faceBounds, targetSize, headFit, jawWarp, variation, neckHarmonize: state.target.faces.length === 1 && Boolean(targetLandmarks) };
+    if (state.faceFusionStatus.directPortrait) metadata.portraitNativeScale = Math.min(1, crop.width / targetSize.width);
+    if (direct) metadata.directPortrait = true;
     if (useOpenaiPortrait) metadata.openaiPortrait = true;
     if (exactReferenceIndex >= 0) metadata.exactReferenceIndex = exactReferenceIndex;
     if (benchmark) {
@@ -2543,13 +2565,13 @@ async function runFaceFusionEdit(options = {}) {
     // form or exported diagnostics. A failed hash simply disables comparison.
     const compareContext = await comparisonContext({target:targetSnapshot.file,
       referenceKey:state.referenceSetKey, faceIndex:state.selectedFaceIndex,
-      depth:qualityDepth, judge:useNvidiaJudge, full:isRealFaceEnabled(), benchmark,
+      depth:direct ? "portrait" : qualityDepth, judge:useNvidiaJudge, full:isRealFaceEnabled(), benchmark,
       prepared:[targetBlob,appearanceProfileBlob,...referenceBlobs,...(realFace?.candidates||[]).map(c=>c.blob)],metadata});
 
     setRuntimeStatus("Yerel yüz düzenleme · sonuç hazırlanıyor");
 
     setWaitProgress(0, 1, "Yüz kırpımları motora gönderiliyor…");
-    if (useOpenaiPortrait && !samePortraitJob()) throw new Error("Hedef yüz veya motor değişti. Düzenlemeyi yeniden başlat.");
+    if ((direct || useOpenaiPortrait) && !samePortraitJob()) throw new Error("Hedef yüz veya motor değişti. Düzenlemeyi yeniden başlat.");
     let response = await engineFetch("/api/face-swap", { method: "POST", body: form });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
@@ -2564,7 +2586,10 @@ async function runFaceFusionEdit(options = {}) {
         throw new Error(payload.error || `Sonuç alınamadı (HTTP ${response.status}).`);
       }
     }
-    if (response.headers.get("X-Retake-Ultra") !== "on") {
+    if (direct && response.headers.get("X-Retake-Edit-Mode") !== "portrait") {
+      throw new Error("Motor referans portresi işlemini doğrulamadı. Motoru güncelleyip tekrar başlat.");
+    }
+    if (!direct && response.headers.get("X-Retake-Ultra") !== "on") {
       throw new Error("Yerel motor Ultra Mod sonucunu doğrulamadı. Motoru güncelleyip tekrar başlat.");
     }
     const completedRounds = Number(response.headers.get("X-Retake-Ultra-Rounds"));
@@ -2659,7 +2684,8 @@ async function runFaceFusionEdit(options = {}) {
       response.headers.get("X-Retake-Alpha-Transport") === "binary", targetSize
     );
     state.nextVariation = 0;
-    const ultraLabel = (scores.ultraDepth && scores.ultraDepth !== "standard" ? `Ultra ${depthLabel(scores.ultraDepth)}` : "Ultra-420") + " · en iyi sonuç" + (
+    const portraitLabel = scores.portraitStatus === "accepted" ? "Referans portresi" : "FaceFusion sonucu · portre adayı uygulanmadı";
+    const resultLabel = direct ? portraitLabel : (scores.ultraDepth && scores.ultraDepth !== "standard" ? `Ultra ${depthLabel(scores.ultraDepth)}` : "Ultra-420") + " · en iyi sonuç" + (
       Number.isInteger(completedRounds) && completedRounds >= 1
         ? ` (${completedRounds}${Number.isInteger(attemptedRounds) && attemptedRounds >= completedRounds ? "/" + attemptedRounds : ""} doğrulanmış tur)` : ""
     );
@@ -2674,14 +2700,14 @@ async function runFaceFusionEdit(options = {}) {
       if (delivered.sourcePortraitQuality) scores.diagnostics['browser-source-quality'] = describeSourcePortraitQuality(delivered.sourcePortraitQuality);
     }
     const qualityComparison = createQualityBaseline(await withComparisonOutput(compareContext, delivered.blob),scores.diagnostics);
-    addResult(delivered.blob, ultraLabel, {...scores,qualityComparison,faceEdit:delivered.faceEdit,nativeFinish:delivered.nativeFinish,portraitGeometry:delivered.portraitGeometry,sourcePortraitQuality:delivered.sourcePortraitQuality});
-    elements.disabledNote.textContent = "Ultra Mod her işlemde yeni adayları karşılaştırır; yalnızca en iyi doğrulanmış fotoğraf gösterilir.";
+    addResult(delivered.blob, resultLabel, {...scores,qualityComparison,faceEdit:delivered.faceEdit,nativeFinish:delivered.nativeFinish,portraitGeometry:delivered.portraitGeometry,sourcePortraitQuality:delivered.sourcePortraitQuality});
+    if (!direct) elements.disabledNote.textContent = "Ultra Mod her işlemde yeni adayları karşılaştırır; yalnızca en iyi doğrulanmış fotoğraf gösterilir.";
     const scoreText = [
       describeSimilarity(scores.similarity, scores.before, scores.referenceMedian),
       describeNaturalness(scores.naturalness)
     ].filter(Boolean).join(" · ");
     showToast(
-      "Ultra sonuç hazır" +
+      (direct ? portraitLabel : "Ultra sonuç hazır") +
       (Number.isInteger(winnerRound) && winnerRound > 0 ? ` · seçilen tur ${winnerRound}` : "") +
       (scoreText ? ` · ${scoreText}` : "") + "."
     );
@@ -3120,6 +3146,8 @@ function initializeInteractions() {
     elements.referencesInput.value = "";
   });
   elements.swapButton.addEventListener("click", runFaceFusionEdit);
+  elements.directPortraitButton.addEventListener("click", () => runFaceFusionEdit({ directPortrait: true }));
+  elements.openaiPortraitToggle.addEventListener("change", updateSwapAvailability);
   elements.benchmarkStart?.addEventListener("click", runSelfTestBenchmark);
   elements.benchmarkStop?.addEventListener("click", () => {
     if (!state.benchmark?.running) return;

@@ -16,7 +16,8 @@ class LocalFlux2EditorTest(unittest.TestCase):
         prompt,images=parse_edit(payload)
         self.assertEqual(prompt,"edit")
         self.assertEqual(len(images),2)
-        for bad in [dict(payload,image="https://example.com/photo.png"),dict(payload,image=[png_data()]*4),
+        self.assertEqual(len(parse_edit(dict(payload,image=[png_data()]*5))[1]),5)
+        for bad in [dict(payload,image="https://example.com/photo.png"),dict(payload,image=[png_data()]*6),
                     dict(payload,model="other"),dict(payload,extra=True),dict(payload,n=2)]:
             with self.assertRaises(ValueError):parse_edit(bad)
     def test_invalid_encoding_is_rejected(self):
@@ -44,3 +45,9 @@ class LocalFlux2EditorTest(unittest.TestCase):
         self.assertEqual(len(calls[0]["image"]),2)
         self.assertEqual(calls[0]["width"],512)
         self.assertEqual(calls[0]["image"][1].size,(512,512))
+        refs = [Image.new("RGB",(600,600), color=(n,0,0)) for n in range(4)]
+        edit_image(pipeline,Torch,"edit",[Image.new("RGB",(512,512)), *refs],512)
+        target, *sent = calls[1]["image"]
+        self.assertEqual(target.size,(512,512))
+        self.assertEqual([im.getpixel((0,0))[0] for im in sent],list(range(4)))
+        self.assertLessEqual(sum(im.width*im.height for im in sent),2*512*512)

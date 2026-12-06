@@ -2,6 +2,12 @@
 
 Retake, galeriden seçilen bir hedef fotoğraftaki yüzü aynı kişiye ait referans fotoğraflarıyla değiştirmek için geliştirilen kişisel bir fotoğraf stüdyosudur. Kamera açmaz ve hedef fotoğrafın tamamını yeniden üretmez.
 
+## Referans portresi
+
+Fotoğrafı yükleyip yüzü seç ve **Referans portresi oluştur** düğmesine bas. Güncel yerel motor, 25 fotoğrafı kimlik için denetler. Çok görselli düzenleyiciye özgün hedef yüz kırpımını ve poza uygun iki ila dört ayrı referansı verir. Yönetilen yerel FLUX.2 Klein kurulumunda dört referanslı GPU denemesi geçtiyse dört referans kullanılır. Eski kurulumlar iki referansla çalışır. Kurulu modeli dört referansla sınamak için Retake klasöründe PowerShell üzerinden `.\tools\setup_retake_flux2.ps1 -ProbeOnly -EnableManaged -Offload sequential -MaxEdge 512` çalıştırılabilir. **OpenAI ile portre adayı** seçeneği işlem bazında onayla en fazla dört referans kullanır ve ayrıca API ücreti doğurabilir. Her iki yol da eşleştirilmiş FaceFusion motorunu gerektirir.
+
+Bu yol bir FaceFusion sonucu ve tek bir referanslı portre önerisi üretir. Göz ve ağız hizası özgün fotoğrafa göre ölçülür. Uzak yüzlerde doku çekim ölçeğine indirilir. Renk düzeltmesi, yüzün hemen dışında tutarlı bir ışık farkı ölçülürse uygulanır. Portre kalite denetimlerini geçerse yüz maskesine yerleştirilir. Doğrulanmış FaceFusion sonucu seçilirse sonuç kartı bunu belirtir. **Yüzümü uygula** ile uzun Ultra aramasını kullanabilirsin.
+
 ## TrueDepth ve LiDAR derinlik rehberi
 
 360° Kafa Stüdyosu iki özel tarama yuvası içerir: TrueDepth yüz ve LiDAR/tam kafa. OBJ veya standart PLY (ASCII, little/big endian) dosyasının 3B noktalarını tarayıcıdaki yerel Web Worker içinde doğrular, önizleme için örnekler, eksen döndürme ile siluet üretir. Dışa aktarılan dokular/MTL, USDZ, GLB ve Gaussian splat bu sürümde işlenmez. Tarama dosyasını başka bir uygulamadan kafa bölgesine kırpılmış geometri olarak al; 64 MB sınırını aşarsa önce sadeleştir. İki tarama cihazda ayrı IndexedDB alanında kalır; orijinalleri ayrıca sakla. Telefon ve PC arasında orijinal OBJ/PLY dosyasını elle aktar.

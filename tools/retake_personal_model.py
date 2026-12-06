@@ -22,6 +22,8 @@ import math
 import random
 import sys
 import time
+import hashlib
+import tempfile
 from pathlib import Path
 
 import cv2
@@ -69,8 +71,8 @@ def face_crops(paths: list[Path], resolution: int) -> list[np.ndarray]:
         small = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else image
         gray = cv2.equalizeHist(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
         faces = detector.detectMultiScale(gray, 1.1, 6, minSize=(64, 64))
-        if len(faces) == 0:
-            print(f"Yüz bulunamadı, atlandı: {path.name}", flush=True)
+        if len(faces) != 1:
+            print("Tek yüz doğrulanamadı, fotoğraf atlandı.", flush=True)
             continue
         x, y, w, h = max(faces, key=lambda face: face[2] * face[3])
         # Sunglasses would be learnt as part of the face: keep photos whose
@@ -110,7 +112,8 @@ def train(
     references: Path,
     steps: int | None = None,
     seed: int = 7,
-    resolution: int | None = None
+    resolution: int | None = None,
+    allow_cpu: bool = False
 ) -> Path:
     import torch
     import torch.nn.functional as F
@@ -122,11 +125,19 @@ def train(
     base = models_dir / BASE_CHECKPOINT
     if not base.is_file():
         raise SystemExit(f"Temel model bulunamadı: {base}")
-    photos = sorted(path for path in references.iterdir() if path.suffix.lower() in IMAGE_SUFFIXES)
+    photos = sorted(path for path in references.iterdir() if path.is_file() and not path.is_symlink() and path.suffix.lower() in IMAGE_SUFFIXES)
+    if len(photos)>100 or any(p.stat().st_size>25*1024*1024 for p in photos):
+        raise ValueError("Training input limit exceeded")
+    if len({hashlib.sha256(p.read_bytes()).hexdigest() for p in photos})!=len(photos):
+        raise ValueError("Duplicate training photos")
+    if steps is not None and not 1<=steps<=MAX_STEPS:
+        raise ValueError("Training steps outside allowed range")
     if len(photos) < 5:
         raise SystemExit(f"En az 5 fotoğraf gerekli ({references}).")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    if device != "cuda" and not allow_cpu:
+        raise SystemExit("CUDA gerekli. CPU denemesi için --allow-cpu kullan.")
     memory_gb = torch.cuda.get_device_properties(0).total_memory / 2 ** 30 if device == "cuda" else None
     settings = plan(device, memory_gb, len(photos), steps)
     if resolution:
@@ -138,6 +149,9 @@ def train(
     crops = face_crops(photos, settings["resolution"])
     if len(crops) < 5:
         raise SystemExit("Yeterli yüz bulunamadı (en az 5).")
+    # Size the default training budget from accepted crops, not rejected photos.
+    if steps is None:
+        settings["steps"]=plan(device,memory_gb,len(crops),None)["steps"]
     random.seed(seed)
     torch.manual_seed(seed)
 
@@ -196,6 +210,8 @@ def train(
             prediction = unet(noisy, timestep, prompt_embeds).sample
         target = noise if scheduler.config.prediction_type == "epsilon" else scheduler.get_velocity(latent, noise, timestep)
         loss = F.mse_loss(prediction.float(), target.float())
+        if not torch.isfinite(loss).item():
+            raise RuntimeError("Non-finite training loss; model not saved")
         optimizer.zero_grad(set_to_none=True)
         if scaler:
             scaler.scale(loss).backward()
@@ -213,9 +229,10 @@ def train(
             elapsed = time.time() - started
             print(f"  adım {step + 1}/{total} · kayıp {running:.4f} · {elapsed:.0f} sn", flush=True)
 
-    out_dir = models_dir / PERSONAL_DIR
-    out_dir.mkdir(parents=True, exist_ok=True)
-    unet = unet.to(torch.float32)
+    # Never overwrite an active model with an unvalidated training run.
+    # Candidate directories are deliberately ignored by the inference worker.
+    out_dir = Path(tempfile.mkdtemp(prefix="personal-lora-candidate-", dir=models_dir))
+    unet = unet.to("cpu", dtype=torch.float32)
     layers = convert_state_dict_to_diffusers(get_peft_model_state_dict(unet))
     StableDiffusionPipeline.save_lora_weights(out_dir, unet_lora_layers=layers, weight_name=WEIGHTS_NAME,
                                               safe_serialization=True)
@@ -225,8 +242,11 @@ def train(
         "steps": total,
         "resolution": settings["resolution"],
         "trained_at": time.strftime("%Y-%m-%d %H:%M"),
+        "candidate": True,
+        "independent_validation": False,
+        "weights_sha256": hashlib.sha256((out_dir / WEIGHTS_NAME).read_bytes()).hexdigest(),
     }, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Kişisel model kaydedildi: {out_dir / WEIGHTS_NAME}", flush=True)
+    print("Aday model kaydedildi. Etkin model değiştirilmedi; bağımsız kalite testi gerekli.", flush=True)
     return out_dir / WEIGHTS_NAME
 
 
@@ -236,9 +256,10 @@ def main() -> int:
     parser.add_argument("--references", required=True, type=Path)
     parser.add_argument("--steps", type=int, default=None)
     parser.add_argument("--resolution", type=int, default=None, choices=(256, 384, 512, 640))
+    parser.add_argument("--allow-cpu", action="store_true", help="explicitly allow a slow CPU experiment")
     args = parser.parse_args()
     use_system_certificates()
-    train(args.models_dir, args.references, args.steps, resolution=args.resolution)
+    train(args.models_dir, args.references, args.steps, resolution=args.resolution, allow_cpu=args.allow_cpu)
     return 0
 
 

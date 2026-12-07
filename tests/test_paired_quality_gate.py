@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from tools.paired_quality_gate import outside_error, compare_scores
+from tools.paired_quality_gate import outside_error, compare_scores, binary_mask
 
 def row(**kw):
     return dict(baselineIdentity=.75,candidateIdentity=.77,
@@ -8,6 +8,13 @@ def row(**kw):
                 baselineOutsideChanged=0,candidateOutsideChanged=0,**{}) | kw
 
 class PairedQualityGateTest(unittest.TestCase):
+    def test_binary_mask_rejects_ambiguous_pixels(self):
+        np.testing.assert_array_equal(binary_mask(np.array([[0,255]],dtype=np.uint8)), [[False,True]])
+        for value in (1,127,128,254):
+            with self.assertRaises(ValueError):
+                binary_mask(np.array([[0,value,255]],dtype=np.uint8))
+        with self.assertRaises(ValueError):
+            binary_mask(np.zeros((2,2,3),dtype=np.uint8))
     def test_mask_protects_outside_pixels(self):
         a=np.zeros((10,10,3),dtype=np.uint8); b=a.copy()
         m=np.zeros((10,10),dtype=bool);m[2:6,2:6]=True

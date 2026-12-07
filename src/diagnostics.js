@@ -19,9 +19,10 @@ export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // Windows/POSIX paths and file names never leave the device.
 export function scrub(value) {
   return String(value)
-    .replace(/[A-Za-z]:[\\/][^\s,;"']*/g, "[yol]")
-    .replace(/(?:^|(?<=[\s,;"'=(]))\/(?:[\w.-]+\/)+[\w.-]*/g, "[yol]")
+    .replace(/[A-Za-z]:[\\\/][^\s,;\"']*/g, "[yol]")
+    .replace(/(?:^|(?<=[\s,;\"'=(]))\/(?:[\w.-]+\/)+[\w.-]*/g, "[yol]")
     .replace(/[\w.-]+\.(?:png|jpe?g|webp|heic|bmp|tiff?|json|onnx|safetensors)\b/gi, "[dosya]")
+    .replace(/([?&](?:token|secret|key|pairing|auth|cookie|password)=[^&\s]*)/gi, "[gizli]")
     .slice(0, MAX_VALUE);
 }
 

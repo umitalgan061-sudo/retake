@@ -46,7 +46,7 @@ import { readDenseCandidates } from "./src/dense-head-bank.js";
 import { FACE_SHAPE_VERSION, describeShapePlan, mapShapeSample, planShapeWarp, shapeSampleFromMesh, summarizeFaceShape3d } from "./src/face-shape.js";
 import {
   DEFAULT_QUALITY_DEPTH, QUALITY_DEPTHS, QUALITY_DEPTH_STORAGE_KEY,
-  depthLabel, depthMinutes, depthTimeoutMs, describeDepthDuration, normalizeDepth, requestedDepth
+  depthLabel, depthMinutes, describeDepthDuration, normalizeDepth, requestedDepth
 } from "./src/depth.js";
 import { describePortraitEdit, buildDiagnosticReport, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -2404,10 +2404,10 @@ const JOB_POLL_INTERVAL_MS = 1500;
 
 // The engine works on the swap as a background job and reports its real stage,
 // so a long run never depends on a single open connection.
-async function waitForEngineJob(jobId, total, timeoutMs = depthTimeoutMs("standard")) {
-  const deadline = Date.now() + timeoutMs;
+async function waitForEngineJob(jobId, total) {
+  // Wait for the real engine outcome; quality estimates are not deadlines.
   let failures = 0;
-  while (Date.now() < deadline) {
+  while (true) {
     await new Promise((resolve) => window.setTimeout(resolve, JOB_POLL_INTERVAL_MS));
     let job;
     try {
@@ -2434,7 +2434,6 @@ async function waitForEngineJob(jobId, total, timeoutMs = depthTimeoutMs("standa
     );
     if (job.status === "done") return;
   }
-  throw new Error(`İşlem ${Math.round(timeoutMs / 60000)} dakika içinde tamamlanmadı.`);
 }
 
 async function runFaceFusionEdit(options = {}) {
@@ -2588,7 +2587,7 @@ async function runFaceFusionEdit(options = {}) {
     }
     if (response.status === 202) {
       const accepted = await response.json();
-      await waitForEngineJob(accepted.job_id, accepted.total || 4, depthTimeoutMs(qualityDepth, ultraDepths));
+      await waitForEngineJob(accepted.job_id, accepted.total || 4);
       response = await engineFetch("/api/jobs/" + encodeURIComponent(accepted.job_id) + "/result");
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));

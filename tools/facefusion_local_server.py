@@ -156,7 +156,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261206-r23"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261207-r24"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -565,7 +565,7 @@ def verify_reference_identity(facefusion_dir: Path, reference_paths: list[Path])
     try:
         completed = subprocess.run(
             command, cwd=str(facefusion_dir), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=1800, check=False, **subprocess_options()
+            encoding="utf-8", errors="replace", timeout=None, check=False, **subprocess_options()
         )
     except subprocess.TimeoutExpired as error:
         def decode_output(value: object) -> str:
@@ -577,7 +577,7 @@ def verify_reference_identity(facefusion_dir: Path, reference_paths: list[Path])
             decode_output(error.stdout) + "\n" + decode_output(error.stderr)
         )
         raise IdentityVerificationError(
-            "ArcFace 25 referans ön kontrolü 30 dakika içinde tamamlanamadı. " + detail
+            "ArcFace referans ön kontrolü tamamlanamadı. " + detail
         ) from error
 
     marker = "RETAKE_IDENTITY_REPORT="

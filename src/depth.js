@@ -3,11 +3,17 @@
 // level only measures more candidates (longer variant search, a refinement
 // around the winner, more realism finalists).
 
+/** Storage key used to persist the selected quality depth. */
 export const QUALITY_DEPTH_STORAGE_KEY = "retake.qualityDepth";
+/** Default depth when the user has not chosen one. */
 export const DEFAULT_QUALITY_DEPTH = "deep";
-// The engine's own default for clients that send nothing (seven minutes).
+/** Engine's internal fallback when a client does not specify a depth. */
 export const ENGINE_DEFAULT_DEPTH = "standard";
 
+/** All supported quality depths.
+ *  Each entry contains a label for UI, an approximate minute range, a timeout in seconds
+ *  and a short description.
+ */
 export const QUALITY_DEPTHS = Object.freeze({
   standard: Object.freeze({
     label: "Standart",
@@ -29,45 +35,74 @@ export const QUALITY_DEPTHS = Object.freeze({
   })
 });
 
+/**
+ * Normalises a depth identifier.
+ * Returns a valid depth name, falling back to the provided `fallback` (or the
+ * library default) when `value` is not a recognised string.
+ */
 export function normalizeDepth(value, fallback = DEFAULT_QUALITY_DEPTH) {
   const isValid = (v) => typeof v === "string" && Object.hasOwn(QUALITY_DEPTHS, v);
-  return isValid(value) ? value : (isValid(fallback) ? fallback : DEFAULT_QUALITY_DEPTH);
+  if (isValid(value)) return value;
+  return isValid(fallback) ? fallback : DEFAULT_QUALITY_DEPTH;
 }
 
-// What the browser asks for: an engine without depth support always gets the
-// seven-minute search, and a self-test benchmark stays comparable.
+/**
+ * Determines which depth the browser should request.
+ * If the engine does not support depth, or we are in benchmark mode, the engine's
+ * own default (`ENGINE_DEFAULT_DEPTH`) is used.
+ */
 export function requestedDepth(preferred, { supported = false, benchmark = false } = {}) {
   if (!supported || benchmark) return ENGINE_DEFAULT_DEPTH;
   return normalizeDepth(preferred);
 }
 
-// Engine health may describe its depths; trust only sane values.
+/** Returns the depth information from the health object, if present. */
 function engineDepth(health, depth) {
   const entry = health && typeof health === "object" ? health[depth] : null;
   return entry && typeof entry === "object" ? entry : null;
 }
 
+/**
+ * Returns a safe copy of the minute range for a given depth.
+ * Prefer values reported by the engine health (if they look sane), otherwise fall
+ * back to the static configuration.
+ */
 export function depthMinutes(depth, health = null) {
   const engine = engineDepth(health, depth);
   const minutes = engine?.expected_minutes;
-  if (Array.isArray(minutes) && minutes.length === 2 && minutes.every((value) => Number.isInteger(value) && value > 0 && value < 600) && minutes[0] <= minutes[1]) {
+  if (
+    Array.isArray(minutes) &&
+    minutes.length === 2 &&
+    minutes.every((v) => Number.isInteger(v) && v > 0 && v < 600) &&
+    minutes[0] <= minutes[1]
+  ) {
     return [...minutes];
   }
   const normalized = normalizeDepth(depth, ENGINE_DEFAULT_DEPTH);
   return [...QUALITY_DEPTHS[normalized].minutes];
 }
 
+/**
+ * Computes a timeout in milliseconds for a given depth.
+ * Uses the engine‑reported timeout when it is present and within a reasonable
+ * range (10 min – 6 h). Otherwise the static configuration is used.
+ */
 export function depthTimeoutMs(depth, health = null) {
-  const fallback = QUALITY_DEPTHS[normalizeDepth(depth, ENGINE_DEFAULT_DEPTH)].timeoutSeconds;
-  const engine = Number(engineDepth(health, depth)?.client_timeout_seconds);
-  const seconds = Number.isFinite(engine) && engine >= 10 * 60 && engine <= 6 * 60 * 60 ? Math.max(engine, fallback) : fallback;
+  const fallbackSeconds = QUALITY_DEPTHS[normalizeDepth(depth, ENGINE_DEFAULT_DEPTH)].timeoutSeconds;
+  const engineSeconds = Number(engineDepth(health, depth)?.client_timeout_seconds);
+  const seconds =
+    Number.isFinite(engineSeconds) && engineSeconds >= 10 * 60 && engineSeconds <= 6 * 60 * 60
+      ? Math.max(engineSeconds, fallbackSeconds)
+      : fallbackSeconds;
   return seconds * 1000;
 }
 
+/** Returns the UI label for a depth (always safe). */
 export function depthLabel(depth) {
   return QUALITY_DEPTHS[normalizeDepth(depth, ENGINE_DEFAULT_DEPTH)].label;
 }
 
+/** Human‑readable description of the expected duration for a depth. */
 export function describeDepthDuration(depth, health = null) {
   const [low, high] = depthMinutes(depth, health);
   return `${depthLabel(depth)} · yaklaşık ${low}–${high} dakika`;

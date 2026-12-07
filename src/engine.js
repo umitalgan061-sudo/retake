@@ -100,7 +100,6 @@ export function formatRemaining(seconds) {
 }
 
 /** mm:ss for the wait counter. */
-/** mm:ss for the wait counter. */
 export function formatElapsed(seconds) {
   if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return "00:00";
   const total = Math.max(0, Math.floor(Number(seconds)));

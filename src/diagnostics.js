@@ -23,6 +23,7 @@ export function scrub(value) {
     .replace(/(?:^|(?<=[\s,;\"'=(]))\/(?:[\w.-]+\/)+[\w.-]*/g, "[yol]")
     .replace(/[\w.-]+\.(?:png|jpe?g|webp|heic|bmp|tiff?|json|onnx|safetensors)\b/gi, "[dosya]")
     .replace(/([?&](?:token|secret|key|pairing|auth|cookie|password)=[^&\s]*)/gi, "[gizli]")
+    .replace(/(?:^|[\s,;(])(?:token|secret|key|pairing|auth|cookie|password)\s*[:=]\s*[^\s,;)]+/gi, "[gizli]")
     .slice(0, MAX_VALUE);
 }
 

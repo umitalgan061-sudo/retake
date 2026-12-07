@@ -30,14 +30,15 @@ export const QUALITY_DEPTHS = Object.freeze({
 });
 
 export function normalizeDepth(value, fallback = DEFAULT_QUALITY_DEPTH) {
-  return typeof value === "string" && Object.hasOwn(QUALITY_DEPTHS, value) ? value : fallback;
+  const validFallback = Object.hasOwn(QUALITY_DEPTHS, fallback) ? fallback : ENGINE_DEFAULT_DEPTH;
+  return typeof value === "string" && Object.hasOwn(QUALITY_DEPTHS, value) ? value : validFallback;
 }
 
 // What the browser asks for: an engine without depth support always gets the
 // seven-minute search, and a self-test benchmark stays comparable.
 export function requestedDepth(preferred, { supported = false, benchmark = false } = {}) {
   if (!supported || benchmark) return ENGINE_DEFAULT_DEPTH;
-  return normalizeDepth(preferred);
+  return normalizeDepth(preferred, ENGINE_DEFAULT_DEPTH);
 }
 
 // Engine health may describe its depths; trust only sane values.

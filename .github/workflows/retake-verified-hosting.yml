@@ -70,25 +70,50 @@ jobs:
           else
             echo "matched=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Check existing deployment credential
-        id: credential
+      - name: Validate deployment credential without exposing it
         if: steps.current.outputs.current == 'true' && steps.live.outputs.matched == 'false'
         env:
           FIREBASE_CREDENTIAL: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROJELERIM_8FECD }}
         shell: bash
         run: |
-          if [ -z "$FIREBASE_CREDENTIAL" ]; then
-            echo "::error::Firebase Hosting authorization not configured in this repository. No deployment attempted."
-            exit 1
-          fi
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          raw = os.environ.get("FIREBASE_CREDENTIAL", "").strip()
+          def parse(value):
+              try:
+                  obj = json.loads(value)
+                  if isinstance(obj, str):
+                      obj = json.loads(obj)
+                  return obj if isinstance(obj, dict) else None
+              except (ValueError, TypeError):
+                  return None
+          obj = parse(raw)
+          if obj is None:
+              try:
+                  obj = parse(base64.b64decode(raw, validate=True).decode("utf-8"))
+              except (ValueError, UnicodeError):
+                  pass
+          if (not isinstance(obj, dict) or obj.get("type") != "service_account"
+              or obj.get("project_id") != "projelerim-8fecd"
+              or not isinstance(obj.get("client_email"), str)
+              or not isinstance(obj.get("private_key"), str)
+              or not obj["private_key"].startswith("-----BEGIN PRIVATE KEY-----")):
+              raise SystemExit("::error::Invalid Firebase service-account credential. Replace FIREBASE_SERVICE_ACCOUNT_PROJELERIM_8FECD with the complete authorized service-account JSON (or its base64 encoding).")
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "retake-firebase-service-account.json"
+          fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+          with os.fdopen(fd, "w", encoding="utf-8") as out:
+              json.dump(obj, out)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
+              out.write(f"GOOGLE_APPLICATION_CREDENTIALS={path}\n")
+          PY
       - name: Deploy only Retake Hosting
         if: steps.current.outputs.current == 'true' && steps.live.outputs.matched == 'false'
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PROJELERIM_8FECD }}
-          projectId: projelerim-8fecd
-          target: retake06
-          channelId: live
+        run: npx --yes firebase-tools@15.38.1 deploy --only hosting:retake06 --project projelerim-8fecd --non-interactive
+      - name: Remove temporary deployment credential
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/retake-firebase-service-account.json"
       - name: Verify live files after deploy
         if: steps.current.outputs.current == 'true' && steps.live.outputs.matched == 'false'
         run: python3 tools/verify_live_hosting.py

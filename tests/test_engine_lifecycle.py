@@ -96,3 +96,30 @@ class UpdateScriptContractTest(unittest.TestCase):
         self.assertIn("if (-not $verified) { throw",body)
         managed=script.split("Push-Location $Root",1)[1]
         self.assertLess(managed.index("Managed Retake engine verified"),managed.index("Publish-VerifiedRetakeWeb"))
+
+
+class LongRenderContractTest(unittest.TestCase):
+    def test_render_subprocesses_have_no_elapsed_time_limit(self):
+        import ast
+        source = Path(srv.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        names = {"run_facefusion", "run_face_enhancer", "verify_reference_identity"}
+        for fn in tree.body:
+            if isinstance(fn, ast.FunctionDef) and fn.name in names:
+                calls = [node for node in ast.walk(fn) if isinstance(node, ast.Call)
+                         and isinstance(node.func, ast.Attribute) and node.func.attr == "run"
+                         and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"]
+                self.assertTrue(calls, fn.name)
+                for call in calls:
+                    timeout = next((kw.value for kw in call.keywords if kw.arg == "timeout"), None)
+                    self.assertTrue(timeout is None or isinstance(timeout, ast.Constant) and timeout.value is None, fn.name)
+                names.remove(fn.name)
+        self.assertFalse(names)
+
+    def test_browser_waits_for_actual_job_outcome(self):
+        source = (Path(srv.__file__).resolve().parents[1] / "app.js").read_text(encoding="utf-8")
+        body = source.split("async function waitForEngineJob(", 1)[1].split("async function runFaceFusionEdit(", 1)[0]
+        self.assertIn("while (true)", body)
+        self.assertNotIn("deadline", body.replace("quality estimates are not deadlines", ""))
+        self.assertIn('job.status === "done"', body)
+        self.assertIn('job.status === "error"', body)

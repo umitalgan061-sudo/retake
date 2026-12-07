@@ -100,7 +100,9 @@ export function formatRemaining(seconds) {
 }
 
 /** mm:ss for the wait counter. */
+/** mm:ss for the wait counter. */
 export function formatElapsed(seconds) {
-  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) return "00:00";
+  const total = Math.max(0, Math.floor(Number(seconds)));
   return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0");
 }

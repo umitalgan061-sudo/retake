@@ -30,7 +30,8 @@ export const QUALITY_DEPTHS = Object.freeze({
 });
 
 export function normalizeDepth(value, fallback = DEFAULT_QUALITY_DEPTH) {
-  return typeof value === "string" && Object.hasOwn(QUALITY_DEPTHS, value) ? value : fallback;
+  const isValid = (v) => typeof v === "string" && Object.hasOwn(QUALITY_DEPTHS, v);
+  return isValid(value) ? value : (isValid(fallback) ? fallback : DEFAULT_QUALITY_DEPTH);
 }
 
 // What the browser asks for: an engine without depth support always gets the
@@ -50,9 +51,10 @@ export function depthMinutes(depth, health = null) {
   const engine = engineDepth(health, depth);
   const minutes = engine?.expected_minutes;
   if (Array.isArray(minutes) && minutes.length === 2 && minutes.every((value) => Number.isInteger(value) && value > 0 && value < 600) && minutes[0] <= minutes[1]) {
-    return minutes;
+    return [...minutes];
   }
-  return QUALITY_DEPTHS[normalizeDepth(depth, ENGINE_DEFAULT_DEPTH)].minutes;
+  const normalized = normalizeDepth(depth, ENGINE_DEFAULT_DEPTH);
+  return [...QUALITY_DEPTHS[normalized].minutes];
 }
 
 export function depthTimeoutMs(depth, health = null) {

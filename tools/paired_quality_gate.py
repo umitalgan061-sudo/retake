@@ -26,6 +26,11 @@ def load_pixels(path, mode):
             raise ValueError("image pixel limit")
         return np.asarray(image.convert(mode))
 
+def binary_mask(pixels):
+    if pixels.ndim != 2 or not np.all((pixels == 0) | (pixels == 255)):
+        raise ValueError("mask must contain only binary 0/255 pixels")
+    return pixels == 255
+
 def outside_error(original, output, mask):
     if original.shape!=output.shape or original.ndim!=3 or original.shape[2]!=3 or mask.shape!=original.shape[:2]:
         raise ValueError("geometry mismatch")
@@ -103,7 +108,7 @@ def evaluate(cases_dir, original_dir, dense_dir, facefusion_dir, *, embed=None):
     measured=[]
     for case in paths:
         target=load_pixels(case["target"],"RGB")
-        mask=load_pixels(case["mask"],"L")>=128
+        mask=binary_mask(load_pixels(case["mask"],"L"))
         baseline=load_pixels(case["baseline"],"RGB")
         candidate=load_pixels(case["candidate"],"RGB")
         bm,bc=outside_error(target,baseline,mask)

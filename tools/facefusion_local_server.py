@@ -110,7 +110,6 @@ REALISM_STAGE = 5
 SCORING_STAGE = 6
 # A realism render may cost at most this much ArcFace similarity to be used.
 REALISM_MAX_IDENTITY_LOSS = 0.004
-REALISM_TIMEOUT_SECONDS = 900
 # (tone harmonization, shading cap) per compositing variant; the first is the
 # most seamless. Measured on the user's photos (ArcFace to the references):
 # 0.9 -> 0.743, 0.6 -> 0.765, 0.35 -> 0.782, borders invisible in all three.
@@ -736,7 +735,9 @@ def run_facefusion(
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=900,
+        # Face rendering may legitimately take longer than 15 minutes.
+        # Do not terminate it solely because of elapsed time.
+        timeout=None,
         check=False, **subprocess_options()
     )
     if completed.returncode == 0 and output_path.is_file() and output_path.stat().st_size > 0:
@@ -817,7 +818,7 @@ def run_face_enhancer(
     ]
     completed = subprocess.run(
         command, cwd=str(facefusion_dir), capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=900, check=False, **subprocess_options()
+        encoding="utf-8", errors="replace", timeout=None, check=False, **subprocess_options()
     )
     if completed.returncode != 0 or not output_path.is_file() or output_path.stat().st_size <= 0:
         raise RuntimeError(
@@ -1119,7 +1120,7 @@ def run_realism(
     try:
         completed = subprocess.run(
             command, cwd=str(worker.parent), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=REALISM_TIMEOUT_SECONDS, check=False, **subprocess_options()
+            encoding="utf-8", errors="replace", timeout=None, check=False, **subprocess_options()
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         print(f"[Gerçekçilik] Çalıştırılamadı: {error}", flush=True)

@@ -2670,6 +2670,7 @@ def process_swap(
             "X-Retake-Portrait-Edit": "accepted" if portrait_used else "off",
             "X-Retake-Quality-Revision": QUALITY_PIPELINE_REVISION,
             "X-Retake-Identity-Pixel-Scope": "visible-engine-crop",
+            "X-Retake-PNG-Verification": "lossless-engine-roundtrip",
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
             'X-Retake-Self-Fidelity': (f"ssim:{self_test['ssim']:.4f},deltaE:{self_test['delta_e']:.3f}" if self_test else ""),
             'X-Retake-Neck-Status': neck_status,

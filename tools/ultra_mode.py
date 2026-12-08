@@ -459,15 +459,20 @@ def extra_search_reason(headers, depth_name):
         return ""
     # Treat missing evidence as unknown, not an artificial quality deficit.
     natural = naturalness_from_headers(headers)
-    if natural is not None and (natural < 85 or depth_name == "max"):
-        checks = naturalness_checks(headers)
-        if checks:
-            weakest = min(checks, key=checks.get)
-            if checks[weakest] < 80:
-                return weakest
+    checks = naturalness_checks(headers)
+    if natural is not None and natural < 85 and checks:
+        weakest = min(checks, key=checks.get)
+        if checks[weakest] < 80:
+            return weakest
     appearance = reference_appearance_from_headers(headers)
     if appearance is not None and appearance < .75:
         return "reference-appearance"
+    # A high aggregate can hide low grain. Preserve the established lower
+    # face priority and use the measured weakest component for max mode.
+    if depth_name == "max" and natural is not None and checks:
+        weakest = min(checks, key=checks.get)
+        if checks[weakest] < 80:
+            return weakest
     return ""
 
 

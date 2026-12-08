@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from tools.paired_quality_gate import outside_error, compare_scores, binary_mask
+from tools.paired_quality_gate import outside_error, compare_scores, binary_mask, nearby_outside_error
 
 def row(**kw):
     return dict(baselineIdentity=.75,candidateIdentity=.77,
@@ -17,7 +17,7 @@ class PairedQualityGateTest(unittest.TestCase):
             binary_mask(np.zeros((2,2,3),dtype=np.uint8))
     def test_mask_protects_outside_pixels(self):
         a=np.zeros((10,10,3),dtype=np.uint8); b=a.copy()
-        m=np.zeros((10,10),dtype=bool);m[2:6,2:6]=True
+        m=np.zeros((10,10),dtype=bool);m[1:9,1:9]=True
         b[m]=255
         self.assertEqual(outside_error(a,b,m),(0,0))
         b[0,0]=255
@@ -25,6 +25,21 @@ class PairedQualityGateTest(unittest.TestCase):
         self.assertGreater(mean,0)
         self.assertGreater(frac,0)
         with self.assertRaises(ValueError):outside_error(a,b,np.ones((10,10),dtype=bool))
+    def test_small_mask_and_local_leak(self):
+        a=np.zeros((1000,1500,3),dtype=np.uint8); b=a.copy()
+        mask=np.zeros(a.shape[:2],dtype=bool); mask[300:390,700:780]=True
+        self.assertLess(mask.mean(),.01)
+        b[mask]=200
+        self.assertEqual(outside_error(a,b,mask),(0,0))
+        b[299,700:780]=200
+        global_mean,_=outside_error(a,b,mask)
+        ring_mean,_=nearby_outside_error(a,b,mask)
+        self.assertGreater(ring_mean,global_mean*10)
+        with self.assertRaises(ValueError):
+            outside_error(a,b,np.zeros_like(mask))
+        tiny=mask.copy(); tiny[:]=False; tiny[0,0]=True
+        with self.assertRaises(ValueError): outside_error(a,b,tiny)
+
     def test_improvement_is_not_automatic_activation(self):
         report=compare_scores([row() for _ in range(8)])
         self.assertTrue(report["numericalGatePassed"])

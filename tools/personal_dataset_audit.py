@@ -85,10 +85,17 @@ def audit(original_dir,dense_dir,validation_dir=None,limit=12):
             if h in hashes: raise ValueError("duplicate training/validation source")
             hashes.add(h); holdout.append(p)
             if len(holdout)>100: raise ValueError("too many validation images")
+        if holdout:
+            try:
+                from .visual_duplicate import reject_visual_overlap
+            except ImportError:
+                from visual_duplicate import reject_visual_overlap
+            all_dense=[Path(dense_dir)/e["file"] for e in dense_manifest["entries"]]
+            reject_visual_overlap(holdout,primary+all_dense)
     return {"primary":len(primary),"supplementalCandidates":len(supplemental),
             "validationCount":len(holdout),"validationReady":False,
             "needsIndependentSessionConfirmation":True,"needsIdentityAndFaceChecks":True,
-            "exactDuplicateCheckPassed":True,"trainingStarted":False}
+            "exactDuplicateCheckPassed":True,"visualDuplicateCheckPassed":bool(holdout),"trainingStarted":False}
 
 def main():
     root=Path(__file__).resolve().parents[1]

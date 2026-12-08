@@ -64,7 +64,13 @@ def encode_preblended_result(target_path: Path, composite_path: Path) -> bytes:
     ok, encoded = cv2.imencode(".png", result)
     if not ok:
         raise OSError("Kayıpsız kompozisyon PNG kodlanamadı.")
-    return encoded.tobytes()
+    # The actual bytes returned over HTTP must decode to the exact verified
+    # preblended BGRA. This adds no extra ArcFace inference.
+    payload = encoded.tobytes()
+    decoded = cv2.imdecode(np.frombuffer(payload,dtype=np.uint8),cv2.IMREAD_UNCHANGED)
+    if decoded is None or decoded.shape != result.shape or not np.array_equal(decoded,result):
+        raise OSError("Teslim PNG pikselleri doğrulanamadı.")
+    return payload
 
 
 def prepare_small_face_inference(model_path: Path, bounds: dict, variation: int, temp_dir: Path):

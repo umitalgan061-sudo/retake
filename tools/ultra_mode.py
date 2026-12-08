@@ -463,14 +463,13 @@ def max_realism_converged(headers, peak, attempts, stale_attempts):
             and min(checks.values())>=85 and natural is not None and natural>=92
             and detail is not None and detail>=.85 and appearance is not None and appearance>=.80)
 
-def extra_search_reason(headers, depth_name):
+def extra_search_reason(headers, depth_name, *, visual_first=False):
     """Aspirations schedule work; they never override candidate acceptance."""
     if verified_candidate_score(headers) is None:
         return ""
-    if needs_extra_finalist(headers):
-        return "identity"
-    if depth_name not in ("deep", "max"):
-        return ""
+    identity = "identity" if needs_extra_finalist(headers) else ""
+    if depth_name not in ("deep", "max") or (identity and not visual_first):
+        return identity
     # Treat missing evidence as unknown, not an artificial quality deficit.
     natural = naturalness_from_headers(headers)
     checks = naturalness_checks(headers)
@@ -485,7 +484,26 @@ def extra_search_reason(headers, depth_name):
     # face priority and use the measured weakest component for max mode.
     if depth_name == "max" and natural is not None and checks.get("grain",100)<80:
         return "grain"
-    return ""
+    return identity
+
+
+def visual_refinement_base(records, incumbent, peak, winner, reason):
+    """Find a verified near-tie with a measured gain in the weak region."""
+    if reason == "reference-appearance":
+        metric, gain = reference_appearance_from_headers, .04
+    else:
+        metric, gain = lambda headers: naturalness_checks(headers).get(reason), 4
+    baseline = metric(incumbent)
+    if baseline is None:
+        return None
+    alternatives = []
+    for (variation, _), headers in records:
+        if variation == winner or not max_peak_acceptable(headers, peak):
+            continue
+        value = metric(headers)
+        if value is not None and value >= baseline + gain:
+            alternatives.append((value, verified_candidate_score(headers), variation))
+    return max(alternatives)[2] if alternatives else None
 
 
 def choose_extra_variations(round_scores, winner_round, count=ULTRA_EXTRA_FINALISTS, fallback=None):
@@ -847,7 +865,7 @@ def advance_finishing_floor(previous, accepted, reference_level, original=None):
 
 
 def plan_extra_spec(round_scores, winner_spec, grid, records, attempted, editor_attempted,
-                    schedule, local_only, has_editor, local_attempted=None):
+                    schedule, local_only, has_editor, local_attempted=None, *, preferred_base=None):
     """Choose genuinely new work; distinguish an editor pass from a local pass.
 
     First spend local-only time on an unseen grid or refinement. An editor
@@ -875,6 +893,9 @@ def plan_extra_spec(round_scores, winner_spec, grid, records, attempted, editor_
     # verified model/geometry base rather than stopping prematurely.
     bases=[winner]+sorted((v for v in round_scores if v!=winner),
                           key=lambda v: round_scores[v], reverse=True)
+    if preferred_base in bases and preferred_base != winner:
+        bases.remove(preferred_base)
+        bases.insert(0, preferred_base)
     for base in bases:
         seen=[grid[v] if p is None else p for (v,p),_ in records if v==base]
         seen.extend(grid[v] if p is None else p for v,p in attempted | local_attempted if v==base)

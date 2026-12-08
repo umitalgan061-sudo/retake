@@ -214,3 +214,15 @@ test("Max reports repeated work and a managed worker failure without hiding the 
   assert.match(report, /görsel üretimi; bu işte yeniden denenmedi/);
   assert.match(report, /arama hedefinin altında kaldı/);
 });
+
+
+test("a finalist blend pass and the delivered realism edit are reported distinctly", () => {
+  const report = buildDiagnosticReport({headers: {
+    "x-retake-realism-status": "local-winner",
+    "x-retake-realism-finalist-statuses": "accepted,duplicate-input",
+    "x-retake-realism-worker": "timeouts:1,recovered:2,duplicate-skips:1"
+  }});
+  assert.match(report, /yerel aday kazandı/);
+  assert.match(report, /birleştirme kontrolünü geçti, tekrar atlandı/);
+  assert.match(report, /1 zaman aşımı · 2 kurtarılan aday · 1 tekrar atlandı/);
+});

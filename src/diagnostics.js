@@ -13,7 +13,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261208-r28";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261208-r29";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -125,6 +125,18 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const failure = headers["x-retake-flux-failure"];
   if (Object.hasOwn(fluxFailure, failure)) {
     lines.push(`Yerel FLUX: ${fluxFailure[failure]}; bu işte yeniden denenmedi.`);
+  }
+  const worker = /^timeouts:(\d{1,2}),recovered:(\d{1,3}),duplicate-skips:(\d{1,2})$/.exec(
+    headers["x-retake-realism-worker"] || "");
+  if (worker && worker.slice(1).some(value => Number(value) > 0)) {
+    const [, timeouts, recovered, skipped] = worker;
+    lines.push(`Gerçekçilik süreci: ${timeouts} zaman aşımı · ${recovered} kurtarılan aday · ${skipped} tekrar atlandı.`);
+  }
+  const realismStop = headers["x-retake-ultra-realism-stop"];
+  if (realismStop === "worker-launch-error") {
+    lines.push("Yerel gerçekçilik süreci başlatılamadı. İş diğer adaylarla sürdü.");
+  } else if (realismStop === "worker-crash") {
+    lines.push("Yerel gerçekçilik süreci rapor üretemeden kapandı. İş diğer adaylarla sürdü.");
   }
   const realism = describeRealismDiagnostics(headers);
   if (realism) lines.push(realism);
@@ -325,7 +337,7 @@ export function describeIdentityScoreCache(value) {
 
 export function describeRealismDiagnostics(headers) {
   const labels = {"accepted":"seçildi", "local-winner":"yerel aday kazandı",
-    "not-attempted":"denenmedi", "not-configured":"kurulu değil", "no-output":"çıktı yok",
+    "not-attempted":"denenmedi", "not-configured":"kurulu değil","duplicate-input":"tekrar atlandı", "no-output":"çıktı yok",
     "quality-rejected":"görsel kalite kontrolünde elendi", "identity-rejected":"kimlik kontrolünde elendi",
     "merge-rejected":"birleştirme kontrolünde elendi", "finalist-error":"finalist hatası", "unknown":"bilinmiyor"};
   const status = headers["x-retake-realism-status"];
@@ -339,7 +351,7 @@ export function describeRealismDiagnostics(headers) {
   count("x-retake-realism-merge-attempts","birleştirme denemesi");
   const statuses = String(headers["x-retake-realism-finalist-statuses"]||"").split(",").filter(Boolean);
   if (statuses.length && statuses.length <= 24 && statuses.every(v=>Object.hasOwn(labels,v)))
-    rows.push("finalistler: "+statuses.map(v=>labels[v]).join(", "));
+    rows.push("finalistler: "+statuses.map(v=>v === "accepted" ? "birleştirme kontrolünü geçti" : labels[v]).join(", "));
   return rows.join(" · ");
 }
 
@@ -350,6 +362,7 @@ export function describePortraitEdit(status, provider, count) {
     "quality-rejected": "kalite kontrolünde elendi",
     "finalist-not-selected": "başka bir finalist seçildi",
     "editor-error": "düzenleyici yanıtı alınamadı",
+    "worker-skipped": "yerel süreç hatasından sonra atlandı",
     unavailable: "yeterli referans bulunamadı",
     "no-mesh": "hedef yüz noktaları ölçülemedi",
     "not-attempted": "denenmedi"

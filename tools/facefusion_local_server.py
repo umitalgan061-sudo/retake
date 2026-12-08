@@ -48,7 +48,7 @@ try:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -82,7 +82,7 @@ except ImportError:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -166,7 +166,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r28"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r29"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -1091,6 +1091,37 @@ def choose_composite(
     return path
 
 
+REALISM_WORKER_TIMEOUT_SECONDS = 15 * 60
+
+
+def realism_checkpoint(output_dir):
+    checkpoint = output_dir / "checkpoint.json"
+    try:
+        if not checkpoint.is_file() or checkpoint.stat().st_size > 64 * 1024:
+            return []
+        report = json.loads(checkpoint.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(report, dict) or report.get("ok") is not True:
+        return []
+    return validated_realism_outputs(report, output_dir)
+
+
+def reserve_realism_input(state, probe, bounds, centroid, landmarks, seed):
+    """Allow independent seeds on identical inputs while bounding repeated work."""
+    import hashlib
+
+    context = json.dumps([bounds, centroid, landmarks], separators=(",", ":")).encode("utf-8")
+    key = (hashlib.sha256(probe.read_bytes()).digest(), hashlib.sha256(context).digest())
+    seeds = state["seeds"].setdefault(key, set())
+    effective_seed = REALISM_SEED_BASE if seed is None else seed
+    if effective_seed in seeds or len(seeds) >= 2:
+        state["duplicate_skips"] += 1
+        return False
+    seeds.add(effective_seed)
+    return True
+
+
 def run_realism(
     realism: dict[str, Any],
     final_output: Path,
@@ -1099,7 +1130,8 @@ def run_realism(
     centroid: list[float],
     temp_dir: Path,
     landmarks: list[list[float]] | None = None,
-    seed_base: int | None = None
+    seed_base: int | None = None,
+    job_state: dict | None = None
 ) -> list[Path]:
     """Render photographic versions of the face in the realism environment.
 
@@ -1124,16 +1156,27 @@ def run_realism(
     if isinstance(seed_base, int) and not isinstance(seed_base, bool) and seed_base != REALISM_SEED_BASE:
         # Another finalist: different diffusion seeds, same plans and gates.
         command += ["--seed-base", str(seed_base)]
-    # Diffusion needs the GPU memory the ArcFace server holds; it restarts
-    # on the next measurement.
+    output_dir = temp_dir / "realism"
+    # Diffusion needs the GPU memory the ArcFace server holds.
     release_identity_scorer()
     try:
         completed = subprocess.run(
             command, cwd=str(worker.parent), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=None, check=False, **subprocess_options()
+            encoding="utf-8", errors="replace", timeout=REALISM_WORKER_TIMEOUT_SECONDS,
+            check=False, **subprocess_options()
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        print(f"[Gerçekçilik] Çalıştırılamadı: {error}", flush=True)
+    except subprocess.TimeoutExpired:
+        outputs = realism_checkpoint(output_dir)
+        if job_state is not None:
+            job_state["timeouts"] += 1
+            job_state["recovered"] += len(outputs)
+            job_state["disabled"] = "timeout"
+        print(f"[Gerçekçilik] Süre sınırı doldu; {len(outputs)} ara aday kalite kontrolüne alınacak.", flush=True)
+        return outputs
+    except OSError:
+        if job_state is not None:
+            job_state["disabled"] = "launch-error"
+        print("[Gerçekçilik] Yerel süreç başlatılamadı.", flush=True)
         return []
     marker = "RETAKE_REALISM_REPORT="
     report = None
@@ -1144,11 +1187,14 @@ def run_realism(
             except json.JSONDecodeError:
                 report = None
             break
-    if completed.returncode != 0 or not isinstance(report, dict) or report.get("ok") is not True:
-        detail = (completed.stderr or completed.stdout or "").strip().splitlines()[-3:]
-        print(f"[Gerçekçilik] Başarısız (kod {completed.returncode}): {' | '.join(detail)}", flush=True)
-        return []
-    outputs = validated_realism_outputs(report, temp_dir / "realism")
+    if not isinstance(report, dict) or completed.returncode != 0 or report.get("ok") is not True:
+        outputs = realism_checkpoint(output_dir)
+        if job_state is not None and not isinstance(report, dict):
+            job_state["disabled"] = "crash"
+            job_state["recovered"] += len(outputs)
+        print(f"[Gerçekçilik] Süreç sonuç veremedi (kod {completed.returncode}); {len(outputs)} ara aday.", flush=True)
+        return outputs
+    outputs = validated_realism_outputs(report, output_dir)
     print(
         f"[Gerçekçilik] {len(outputs)} sürüm üretildi ({report.get('device')}, "
         f"{'kişisel model' if report.get('personal') else 'genel model + kimlik'}, "
@@ -2222,6 +2268,7 @@ def process_swap(
             nonlocal visual_current, appearance_current
             visual_current, appearance_current = finishing_measurements[candidate_path]
             finishing_measurements.clear()
+        allow_render = True
         if realism and centroid and verified_probe is not None:
             progress(REALISM_STAGE)
             # Score-visible probe is immutable opaque RGB including untouched
@@ -2230,11 +2277,21 @@ def process_swap(
             if selected_identity == "head-fit":
                 render_landmarks = head_fitted_landmarks(
                     render_landmarks, metadata["faceBounds"], face_width_scale, face_height_scale)
-            renders = run_realism(
-                realism, verified_probe, target_path, metadata["faceBounds"], centroid, temp_dir,
-                render_landmarks,
-                **({"seed_base": metadata["realismSeedBase"]} if metadata.get("realismSeedBase") is not None else {})
-            )
+            seed = metadata.get("realismSeedBase")
+            realism_job = caches.get("realism_job")
+            if realism_job is not None:
+                allow_render = reserve_realism_input(realism_job, verified_probe, metadata["faceBounds"],
+                                                     centroid, render_landmarks, seed)
+            if allow_render:
+                options = {}
+                if seed is not None:
+                    options["seed_base"] = seed
+                if realism_job is not None:
+                    options["job_state"] = realism_job
+                renders = run_realism(
+                    realism, verified_probe, target_path, metadata["faceBounds"], centroid,
+                    temp_dir, render_landmarks, **options
+                )
             progress(SCORING_STAGE)
 
         # ArcFace alone can reward an uncanny, waxy, over-sharpened or clipped
@@ -2257,7 +2314,8 @@ def process_swap(
         acceptable_scores = score_visible(acceptable_renders) if acceptable_renders else []
         realism_ranked = ranked_realism_renders(result_similarity, acceptable_renders, acceptable_scores)
         realism_merge_attempts = 0
-        realism_status = ("not-configured" if not realism else "no-output" if not renders
+        realism_status = ("not-configured" if not realism else "duplicate-input" if not allow_render
+                          else "no-output" if not renders
                           else "quality-rejected" if not acceptable_renders
                           else "identity-rejected" if not realism_ranked else "merge-rejected")
         for render_path, render_similarity in realism_ranked:
@@ -2987,7 +3045,7 @@ def summarize_realism_attempts(winner, configured, reports):
     if not configured:
         return {}
     allowed = {"accepted", "no-output", "quality-rejected", "identity-rejected",
-               "merge-rejected", "finalist-error", "not-configured"}
+               "merge-rejected", "finalist-error", "not-configured", "duplicate-input"}
     statuses = [row.get("X-Retake-Realism-Status", "unknown") for row in reports]
     statuses = [value if value in allowed else "unknown" for value in statuses]
     def total(key):
@@ -3032,7 +3090,9 @@ def run_ultra_search(
     hold_seconds = 0.0
     score_cache = IdentityScoreCache()
     flux_job = {"failure": ""}
-    caches = {**(caches or {}), "identity_scores": score_cache, "managed_flux_job": flux_job}
+    realism_job = {"timeouts": 0, "recovered": 0, "disabled": "", "seeds": {}, "duplicate_skips": 0}
+    caches = {**(caches or {}), "identity_scores": score_cache,
+              "managed_flux_job": flux_job, "realism_job": realism_job}
     pass_cache = caches.get("passes")
     cache_start = pass_cache.describe() if hasattr(pass_cache, "describe") else None
     scorer_start = dict(IDENTITY_SCORER.stats) if IDENTITY_SCORER is not None else None
@@ -3307,6 +3367,14 @@ def run_ultra_search(
         realism_stop = 'budget-or-finalists'
         realism_stale = 0
         for position, spec in enumerate(specs):
+            if realism_job["disabled"]:
+                realism_stop = "worker-" + realism_job["disabled"]
+            active_editors = extra_editor_available()
+            has_portrait = portrait is not None and (portrait.proposal is not None
+                                                     or portrait.status == "not-attempted")
+            if (realism_job["disabled"] or not has_realism) and not active_editors and not has_portrait:
+                break
+            finalist_caches = {**caches, "realism": None} if realism_job["disabled"] else caches
             previous_result, previous_peak = best_result, peak_identity
             finalist_attempts += 1
             realism_finalists += 1
@@ -3323,7 +3391,7 @@ def run_ultra_search(
                     upgraded_image, upgraded_headers = process_swap(
                         facefusion_dir, pixel_boost, enhancer_enabled,
                         with_refinement(parsed, spec[0], spec[1], realism_seed=seed),
-                        lambda *_args, **_kwargs: None, caches
+                        lambda *_args, **_kwargs: None, finalist_caches
                     )
                 finally:
                     timing["realism"].append(clock() - step_started)
@@ -3376,11 +3444,15 @@ def run_ultra_search(
     extra_reasons = []
     if extra_search_reason(best_headers, depth.name):
         for _ in range(depth.extra_finalists):
-            reason = extra_search_reason(best_headers, depth.name)
+            visual_turn = depth.name == "max" and extra_reasons[-2:] == ["identity", "identity"]
+            reason = extra_search_reason(best_headers, depth.name, visual_first=visual_turn)
             if not reason or clock() - extra_started >= depth.extra_start_seconds:
                 break
-            plan = plan_extra_spec(round_scores,best_spec,FACE_SWAP_VARIATIONS,records,
-                                   extra_specs,editor_attempted,schedule,skip_flux_once or reason != "identity",extra_editor_available(),local_attempted)
+            preferred_base = (visual_refinement_base(records, best_headers, peak_identity, best_spec[0], reason)
+                              if visual_turn and reason != "identity" else None)
+            plan = plan_extra_spec(round_scores, best_spec, FACE_SWAP_VARIATIONS, records, extra_specs,
+                                   editor_attempted, schedule, skip_flux_once or reason != "identity",
+                                   extra_editor_available(), local_attempted, preferred_base=preferred_base)
             if plan is None:
                 break
             spec,local_only=plan
@@ -3626,7 +3698,9 @@ def run_ultra_search(
         "X-Retake-Ultra-Search-Budget": str(int(depth.search_seconds)),
         "X-Retake-Ultra-Refinements": f"{refine_wins}/{refine_attempts}",
         "X-Retake-Ultra-Realism-Finalists": str(realism_finalists),
-        "X-Retake-Ultra-Realism-Stop": realism_stop,
+        "X-Retake-Ultra-Realism-Stop": ("worker-" + realism_job["disabled"] if realism_job["disabled"] else realism_stop),
+        "X-Retake-Realism-Worker": (f"timeouts:{realism_job['timeouts']},recovered:{realism_job['recovered']},"
+                                  f"duplicate-skips:{realism_job['duplicate_skips']}"),
         "X-Retake-Ultra-Timing": format_ultra_timing(timing, judge_seconds, hold_seconds, clock() - started),
         "X-Retake-Engine-Stats": engine_stats(pass_cache, cache_start, scorer_start),
         "X-Retake-Identity-Score-Cache": f"hits:{score_cache.hits},measured:{score_cache.measured},failed:{score_cache.failed}",
@@ -3914,7 +3988,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-Ultra-Realism-Stop, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

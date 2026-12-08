@@ -433,3 +433,25 @@ class JobAndCacheTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class R30VisualExplorationTest(unittest.TestCase):
+    def test_high_aggregate_does_not_hide_weak_tone(self):
+        from tools.ultra_mode import extra_search_reason
+        h = {**score(.91), "X-Retake-Naturalness": "92",
+             "X-Retake-Identity-Photo-Level": ".89",
+             "X-Retake-Naturalness-Checks": "border=94,tone=73,grain=89,detail=99,light=99"}
+        self.assertEqual(extra_search_reason(h, "max"), "tone")
+        self.assertEqual(extra_search_reason(h, "standard"), "")
+
+    def test_max_exploration_reserves_weak_component_without_loosening_final_guard(self):
+        from tools.ultra_mode import identity_acceptable
+        base = {**score(.8447), "X-Retake-Identity-Photo-Level": ".8925",
+                "X-Retake-Naturalness-Checks": "border=70,tone=68,grain=79,detail=100,light=94"}
+        alternative = {**base, "X-Retake-Similarity": ".838",
+                       "X-Retake-Naturalness-Checks": "border=70,tone=79,grain=79,detail=100,light=94"}
+        records = [((0,None),base), ((1,None),{**base,"X-Retake-Similarity":".8446"}),
+                   ((2,None),alternative), ((3,None),{**alternative,"X-Retake-Similarity":".80"})]
+        self.assertEqual(finalist_specs(records,(0,None),.8447,3,protect_peak=True),
+                         [(0,None),(1,None),(2,None)])
+        self.assertFalse(identity_acceptable(alternative,.8447))

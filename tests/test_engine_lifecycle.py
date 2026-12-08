@@ -122,4 +122,7 @@ class LongRenderContractTest(unittest.TestCase):
         self.assertIn("while (true)", body)
         self.assertNotIn("deadline", body.replace("quality estimates are not deadlines", ""))
         self.assertIn('job.status === "done"', body)
-        self.assertIn('job.status === "error"', body)
+        self.assertIn("readJobStatus", body)
+        helper = (Path(srv.__file__).resolve().parents[1] / "src" / "job-delivery.js").read_text(encoding="utf-8")
+        self.assertIn('job.status === "error"', helper)
+        self.assertIn("throw jobError", helper)

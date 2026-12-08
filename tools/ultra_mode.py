@@ -165,6 +165,14 @@ def is_identity_sufficient(headers: dict[str, str] | None) -> bool:
 # çıkmadı" in both runs). 0.010 matches ULTRA_NATURALNESS_BAND: small enough
 # that the likeness stays, wide enough for the jury to actually choose.
 JURY_IDENTITY_BAND = 0.010
+# Maximum mode protects the global verified search peak, even above the
+# reference sufficiency threshold. This is cosine distance, not probability.
+MAX_PEAK_LOSS = 0.010
+
+
+def max_peak_acceptable(headers, peak):
+    score = verified_candidate_score(headers) if headers else None
+    return score is not None and math.isfinite(peak) and score >= peak - MAX_PEAK_LOSS - 1e-9
 
 
 def jury_identity_acceptable(headers: dict[str, str], peak_identity: float) -> bool:
@@ -441,6 +449,20 @@ def adaptive_search_stop(headers, depth_name, completed, stale_rounds):
             and appearance is not None and appearance >= .80)
 
 
+def max_realism_converged(headers, peak, attempts, stale_attempts):
+    """Stop only after actual expensive attempts with no selection gain."""
+    if attempts < 3 or stale_attempts < 2 or headers.get("X-Retake-Realism") != "on":
+        return False
+    if not max_peak_acceptable(headers,peak) or not is_identity_sufficient(headers) or needs_extra_finalist(headers):
+        return False
+    checks=naturalness_checks(headers)
+    natural=naturalness_from_headers(headers)
+    detail=detail_from_headers(headers)
+    appearance=reference_appearance_from_headers(headers)
+    return (set(checks)=={"border","tone","grain","detail","light"}
+            and min(checks.values())>=85 and natural is not None and natural>=92
+            and detail is not None and detail>=.85 and appearance is not None and appearance>=.80)
+
 def extra_search_reason(headers, depth_name):
     """Aspirations schedule work; they never override candidate acceptance."""
     if verified_candidate_score(headers) is None:
@@ -451,15 +473,18 @@ def extra_search_reason(headers, depth_name):
         return ""
     # Treat missing evidence as unknown, not an artificial quality deficit.
     natural = naturalness_from_headers(headers)
-    if natural is not None and natural < 85:
-        checks = naturalness_checks(headers)
-        if checks:
-            weakest = min(checks, key=checks.get)
-            if checks[weakest] < 80:
-                return weakest
+    checks = naturalness_checks(headers)
+    if natural is not None and natural < 85 and checks:
+        weakest = min(checks, key=checks.get)
+        if checks[weakest] < 80:
+            return weakest
     appearance = reference_appearance_from_headers(headers)
     if appearance is not None and appearance < .75:
         return "reference-appearance"
+    # A high aggregate can hide low grain. Preserve the established lower
+    # face priority and use the measured weakest component for max mode.
+    if depth_name == "max" and natural is not None and checks.get("grain",100)<80:
+        return "grain"
     return ""
 
 
@@ -545,7 +570,7 @@ ULTRA_DEPTHS: dict[str, UltraDepth] = {
     "standard": UltraDepth("standard", ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_EXTRA_FINALISTS,
                            ULTRA_EXTRA_START_BUDGET_SECONDS, 1, 0, 0, (8, 15), 45 * 60),
     "deep": UltraDepth("deep", 1500, 3, 600, 2, 3, 600, (25, 40), 90 * 60),
-    "max": UltraDepth("max", 3600, 4, 900, 3, 6, 1200, (60, 95), 150 * 60),
+    "max": UltraDepth("max", 3600, 6, 900, 6, 8, 1200, (60, 120), 180 * 60),
 }
 # Old browsers send no depth: they keep the seven-minute behaviour.
 ULTRA_DEFAULT_DEPTH = "standard"
@@ -692,7 +717,7 @@ REALISM_SEED_BASE = 7
 REALISM_SEED_STRIDE = 100
 
 
-def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count: int) -> list[tuple]:
+def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count: int, *, protect_peak=False) -> list[tuple]:
     """The winner first, then the next distinct candidates the normal rules
     prefer, for the realism pass. A spec is (variation, params or None)."""
     if count <= 0:
@@ -702,7 +727,14 @@ def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count:
         (spec, headers) for spec, headers in records
         if spec != best_spec and verified_candidate_score(headers) is not None
         and identity_acceptable(headers, peak_identity)
+        and (not protect_peak or max_peak_acceptable(headers, peak_identity))
     ]
+    # Ensure maximum mode actually invests realism in the strongest verified
+    # identity, not only in the aesthetics-first incumbent.
+    if protect_peak and remaining and len(specs) < count:
+        peak_spec, _ = max(remaining, key=lambda row: verified_candidate_score(row[1]))
+        specs.append(peak_spec)
+        remaining = [row for row in remaining if row[0] != peak_spec]
     # Spend a limited expensive realism pass on a genuinely distinct
     # regional/fine-detail peak as well as the default identity winner.
     # An already sufficient winner cannot be replaced by a sublevel spec.

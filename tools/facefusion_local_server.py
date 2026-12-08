@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .native_texture_finish import native_texture_candidate
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
@@ -43,13 +44,14 @@ try:
     from .ultra_mode import (
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
-        identity_acceptable, jury_identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
+        identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
+    from native_texture_finish import native_texture_candidate
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
@@ -73,8 +75,8 @@ except ImportError:
     from ultra_mode import (
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
-        identity_acceptable, jury_identity_acceptable, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
+        identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -158,7 +160,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261207-r24"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r26"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -2439,6 +2441,52 @@ def process_swap(
                         print(f"[Retake] Portre adayının doğrulanmış aktarım gücü: {strength:.2f}", flush=True)
             except Exception as error:
                 print(f"[Retake] Portre adayı atlandı ({type(error).__name__}).", flush=True)
+        # R26: regional native texture corrections are attempted only on
+        # expensive finalists (not every grid pass). Both skin and lower face
+        # proposals retain original geometry and existing matte pixels.
+        texture_status = {"skin": "not-attempted", "lower": "not-attempted"}
+        if centroid and metadata.get("qualityDepth") == "max" and (realism or nim_editors or portrait is not None):
+            for region in ("skin", "lower"):
+                try:
+                    baseline_grain=visual_current.get("checks",{}).get("grain")
+                    if region=="skin" and (baseline_grain is None or baseline_grain>=90):
+                        texture_status[region]="not-needed"
+                        continue
+                    base_pixels=cv2.imread(str(final_output),cv2.IMREAD_UNCHANGED)
+                    original_pixels=cv2.imread(str(target_path),cv2.IMREAD_COLOR)
+                    pixels=native_texture_candidate(original_pixels,base_pixels,metadata["faceBounds"],region)
+                    if pixels is None:
+                        texture_status[region]="insufficient-evidence"
+                        continue
+                    texture_path=temp_dir/f"r26-native-{region}.png"
+                    if not cv2.imwrite(str(texture_path),pixels):
+                        raise OSError("texture candidate write failed")
+                    texture_status[region]="quality-rejected"
+                    if not check_detail_gate(target_path,texture_path,metadata["faceBounds"])[0] or not finishing_visual_ok(texture_path):
+                        continue
+                    proposal, fit=finishing_measurements[texture_path]
+                    grain=proposal.get("checks",{}).get("grain")
+                    improved=(grain is not None and baseline_grain is not None and grain>=baseline_grain+1)
+                    if region=="lower" and fit is not None and appearance_current is not None:
+                        improved=fit>=appearance_current+.003 or (improved and fit>=appearance_current-.001)
+                    elif region=="lower":
+                        improved=False
+                    if not improved:
+                        continue
+                    texture_score=score_visible([texture_path])[0]
+                    if texture_score is None or texture_score<max(finish_floor,result_similarity-.002):
+                        texture_status[region]="identity-rejected"
+                        continue
+                    shutil.copyfile(texture_path,final_output)
+                    verified_probe=visible_probes.get(texture_path)
+                    result_similarity=texture_score
+                    finish_floor=advance_finishing_floor(finish_floor,texture_score,reference_level,before_similarity)
+                    advance_visual(texture_path)
+                    texture_status[region]="accepted"
+                except Exception as error:
+                    texture_status[region]="error"
+                    print(f"[Retake] Native texture skipped: {type(error).__name__}",flush=True)
+
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
         # A soft feature gets its own detail back, a ringing one is softened
@@ -2670,6 +2718,9 @@ def process_swap(
             "X-Retake-Portrait-Edit": "accepted" if portrait_used else "off",
             "X-Retake-Quality-Revision": QUALITY_PIPELINE_REVISION,
             "X-Retake-Identity-Pixel-Scope": "visible-engine-crop",
+            "X-Retake-PNG-Verification": "lossless-engine-roundtrip",
+            "X-Retake-Native-Skin": texture_status["skin"],
+            "X-Retake-Native-Lower-Face": texture_status["lower"],
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
             'X-Retake-Self-Fidelity': (f"ssim:{self_test['ssim']:.4f},deltaE:{self_test['delta_e']:.3f}" if self_test else ""),
             'X-Retake-Neck-Status': neck_status,
@@ -3007,12 +3058,26 @@ def run_ultra_search(
     def round_of(spec: tuple[int, Any]) -> int:
         return ULTRA_VARIATIONS.index(spec[0]) + 1
 
+    peak_restores = 0
+
+    def candidate_allowed(headers):
+        return identity_acceptable(headers, peak_identity) and (
+            depth.name != "max" or max_peak_acceptable(headers, peak_identity))
+
     def keep_identity_anchor() -> None:
-        # Pairwise near-ties must not drift downward across many candidates.
-        nonlocal best_result, best_headers, best_round, best_spec
-        if (strongest is not None and best_headers is not None and not is_identity_sufficient(best_headers)
-                and score_from_headers(best_headers) < peak_identity - ULTRA_REALISM_TIE_LOSS):
+        # Maximum mode never allows a sufficient result to drift arbitrarily
+        # far below the strongest already verified candidate.
+        nonlocal best_result, best_headers, best_round, best_spec, peak_restores
+        if strongest is None or best_headers is None:
+            return
+        if depth.name == "max":
+            restore = not max_peak_acceptable(best_headers, peak_identity)
+        else:
+            restore = (not is_identity_sufficient(best_headers)
+                       and score_from_headers(best_headers) < peak_identity - ULTRA_REALISM_TIE_LOSS)
+        if restore:
             best_result, best_headers, best_round, best_spec = strongest
+            peak_restores += 1
 
     local_attempted = set()
     stale_rounds = 0
@@ -3060,7 +3125,7 @@ def run_ultra_search(
             strongest = (image, headers, round_number, (variation, None))
         # Keep a global identity anchor. Retain only two full images in memory.
         keep_identity_anchor()
-        if identity_acceptable(headers, peak_identity) and prefer_ultra_candidate(headers, best_headers):
+        if candidate_allowed(headers) and prefer_ultra_candidate(headers, best_headers):
             best_result, best_headers, best_round, best_spec = image, headers, round_number, (variation, None)
             print(
                 f"[Ultra] En iyi aday güncellendi: tur {round_number}, "
@@ -3127,7 +3192,7 @@ def run_ultra_search(
                 peak_identity = identity
                 strongest = (image, headers, round_of(spec), spec)
             keep_identity_anchor()
-            if identity_acceptable(headers, peak_identity) and prefer_ultra_candidate(headers, best_headers):
+            if candidate_allowed(headers) and prefer_ultra_candidate(headers, best_headers):
                 best_result, best_headers, best_round, best_spec = image, headers, round_of(spec), spec
             # A step wins when it is now the selected result (also via the
             # identity anchor when it clearly raised the peak).
@@ -3152,9 +3217,13 @@ def run_ultra_search(
     realism_finalists = 0
     realism_reports = []
     editor_attempted = set()
+    realism_stop = 'not-attempted'
     if has_realism or has_nim or (portrait is not None and portrait.status == "not-attempted"):
-        specs = finalist_specs(records, best_spec, peak_identity, max(1, depth.realism_finalists))
+        specs = finalist_specs(records, best_spec, peak_identity, max(1, depth.realism_finalists), protect_peak=depth.name == "max")
+        realism_stop = 'budget-or-finalists'
+        realism_stale = 0
         for position, spec in enumerate(specs):
+            previous_result, previous_peak = best_result, peak_identity
             finalist_attempts += 1
             realism_finalists += 1
             if has_nim:
@@ -3185,7 +3254,7 @@ def run_ultra_search(
                 if collect_finalists and upgraded_identity is not None:
                     finalists = retain_judge_finalists(finalists, (upgraded_image, upgraded_headers, round_of(spec)), max(peak_identity, upgraded_identity))
                 if (upgraded_identity is not None
-                        and identity_acceptable(upgraded_headers, peak_identity)
+                        and candidate_allowed(upgraded_headers)
                         and prefer_ultra_candidate(upgraded_headers, best_headers)):
                     best_result, best_headers, best_round, best_spec = upgraded_image, upgraded_headers, round_of(spec), spec
                     peak_identity = max(peak_identity, upgraded_identity)
@@ -3197,6 +3266,12 @@ def run_ultra_search(
                         flux_diagnostics = diagnostics
                     print(f"[Ultra] Finalist {position + 1} difüzyon adayı elendi; güçlü kimlik sonucu korundu.", flush=True)
                 keep_identity_anchor()
+                # Stop only after measured stagnation, not merely a high
+                # aggregate or a fabricated stale counter.
+                realism_stale = realism_stale + 1 if best_result == previous_result and peak_identity <= previous_peak+.001 else 0
+                if depth.name == 'max' and max_realism_converged(best_headers,peak_identity,position+1,realism_stale):
+                    realism_stop = 'verified-quality-convergence'
+                    break
             except Exception as error:
                 # Realism is optional: preserve a previously verified result.
                 if flux_outcome == "not-attempted":
@@ -3262,7 +3337,7 @@ def run_ultra_search(
                 if candidate_score > peak_identity:
                     peak_identity = candidate_score
                     strongest = (candidate_image, candidate_headers, round_of(spec), spec)
-                if identity_acceptable(candidate_headers, peak_identity) and prefer_ultra_candidate(candidate_headers, best_headers):
+                if candidate_allowed(candidate_headers) and prefer_ultra_candidate(candidate_headers, best_headers):
                     best_result, best_headers = candidate_image, candidate_headers
                     best_round = ULTRA_VARIATIONS.index(variation) + 1
                     best_spec = spec
@@ -3287,8 +3362,11 @@ def run_ultra_search(
                 print(f"[Ultra] Ek finalist atlandı: {type(error).__name__}", flush=True)
     judge_result = judge_headers("off" if judge is None else "not-consented")
     jury_retry_attempts = 0
+    jury_runoff = 'not-attempted'
     if collect_finalists:
-        pool = judge_pool(best_result, best_headers, best_round, finalists, peak_identity)
+        def eligible_jury_rows():
+            return [row for row in finalists if depth.name != "max" or max_peak_acceptable(row[1], peak_identity)]
+        pool = judge_pool(best_result, best_headers, best_round, eligible_jury_rows(), peak_identity)
         # Deep/max may spend a small additional budget on unseen local settings
         # when the jury has no meaningful alternative. Never widen the identity
         # band, repeat an exact spec, send a weak candidate, or require a switch.
@@ -3326,11 +3404,11 @@ def run_ultra_search(
                 if retry_score > peak_identity:
                     peak_identity = retry_score
                     strongest = (retry_image, retry_headers, round_of(spec), spec)
-                if identity_acceptable(retry_headers, peak_identity) and prefer_ultra_candidate(retry_headers, best_headers):
+                if candidate_allowed(retry_headers) and prefer_ultra_candidate(retry_headers, best_headers):
                     best_result, best_headers, best_round, best_spec = retry_image, retry_headers, round_of(spec), spec
                 keep_identity_anchor()
                 finalists = retain_judge_finalists(finalists, (retry_image, retry_headers, round_of(spec)), peak_identity)
-                pool = judge_pool(best_result, best_headers, best_round, finalists, peak_identity)
+                pool = judge_pool(best_result, best_headers, best_round, eligible_jury_rows(), peak_identity)
             except Exception as error:
                 print(f"[Ultra] Jüri alternatif araması atlandı: {type(error).__name__}", flush=True)
             finally:
@@ -3349,13 +3427,34 @@ def run_ultra_search(
                     verdict = judge([item[0] for item in pool], bounds, metadata.get("targetLandmarks"))
                 else:
                     verdict = judge([face_crop_jpeg(item[0], bounds) for item in pool])
-                judge_seconds = clock() - judge_started
                 pick = judged_winner(verdict, len(pool))
+                # A split four-way vote is not a winner. In Max, permit
+                # exactly one two-way comparison of already-consented
+                # finalists, chosen locally; never relax consensus.
+                if (pick is None and depth.name == "max" and len(pool)>2
+                        and verdict.get("reason")=="SPLIT_VOTE"
+                        and clock()-started < depth.client_timeout_seconds-300):
+                    runoff = [pool[0], max(pool[1:],key=lambda row: verified_candidate_score(row[1]))]
+                    jury_runoff = "attempted"
+                    try:
+                        if getattr(judge,"accepts_images",False):
+                            second = judge([row[0] for row in runoff],bounds,metadata.get("targetLandmarks"))
+                        else:
+                            second = judge([face_crop_jpeg(row[0],bounds) for row in runoff])
+                        second_pick = judged_winner(second,2)
+                        if second_pick is not None:
+                            pool,verdict,pick=runoff,second,second_pick
+                            jury_runoff="consensus"
+                        else:
+                            jury_runoff="abstain"
+                    except Exception:
+                        jury_runoff="error"
+                judge_seconds = clock() - judge_started
                 if pick is None:
                     outcome = "abstain"
                 elif pick == 0:
                     outcome = "kept"
-                elif not judge_quality_guard(pool[pick][1],best_headers)[0]:
+                elif (not candidate_allowed(pool[pick][1]) or not judge_quality_guard(pool[pick][1],best_headers)[0]):
                     outcome = "local-guard"
                 else:
                     outcome = "switched"
@@ -3392,6 +3491,8 @@ def run_ultra_search(
     if on_hold is not None:
         on_hold(0.0)
 
+    # Recheck the job-wide maximum identity bound after advisory jury selection.
+    keep_identity_anchor()
     # Final bytes, not the most recent editor attempt, determine acceptance.
     if best_headers.get("X-Retake-NIM-Editor") == "retake-local/flux2-klein-4b":
         flux_outcome = "accepted"
@@ -3420,12 +3521,16 @@ def run_ultra_search(
         ),
         **judge_result,
         "X-Retake-NVIDIA-Judge-Retry-Attempts": str(jury_retry_attempts),
+        "X-Retake-NVIDIA-Judge-Runoff": jury_runoff,
         "X-Retake-FLUX-Status": flux_outcome,
         "X-Retake-Ultra": "on",
         "X-Retake-Ultra-Rounds": str(completed),
         "X-Retake-Ultra-Attempted": str(attempted),
         "X-Retake-Ultra-Search-Stop": search_stop,
         "X-Retake-Ultra-Peak-Identity": str(max(peak_identity, score_from_headers(best_headers))),
+        "X-Retake-Ultra-Peak-Loss": f"{max(0.0, peak_identity-score_from_headers(best_headers)):.4f}",
+        "X-Retake-Ultra-Peak-Guard": "max-bounded" if depth.name == "max" else "legacy",
+        "X-Retake-Ultra-Peak-Restores": str(peak_restores),
         "X-Retake-Ultra-Winner": str(best_round),
         "X-Retake-Ultra-Elapsed": str(round(clock() - started, 1)),
         "X-Retake-Ultra-Realism-Policy": "finalist-only" if has_realism else "not-installed",
@@ -3436,6 +3541,7 @@ def run_ultra_search(
         "X-Retake-Ultra-Search-Budget": str(int(depth.search_seconds)),
         "X-Retake-Ultra-Refinements": f"{refine_wins}/{refine_attempts}",
         "X-Retake-Ultra-Realism-Finalists": str(realism_finalists),
+        "X-Retake-Ultra-Realism-Stop": realism_stop,
         "X-Retake-Ultra-Timing": format_ultra_timing(timing, judge_seconds, hold_seconds, clock() - started),
         "X-Retake-Engine-Stats": engine_stats(pass_cache, cache_start, scorer_start),
         "X-Retake-Identity-Score-Cache": f"hits:{score_cache.hits},measured:{score_cache.measured},failed:{score_cache.failed}",
@@ -3788,6 +3894,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "model": HYBRID_PROFILE_VERSION,
             "openai_portrait_configured": openai_available(),
             "quality_revision": QUALITY_PIPELINE_REVISION,
+            "max_peak_identity_guard": True,
+            "max_peak_loss": MAX_PEAK_LOSS,
             "visible_identity_verification": True,
             "job_local_identity_score_cache": True,
             "finishing_identity_guard": True,

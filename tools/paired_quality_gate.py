@@ -10,9 +10,11 @@ import numpy as np
 from PIL import Image
 try:
     from .personal_dataset_audit import audit, digest_file
+    from .visual_duplicate import reject_visual_overlap
     from .identity_consistency import similarity_to_centroid
 except ImportError:
     from personal_dataset_audit import audit, digest_file
+    from visual_duplicate import reject_visual_overlap
     from identity_consistency import similarity_to_centroid
 
 MAX_PIXELS=20_000_000
@@ -34,11 +36,27 @@ def binary_mask(pixels):
 def outside_error(original, output, mask):
     if original.shape!=output.shape or original.ndim!=3 or original.shape[2]!=3 or mask.shape!=original.shape[:2]:
         raise ValueError("geometry mismatch")
-    if not .01<=float(mask.mean())<=.80:
-        raise ValueError("invalid mask coverage")
+    if mask.dtype != np.bool_ or not 64 <= int(np.count_nonzero(mask)) or float(mask.mean()) > .80:
+        raise ValueError("invalid mask coverage: at least 64 edited pixels, at most 80 percent")
+    # A full-body shot may contain a face covering far less than 1%.
+    # Do not dilute local leaks: evaluate both global outside and a nearby
+    # region in the paired evaluator below.
     delta=np.abs(original.astype(np.int16)-output.astype(np.int16))
     outside=delta[~mask]
     return float(outside.mean()),float(np.any(outside>2,axis=1).mean())
+
+def nearby_outside_error(original, output, mask):
+    """Measure leakage in a bounded ring around the edited region."""
+    outside_error(original, output, mask)
+    ys,xs = np.nonzero(mask)
+    pad = max(8, int(max(ys.max()-ys.min()+1, xs.max()-xs.min()+1)*.25))
+    y0,y1 = max(0,int(ys.min())-pad), min(mask.shape[0],int(ys.max())+pad+1)
+    x0,x1 = max(0,int(xs.min())-pad), min(mask.shape[1],int(xs.max())+pad+1)
+    region = ~mask[y0:y1,x0:x1]
+    if not np.any(region):
+        return outside_error(original,output,mask)
+    delta = np.abs(original[y0:y1,x0:x1].astype(np.int16)-output[y0:y1,x0:x1].astype(np.int16))[region]
+    return float(delta.mean()), float(np.any(delta>2,axis=1).mean())
 
 def compare_scores(rows):
     if not MIN_CASES<=len(rows)<=MAX_CASES:
@@ -65,6 +83,15 @@ def compare_scores(rows):
     if any(r["candidateOutsideMean"]>r["baselineOutsideMean"]+.05 or
            r["candidateOutsideChanged"]>r["baselineOutsideChanged"]+.001 for r in rows):
         reasons.append("outside-mask-regression")
+    ring_keys=("baselineRingMean","candidateRingMean","baselineRingChanged","candidateRingChanged")
+    if any(any(k in row for k in ring_keys) for row in rows):
+        for row in rows:
+            for key in ring_keys:
+                value=row.get(key)
+                if type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=(255 if key.endswith("Mean") else 1):
+                    raise ValueError("invalid local ring measurement")
+        if any(r["candidateRingMean"]>r["baselineRingMean"]+.05 or r["candidateRingChanged"]>r["baselineRingChanged"]+.001 for r in rows):
+            reasons.append("near-mask-regression")
     return {"cases":len(rows),"medianBaselineIdentity":round(median(b),6),
             "medianCandidateIdentity":round(median(c),6),"worstPairedIdentityChange":round(min(gains),6),
             "numericalGatePassed":not reasons,"reasons":reasons,
@@ -98,6 +125,9 @@ def evaluate(cases_dir, original_dir, dense_dir, facefusion_dir, *, embed=None):
     dense_manifest=json.loads((Path(dense_dir)/"manifest.json").read_text(encoding="utf-8"))
     known.update(e["sha256"] for e in dense_manifest["entries"])
     if known & seen: raise ValueError("held-out photo overlaps known reference bank")
+    known_paths = [Path(original_dir)/n for n in original_manifest['images']]
+    known_paths += [Path(dense_dir)/e['file'] for e in dense_manifest['entries']]
+    reject_visual_overlap([row['reference'] for row in paths], known_paths)
     if embed is None:
         try:
             from .facefusion_identity_worker import load_models, embed_largest_face
@@ -113,11 +143,15 @@ def evaluate(cases_dir, original_dir, dense_dir, facefusion_dir, *, embed=None):
         candidate=load_pixels(case["candidate"],"RGB")
         bm,bc=outside_error(target,baseline,mask)
         cm,cc=outside_error(target,candidate,mask)
+        br,bf=nearby_outside_error(target,baseline,mask)
+        cr,cf=nearby_outside_error(target,candidate,mask)
         ref=embed(case["reference"])
         measured.append({"baselineIdentity":similarity_to_centroid(embed(case["baseline"]),ref),
                          "candidateIdentity":similarity_to_centroid(embed(case["candidate"]),ref),
                          "baselineOutsideMean":bm,"candidateOutsideMean":cm,
-                         "baselineOutsideChanged":bc,"candidateOutsideChanged":cc})
+                         "baselineOutsideChanged":bc,"candidateOutsideChanged":cc,
+                         "baselineRingMean":br,"candidateRingMean":cr,
+                         "baselineRingChanged":bf,"candidateRingChanged":cf})
     return compare_scores(measured)
 
 def main():

@@ -29,9 +29,9 @@ export const QUALITY_DEPTHS = Object.freeze({
   }),
   max: Object.freeze({
     label: "En yüksek",
-    minutes: [60, 95],
-    timeoutSeconds: 150 * 60,
-    detail: "1 saatlik arama (24 ayarın hepsi), geniş ince ayar, 3 gerçekçilik finalisti"
+    minutes: [60, 120],
+    timeoutSeconds: 180 * 60,
+    detail: "1 saatlik arama bütçesi, 8 ince ayar, en fazla 6 gerçekçilik finalisti"
   })
 });
 

@@ -203,6 +203,46 @@ class DeepSearchTest(unittest.TestCase):
         self.assertEqual(photo, b"grid")
         self.assertTrue(headers["X-Retake-Ultra-Refinements"].startswith("0/"))
 
+    def test_max_protects_peak_even_when_both_candidates_are_sufficient(self):
+        def fake_swap(*args):
+            metadata = args[3][6]
+            value = .9115 if metadata["variation"] == 1 and metadata.get("variationParams") is None else .8903
+            return str(value).encode(), {**score(value),
+                "X-Retake-Identity-Photo-Level": ".8925",
+                "X-Retake-Naturalness": "85" if value > .90 else "99",
+                "X-Retake-Fine-Quality": ".85" if value > .90 else ".99"}
+        photo, headers, _ = self.run_search("max", fake_swap)
+        self.assertEqual(photo, b"0.9115")
+        self.assertLessEqual(float(headers["X-Retake-Ultra-Peak-Loss"]), .010)
+        self.assertEqual(headers["X-Retake-Ultra-Peak-Guard"], "max-bounded")
+
+    def test_max_finalists_include_peak_and_exclude_far_identity(self):
+        records = [((0, None), score(.905)), ((1, None), score(.9115)), ((2, None), score(.8903))]
+        specs = finalist_specs(records, (0, None), .9115, 6, protect_peak=True)
+        self.assertEqual(specs[:2], [(0, None), (1, None)])
+        self.assertNotIn((2, None), specs)
+
+    def test_realism_stops_only_after_measured_stagnation_and_full_quality(self):
+        from tools.ultra_mode import max_realism_converged
+        headers={**score(.91,realism=True),"X-Retake-Identity-Photo-Level":".8925",
+                 "X-Retake-Naturalness":"94","X-Retake-Detail-Score":".99",
+                 "X-Retake-Reference-Appearance":".85",
+                 "X-Retake-Naturalness-Checks":"border=90,tone=98,grain=90,detail=99,light=98"}
+        self.assertTrue(max_realism_converged(headers,.915,3,2))
+        self.assertFalse(max_realism_converged(headers,.915,2,2))
+        self.assertFalse(max_realism_converged(headers,.915,3,1))
+        self.assertFalse(max_realism_converged(headers,.95,3,2))
+        self.assertFalse(max_realism_converged({**headers,"X-Retake-Naturalness-Checks":"border=90,tone=98,grain=77,detail=99,light=98"},.915,3,2))
+
+    def test_max_detects_weak_grain_despite_high_aggregate_score(self):
+        from tools.ultra_mode import extra_search_reason, max_peak_acceptable
+        headers = {**score(.8903), "X-Retake-Identity-Photo-Level": ".8925",
+                   "X-Retake-Naturalness": "92.2",
+                   "X-Retake-Naturalness-Checks": "border=85,tone=100,grain=77,detail=99,light=100"}
+        self.assertEqual(extra_search_reason(headers, "max"), "grain")
+        self.assertFalse(max_peak_acceptable(headers, .9115))
+        self.assertTrue(max_peak_acceptable(score(.9015), .9115))
+
     def test_deep_gives_two_distinct_finalists_the_realism_pass(self):
         realism_calls = []
 

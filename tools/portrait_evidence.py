@@ -39,17 +39,41 @@ def mesh_bounds(points, shape):
         return None
     if pts.shape!=(478,2) or not np.isfinite(pts).all():
         return None
-    # Face oval, not hair or neck. Reject strong tilt and side-on poses.
+    # Face oval, not hair or neck. Moderate yaw is allowed only when
+    # reference pose signatures agree; reject strong tilt and side-on poses.
     left,right=pts[234],pts[454]
     top,chin=pts[10],pts[152]
     x=float(min(left[0],right[0])); w=float(abs(right[0]-left[0]))
     y=float(top[1]); h=float(chin[1]-top[1])
     if w<40 or h<40 or abs(float(left[1]-right[1]))>.16*h:
         return None
-    if not x+.28*w<float(chin[0])<x+.72*w:
+    if not x+.16*w<float(chin[0])<x+.84*w:
         return None
     b=dict(x=x,y=y,width=w,height=h)
     return b if _bounds(b,shape) else None
+
+
+def pose_signature(points, box):
+    """Signed mesh geometry proxy, not a calibrated yaw angle."""
+    pts = np.asarray(points, np.float32)
+    x, y, w, h = (box[k] for k in ("x", "y", "width", "height"))
+    chin = (float(pts[152, 0]) - x) / w
+    nose_x, nose_y = map(float, pts[1])
+    nose = (nose_x - x) / w
+    if not (0.04 <= nose <= .96 and y + .15*h <= nose_y <= y + .85*h):
+        nose = None
+    return (round(chin, 4), None if nose is None else round(nose, 4))
+
+
+def comparable_pose(target, reference):
+    if abs(target[0] - reference[0]) > .12:
+        return False
+    if target[1] is None or reference[1] is None:
+        # Legacy/sparse meshes can support frontal evidence only.
+        return (target[1] is None and reference[1] is None
+                and abs(target[0] - .5) <= .12
+                and abs(reference[0] - .5) <= .12)
+    return abs(target[1] - reference[1]) <= .16
 
 
 def _normalized_gray(image,bounds,edge):
@@ -119,25 +143,29 @@ def reference_evidence(original, edited, bounds, landmarks=None, references=(), 
     edge=min(edge,int(target_box["width"]),int(target_box["height"]))
     # Same native comparison resolution and reference bank for all candidates
     # in this invocation. Cache only descriptors, never candidate measurements.
-    rows = reference_cache.get(edge) if reference_cache is not None else None
+    pose = pose_signature(landmarks, target_box)
+    cache_key = (edge, pose)
+    rows = reference_cache.get(cache_key) if reference_cache is not None else None
     if rows is None:
-        rows = reference_region_rows(references, edge)
+        rows = reference_region_rows(references, edge, pose)
         if reference_cache is not None:
             if len(reference_cache) >= 4:
                 reference_cache.clear()
-            reference_cache[edge] = rows
+            reference_cache[cache_key] = rows
     if len(rows)<2: return evidence,None
     measured=describe_regions(_normalized_gray(edited,target_box,edge))
     return evidence, robust_reference_fit(measured, rows)
 
 
-def reference_region_rows(references, edge):
+def reference_region_rows(references, edge, target_pose=None):
     rows = []
     for image, points in references:
         if image is None:
             continue
         ref_box = mesh_bounds(points, image.shape)
         if ref_box is None or min(ref_box["width"], ref_box["height"]) < edge:
+            continue
+        if target_pose is not None and not comparable_pose(target_pose, pose_signature(points, ref_box)):
             continue
         row = describe_regions(_normalized_gray(image, ref_box, edge))
         if row:
@@ -197,6 +225,8 @@ def reference_evidence_file(original_path, edited_path, bounds, landmarks, real_
     refs=[]
     descriptor_cache = None
     if real_face:
+        if landmarks is None:
+            landmarks = real_face.get("targetLandmarks")
         # The dict is owned by this single process_swap invocation; reuse
         # decoded reference crops for its bounded ties, never across jobs.
         refs=real_face.get("_portrait_evidence_refs")

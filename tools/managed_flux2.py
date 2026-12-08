@@ -32,7 +32,10 @@ def record_failure(category, code=0):
     global _retry_after
     with _FAILURE_LOCK:
         _retry_after = time.monotonic() + FAILURE_COOLDOWN_SECONDS
-    print(f'[NIM] Managed FLUX başarısız: {category}; kod={code}; yeniden deneme beklemesi={FAILURE_COOLDOWN_SECONDS}s', flush=True)
+    try:
+        print(f'[NIM] Managed FLUX failed: {category}; code={code}; cooldown={FAILURE_COOLDOWN_SECONDS}s', flush=True)
+    except (OSError, UnicodeError):
+        pass  # Diagnostics must never replace the actual worker error.
 
 def reset_failure():
     global _retry_after

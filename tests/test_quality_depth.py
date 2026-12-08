@@ -300,6 +300,42 @@ class DeepSearchTest(unittest.TestCase):
         self.assertEqual(headers["X-Retake-FLUX-Failure"], "worker-inference")
         self.assertIn("identity", headers["X-Retake-Extra-Search-Reasons"])
 
+    def test_max_uses_an_extra_turn_on_measured_tone_without_giving_up_identity(self):
+        calls = []
+        incumbent = {**score(.8447), "X-Retake-Identity-Photo-Level": ".8925",
+                     "X-Retake-Naturalness": "80.7",
+                     "X-Retake-Naturalness-Checks": "border=70,tone=68,grain=79,detail=100,light=94"}
+        tone_base = {**incumbent, "X-Retake-Similarity": ".838",
+                     "X-Retake-Naturalness-Checks": "border=70,tone=79,grain=79,detail=100,light=94"}
+
+        def fake_swap(*args):
+            variation = args[3][6]["variation"]
+            calls.append(variation)
+            return b"verified", tone_base if variation == 5 else incumbent
+
+        _, headers, phases = self.run_search("max", fake_swap)
+        self.assertEqual(headers["X-Retake-Extra-Search-Reasons"], "identity,identity,tone,identity,identity,tone")
+        self.assertEqual(headers["X-Retake-Similarity"], "0.8447")
+        first_extra = len(ULTRA_VARIATIONS) + ULTRA_DEPTHS["max"].refinements
+        self.assertEqual(calls[first_extra + 2], 5)
+        self.assertIn(("extra", 3, ULTRA_DEPTHS["max"].extra_finalists), phases)
+
+    def test_worker_timeout_does_not_retry_optional_diffusion_for_each_finalist(self):
+        attempts = []
+
+        def fake_swap(*args):
+            caches = args[5]
+            if caches.get("realism"):
+                attempts.append(args[3][6]["variation"])
+                caches["realism_job"].update(timeouts=1, disabled="timeout", recovered=2)
+            return b"verified", score(.84)
+
+        photo, headers, _ = self.run_search("max", fake_swap, caches={"realism": {"python": Path("gpu")}})
+        self.assertEqual(photo, b"verified")
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(headers["X-Retake-Ultra-Realism-Stop"], "worker-timeout")
+        self.assertEqual(headers["X-Retake-Realism-Worker"], "timeouts:1,recovered:2,duplicate-skips:0")
+
     def test_standard_depth_is_unchanged(self):
         calls = []
 

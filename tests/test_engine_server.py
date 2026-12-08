@@ -1053,6 +1053,45 @@ class RealismChoiceTest(unittest.TestCase):
                 ), [render])
 
 
+    def test_realism_timeout_recovers_only_reported_candidates_in_its_own_directory(self):
+        from tools.retake_realism_worker import write_checkpoint
+
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory)
+            folder = temp / "realism"
+            folder.mkdir()
+            valid, unfinished, outside = folder / "valid.png", folder / "unfinished.png", temp / "outside.png"
+            for path in (valid, unfinished, outside):
+                path.write_bytes(b"png")
+            worker = SimpleNamespace(device="cuda", personal=False)
+            write_checkpoint(folder, [{"path": str(valid)}, {"path": str(outside)}], worker, 1, 2)
+            state = {"timeouts": 0, "recovered": 0, "disabled": ""}
+            with patch.object(srv.subprocess, "run", side_effect=srv.subprocess.TimeoutExpired("worker", 900)) as run:
+                paths = srv.run_realism({"python": Path("py"), "models": temp}, temp / "f.png",
+                                        temp / "t.png", {"width": 100}, [1.0, 0.0], temp, job_state=state)
+            self.assertEqual(paths, [valid])
+            self.assertEqual(state, {"timeouts": 1, "recovered": 1, "disabled": "timeout"})
+            self.assertEqual(run.call_args.kwargs["timeout"], srv.REALISM_WORKER_TIMEOUT_SECONDS)
+
+    def test_realism_keeps_two_seeds_for_identical_pixels_and_reopens_on_changed_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "probe.png"
+            file.write_bytes(b"first verified composite")
+            state = {"seeds": {}, "duplicate_skips": 0}
+
+            def reserve(seed, points=None):
+                return srv.reserve_realism_input(state, file, {"width": 100}, [1.0], points, seed)
+
+            self.assertTrue(reserve(None))
+            self.assertFalse(reserve(srv.REALISM_SEED_BASE))
+            self.assertTrue(reserve(107))
+            self.assertFalse(reserve(207))
+            self.assertTrue(reserve(None, [[1, 2]]))
+            file.write_bytes(b"different verified composite")
+            self.assertTrue(reserve(None))
+            self.assertEqual(state["duplicate_skips"], 2)
+
+
 class CompositeChoiceTest(unittest.TestCase):
     blends = [(Path("seamless.png"), 0.30), (Path("middle.png"), 0.45), (Path("faithful.png"), 0.90)]
 

@@ -57,6 +57,19 @@ def model_paths(models_dir: Path) -> dict[str, Path]:
     }
 
 
+def write_checkpoint(output_dir, outputs, renderer, load_seconds, render_seconds):
+    """Publish only fully written candidates from completed work."""
+    if not outputs:
+        return
+    checkpoint = output_dir / "checkpoint.json"
+    temporary = checkpoint.with_suffix(".tmp")
+    temporary.write_text(json.dumps({
+        "ok": True, "device": renderer.device, "personal": renderer.personal,
+        "outputs": outputs, "load_seconds": load_seconds, "render_seconds": render_seconds,
+    }), encoding="utf-8")
+    temporary.replace(checkpoint)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models-dir", required=True, type=Path)
@@ -156,6 +169,13 @@ def main() -> int:
         except Exception as error:
             failures.append({"plan": index, "type": type(error).__name__, "message": str(error)[:300]})
             print(f"[Gerçekçilik] Aday {index} atlandı: {error}", file=sys.stderr, flush=True)
+        finally:
+            if outputs:
+                try:
+                    write_checkpoint(args.out_dir, outputs, renderer, round(loaded - started, 1),
+                                     round(time.time() - loaded, 1))
+                except OSError:
+                    print("[Gerçekçilik] Ara sonuç kaydı yazılamadı.", file=sys.stderr, flush=True)
     if not outputs:
         print("RETAKE_REALISM_REPORT=" + json.dumps({"ok": False, "outputs": [], "failures": failures}), flush=True)
         return 1

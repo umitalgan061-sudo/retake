@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
@@ -49,6 +50,7 @@ try:
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
+    from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
@@ -3569,6 +3571,9 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["minimum_remaining_seconds"] = 0.0
         job["stage"] = done_stage
         terminal_status = "done"
+        store = getattr(server, "result_store", None)
+        if store is not None and not store.save(job):
+            print("[Retake] Yerel sonuç saklama başarısız; bellek sonucu korunuyor.", flush=True)
     except Exception as error:  # reported to the client through the job
         job["http_status"], job["error"] = _swap_error(error)
     finally:
@@ -3847,6 +3852,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "cleanup_after_job": True,
             "last_job_cleanup": getattr(self.server, 'last_job_cleanup', None),
             "job_result_ttl_seconds": JOB_RESULT_TTL_SECONDS,
+            "local_result_recovery": getattr(self.server, "result_store", None) is not None,
+            "local_result_ttl_seconds": DISK_RESULT_TTL_SECONDS if getattr(self.server, "result_store", None) is not None else 0,
             "paired": bool(self.server.pairing_token),  # type: ignore[attr-defined]
             "providers": providers,
             "cuda": "CUDAExecutionProvider" in providers,
@@ -3864,6 +3871,10 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         job_id, _, action = tail_path.partition("/")
         with JOBS_LOCK:
             job = JOBS.get(job_id)
+        if job is None and action in {"", "result"}:
+            store = getattr(self.server, "result_store", None)
+            if store is not None:
+                job = store.load(job_id)
         if job is None or action not in {"", "result"}:
             self._send_json(404, {"ok": False, "error": "İş bulunamadı veya süresi doldu."})
             return
@@ -3898,6 +3909,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         result = job["result"]
         self.send_response(200)
         self.send_header("Content-Type", "image/png")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(result)))
         for name, value in job["headers"].items():
             self.send_header(name, value)
@@ -4061,6 +4073,11 @@ def load_pairing_token(path: Path) -> str:
 class RetakeHTTPServer(ThreadingHTTPServer):
     def service_actions(self) -> None:
         prune_jobs()
+        store = getattr(self, "result_store", None)
+        now = time.monotonic()
+        if store is not None and now - getattr(self, "_last_result_prune", -60) >= 60:
+            self._last_result_prune = now
+            store.prune()
 
 
 def main() -> int:
@@ -4086,6 +4103,10 @@ def main() -> int:
     server.face_swapper_pixel_boost = args.face_swapper_pixel_boost  # type: ignore[attr-defined]
     server.face_enhancer_enabled = args.enable_face_enhancer  # type: ignore[attr-defined]
     server.pairing_token = load_pairing_token(args.pairing_token_file) if args.enable_pairing else ""  # type: ignore[attr-defined]
+    # Retain only completed engine PNGs locally, with a bounded expiry.
+    server.result_store = None if os.environ.get("RETAKE_LOCAL_RESULT_RECOVERY", "").strip().lower() in {"0", "off", "false", "no"} else LocalResultStore()
+    if server.result_store is not None:
+        server.result_store.prune()
     server.identity_cache = IdentityReportCache()  # type: ignore[attr-defined]
     server.pass_cache = PassCache.from_environment()  # type: ignore[attr-defined]
     global IDENTITY_SCORER

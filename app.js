@@ -2201,7 +2201,7 @@ async function cropRealReference(reference, suppliedMesh=null) {
   };
 }
 
-function applyGeneratedFacePatch(generatedTargetImage, crop, preblended = false, binaryTransport = false, renderSize = crop) {
+async function applyGeneratedFacePatch(generatedTargetImage, crop, preblended = false, binaryTransport = false, renderSize = crop) {
   if (!state.target?.image) throw new Error("Hedef fotoğraf bellekte bulunamadı.");
   const sourceImage = state.target.image;
   const imageWidth = sourceImage.naturalWidth;

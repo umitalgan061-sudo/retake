@@ -34,10 +34,13 @@ def failure_category(stderr, code):
         return 'dependency'
     if b'cuda' in text and b'error' in text:
         return 'cuda-runtime'
-    lines = stderr.splitlines()
-    for stage in ("input", "load", "inference", "output"):
-        if f"RETAKE_FLUX_STAGE={stage}".encode() in lines:
-            return "worker-" + stage
+    # Progress is emitted before each stage, so even an abrupt process exit
+    # can be attributed to the last stage reached. Never expose raw stderr.
+    markers = {b"RETAKE_FLUX_STAGE="+stage.encode(): "worker-"+stage
+               for stage in ("input", "load", "inference", "output")}
+    for line in reversed(stderr.splitlines()):
+        if line.strip() in markers:
+            return markers[line.strip()]
     return "worker-failed"
 
 def record_failure(category, code=0):
@@ -147,13 +150,19 @@ def managed_request(port, path, payload=None, timeout=360):
         except OSError:
             record_failure("launch-failed")
             raise ManagedFluxError("launch-failed") from None
-        if result.returncode or not output.is_file() or output.stat().st_size > MAX_RESPONSE:
+        if result.returncode:
             category=failure_category(detail, result.returncode)
             record_failure(category, result.returncode)
             raise ManagedFluxError(category)
         try:
+            if not output.is_file() or not 0 < output.stat().st_size <= MAX_RESPONSE:
+                raise ValueError("missing or oversized result")
             payload = json.loads(output.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict) or not isinstance(payload.get("data"), list) or not payload["data"]:
+            rows = payload.get("data") if isinstance(payload, dict) else None
+            if (not isinstance(rows, list) or len(rows) != 1
+                    or not isinstance(rows[0], dict)
+                    or not isinstance(rows[0].get("b64_json"), str)
+                    or not rows[0]["b64_json"].strip()):
                 raise ValueError("invalid result")
         except (OSError, ValueError):
             record_failure("invalid-result")

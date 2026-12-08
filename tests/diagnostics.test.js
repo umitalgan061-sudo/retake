@@ -226,3 +226,15 @@ test("a finalist blend pass and the delivered realism edit are reported distinct
   assert.match(report, /birleştirme kontrolünü geçti, tekrar atlandı/);
   assert.match(report, /1 zaman aşımı · 2 kurtarılan aday · 1 tekrar atlandı/);
 });
+
+
+test("R30 reports weak components and does not invent reference appearance", async () => {
+  const {summarizeQualityEvidence}=await import("../src/diagnostics.js");
+  const report=summarizeQualityEvidence({
+    "x-retake-naturalness-checks":"border=70,tone=68,grain=79,detail=100,light=94",
+    "x-retake-reference-appearance":""
+  });
+  assert.match(report,/ten tonu 68\/100, kenar 70\/100, doku 79\/100/);
+  assert.match(report,/referans görünüm uyumu ölçülemedi/);
+  assert.doesNotMatch(summarizeQualityEvidence({"x-retake-naturalness-checks":"tone=40,tone=90"}),/ten tonu/);
+});

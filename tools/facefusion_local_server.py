@@ -166,7 +166,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r29"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r30"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -2380,6 +2380,10 @@ def process_swap(
                     print(f"[NIM] Alt yüz referans ölçümü kullanılamadı: {type(error).__name__}", flush=True)
             for index, (model, port) in enumerate(nim_editors.items()):
                 try:
+                    # The managed editor shares the GPU with ArcFace. Free
+                    # the scorer before model load; scoring restarts lazily.
+                    if model == MANAGED_FLUX and port == 0:
+                        release_identity_scorer()
                     path = candidate_from_editor(model, port, final_output, portrait_refs, metadata["faceBounds"], temp_dir / f"nim-{index}.png",
                                                  **({"extra_strengths": (.025, .05, .10, .20, .50), "texture_strengths": (.25,.50)} if model == flux_model else {}))
                     alternatives = [(path, .35, "rgb")]
@@ -2471,6 +2475,8 @@ def process_swap(
         if portrait is not None and centroid and metadata.get("targetLandmarks"):
             try:
                 portrait_original = cv2.imread(str(target_path))
+                if portrait.provider == MANAGED_FLUX and portrait.status == "not-attempted":
+                    release_identity_scorer()
                 portrait.prepare(portrait_original, portrait_refs, metadata["faceBounds"])
                 if portrait.proposal is not None:
                     baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
@@ -2520,7 +2526,7 @@ def process_swap(
         # expensive finalists (not every grid pass). Both skin and lower face
         # proposals retain original geometry and existing matte pixels.
         texture_status = {"skin": "not-attempted", "lower": "not-attempted"}
-        if centroid and metadata.get("qualityDepth") == "max" and (realism or nim_editors or portrait is not None):
+        if centroid and metadata.get("qualityDepth") == "max" and (realism or nim_editors or portrait is not None or caches.get("visual_refinement")):
             for region in ("skin", "lower"):
                 try:
                     baseline_grain=visual_current.get("checks",{}).get("grain")
@@ -3467,7 +3473,8 @@ def run_ultra_search(
             extra_reasons.append(reason)
             print(f'[Ultra] Ek arama nedeni: {reason}.', flush=True)
             skip_flux_once = False
-            extra_caches = {**(caches or {}), "realism": None, "portrait_edit": None}
+            extra_caches = {**(caches or {}), "realism": None, "portrait_edit": None,
+                            "visual_refinement": reason != "identity"}
             if local_only:
                 extra_caches["nim_editors"] = None
                 print("[Ultra] New local grid/refinement candidate; editor skipped.", flush=True)

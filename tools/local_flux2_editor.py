@@ -251,17 +251,21 @@ def main():
     if args.one_shot_output:
         stage = "input"
         try:
+            print("RETAKE_FLUX_STAGE=input", file=sys.stderr, flush=True)
             raw = sys.stdin.buffer.read(MAX_BODY + 1)
             if len(raw) > MAX_BODY:
                 raise ValueError("body limit")
             prompt, images = parse_edit(json.loads(raw))
             stage = "load"
+            print("RETAKE_FLUX_STAGE=load", file=sys.stderr, flush=True)
             pipe, torch, _ = load_local_pipeline(args.model_dir, args.offload)
             stage = "inference"
+            print("RETAKE_FLUX_STAGE=inference", file=sys.stderr, flush=True)
             output = edit_image(pipe, torch, prompt, images, args.max_edge)
             # Surface asynchronous CUDA errors before publishing the output.
             torch.cuda.synchronize()
             stage = "output"
+            print("RETAKE_FLUX_STAGE=output", file=sys.stderr, flush=True)
             buffer = io.BytesIO()
             output.save(buffer, format="PNG")
             response = {"data": [{"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")}]}

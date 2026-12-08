@@ -482,8 +482,11 @@ def extra_search_reason(headers, depth_name, *, visual_first=False):
         return "reference-appearance"
     # A high aggregate can hide low grain. Preserve the established lower
     # face priority and use the measured weakest component for max mode.
-    if depth_name == "max" and natural is not None and checks.get("grain",100)<80:
-        return "grain"
+    if depth_name == "max" and natural is not None and checks:
+        # Any genuinely weak measured component can hide in a high aggregate.
+        weakest = min(checks, key=checks.get)
+        if checks[weakest] < 80:
+            return weakest
     return identity
 
 
@@ -744,8 +747,11 @@ def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count:
     remaining = [
         (spec, headers) for spec, headers in records
         if spec != best_spec and verified_candidate_score(headers) is not None
-        and identity_acceptable(headers, peak_identity)
-        and (not protect_peak or max_peak_acceptable(headers, peak_identity))
+        # Exploration is not delivery: Max may invest in a verified candidate
+        # within the peak guard even if it is just outside the final tie band.
+        # The ordinary final acceptance and identity guards remain unchanged.
+        and (max_peak_acceptable(headers, peak_identity) if protect_peak
+             else identity_acceptable(headers, peak_identity))
     ]
     # Ensure maximum mode actually invests realism in the strongest verified
     # identity, not only in the aesthetics-first incumbent.
@@ -759,9 +765,18 @@ def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count:
     incumbent = next((headers for spec,headers in records if spec == best_spec), {})
     if is_identity_sufficient(incumbent):
         remaining = [(spec,h) for spec,h in remaining if is_identity_sufficient(h)]
-    for measure, minimum_gain in ((reference_appearance_from_headers, .075),
-                                  (fine_quality_from_headers, .075),
-                                  (naturalness_from_headers, 5.0)):
+    measures = [(reference_appearance_from_headers, .075),
+                (fine_quality_from_headers, .075),
+                (naturalness_from_headers, 5.0)]
+    if protect_peak:
+        checks = naturalness_checks(incumbent)
+        if checks:
+            weakest = min(checks, key=checks.get)
+            if checks[weakest] < 80:
+                # Reserve one expensive pass for the actually weak dimension
+                # before spending all slots on similar high-identity outputs.
+                measures.insert(0, (lambda h: naturalness_checks(h).get(weakest), 4.0))
+    for measure, minimum_gain in measures:
         if len(specs) >= count or not remaining:
             break
         baseline = measure(incumbent)

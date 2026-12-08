@@ -73,3 +73,24 @@ class ManagedFluxTest(unittest.TestCase):
         with patch.object(managed,"managed_config",return_value=(Path("python.exe"),Path("model"))), patch.object(managed.subprocess,"run",return_value=SimpleNamespace(returncode=1)):
             with self.assertRaises(RuntimeError):
                 managed.managed_request(0,"/v1/images/edits",{"model":managed.MODEL})
+
+
+    def test_last_flushed_progress_marker_identifies_abrupt_exit(self):
+        markers = b"RETAKE_FLUX_STAGE=input\r\nRETAKE_FLUX_STAGE=load\nRETAKE_FLUX_STAGE=inference\n"
+        self.assertEqual(managed.failure_category(markers, 1), "worker-inference")
+        self.assertEqual(managed.failure_category(markers+b"CUDA out of memory", 1), "gpu-memory")
+
+    def test_success_exit_without_valid_payload_is_classified(self):
+        with patch.object(managed,"managed_config",return_value=(Path("python.exe"),Path("model"))), patch.object(managed.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+            with self.assertRaises(managed.ManagedFluxError) as error:
+                managed.managed_request(0,"/v1/images/edits",{"model":managed.MODEL})
+            self.assertEqual(error.exception.category,"invalid-result")
+
+    def test_success_exit_with_malformed_rows_is_rejected(self):
+        def execute(args, **kwargs):
+            Path(args[-1]).write_text(json.dumps({"data":[{}]}))
+            return SimpleNamespace(returncode=0)
+        with patch.object(managed,"managed_config",return_value=(Path("python.exe"),Path("model"))), patch.object(managed.subprocess,"run",side_effect=execute):
+            with self.assertRaises(managed.ManagedFluxError) as error:
+                managed.managed_request(0,"/v1/images/edits",{"model":managed.MODEL})
+            self.assertEqual(error.exception.category,"invalid-result")

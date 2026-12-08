@@ -227,4 +227,34 @@ class ReferenceDescriptorCacheTest(unittest.TestCase):
             for edge in (80,90,80):
                 pe.reference_evidence(source,source,dict(x=20,y=20,width=edge,height=110),mesh(),refs,reference_cache=cache)
             self.assertEqual(measure.call_count,2)
-        self.assertEqual(set(cache),{80,90})
+        self.assertEqual({key[0] for key in cache},{80,90})
+
+
+class PoseMatchedEvidenceTest(unittest.TestCase):
+    def angled(self, chin, nose):
+        pts = mesh()
+        pts[152, 0] = chin
+        pts[1] = [nose, 75]
+        return pts
+
+    def test_moderate_yaw_uses_only_matching_signed_reference_pose(self):
+        rng = np.random.default_rng(30)
+        source = rng.integers(80, 180, (160, 160, 3), dtype=np.uint8)
+        bounds = dict(x=20, y=20, width=100, height=110)
+        target = self.angled(99, 105)
+        opposite = self.angled(42, 35)
+        refs = [(source, target), (source.copy(), target.copy())]
+        _, fit = reference_evidence(source, source, bounds, target, refs)
+        self.assertAlmostEqual(fit, 1.)
+        self.assertIsNone(reference_evidence(source, source, bounds, target,
+                          [(source, opposite), (source.copy(), opposite.copy())])[1])
+
+    def test_pose_cache_does_not_reuse_opposite_angle_rows(self):
+        source = np.full((160, 160, 3), 120, np.uint8)
+        bounds = dict(x=20, y=20, width=100, height=110)
+        right, left = self.angled(99, 105), self.angled(42, 35)
+        refs = [(source, right), (source.copy(), right.copy())]
+        cache = {}
+        self.assertIsNotNone(reference_evidence(source, source, bounds, right, refs, reference_cache=cache)[1])
+        self.assertIsNone(reference_evidence(source, source, bounds, left, refs, reference_cache=cache)[1])
+        self.assertEqual(len(cache), 2)

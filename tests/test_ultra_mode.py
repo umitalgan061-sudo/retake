@@ -672,7 +672,10 @@ class VisualSearchBudgetTest(unittest.TestCase):
         self.assertEqual(extra_search_reason(good,"standard"),"")
         self.assertEqual(extra_search_reason({**good,"X-Retake-Naturalness-Checks":"border=nan"},"max"),"")
         self.assertEqual(extra_search_reason({**good,"X-Retake-Naturalness":"92","X-Retake-Reference-Appearance":".71"},"max"),"reference-appearance")
-        self.assertEqual(extra_search_reason({**good,"X-Retake-Naturalness":"92","X-Retake-Reference-Appearance":".90"},"max"),"")
+        # R30: a high aggregate must not conceal the measured border=62.
+        self.assertEqual(extra_search_reason({**good,"X-Retake-Naturalness":"92","X-Retake-Reference-Appearance":".90"},"max"),"border")
+        self.assertEqual(extra_search_reason({**good,"X-Retake-Naturalness":"92","X-Retake-Reference-Appearance":".90",
+                         "X-Retake-Naturalness-Checks":"border=90,tone=88,grain=95"},"max"),"")
         self.assertEqual(extra_search_reason({**good,"X-Retake-Similarity":".82"},"max"),"identity")
         self.assertEqual(extra_search_reason({**good,"X-Retake-Detail-Gate":"failed"},"max"),"")
 

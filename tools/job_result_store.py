@@ -37,6 +37,8 @@ class LocalResultStore:
     def prune(self):
         with self.lock:
             try:
+                if self.root.is_symlink():
+                    return
                 paths = []
                 for path in self.root.glob("*.result"):
                     if not ID.fullmatch(path.stem) or path.is_symlink() or not path.is_file():
@@ -48,6 +50,10 @@ class LocalResultStore:
                         paths.append((modified, path))
                 for _, path in sorted(paths, reverse=True)[MAX_RESULTS:]:
                     self._remove(path)
+                # Remove crash-left partial writes only after they are stale.
+                for path in self.root.glob(".pending-*"):
+                    if not path.is_symlink() and path.is_file() and self.clock() - path.stat().st_mtime >= TTL_SECONDS:
+                        self._remove(path)
             except OSError:
                 pass
 

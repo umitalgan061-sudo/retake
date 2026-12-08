@@ -30,3 +30,10 @@ class ResultStoreTest(unittest.TestCase):
             self.assertIsNone(store.load("0"*22))
             self.assertEqual(len(list(Path(folder).glob("*.result"))),3)
             self.assertFalse(store.save(dict(job,id="z"*22,result=b"invalid")))
+
+    def test_corrupt_record_fails_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = LocalResultStore(folder)
+            path = Path(folder) / (("x"*22)+".result")
+            path.write_bytes(b"\xff\xff\xff\xff"+b"bad")
+            self.assertIsNone(store.load("x"*22))

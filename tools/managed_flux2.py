@@ -5,11 +5,43 @@ import json
 import os
 import subprocess
 import tempfile
+import time
+import threading
 from pathlib import Path
 
 MODEL = "retake-local/flux2-klein-4b"
 MAX_BODY = 32 * 1024 * 1024
 MAX_RESPONSE = 32 * 1024 * 1024
+FAILURE_COOLDOWN_SECONDS = 600
+_FAILURE_LOCK = threading.Lock()
+_retry_after = 0.0
+
+def failure_category(stderr, code):
+    text = stderr.lower()
+    if any(x in text for x in (b'out of memory', b'cuda_error_out_of_memory', b'insufficient available gpu memory')):
+        return 'gpu-memory'
+    if code & 0xffffffff == 0xc0000409:
+        return 'windows-native-crash'
+    if any(x in text for x in (b'modulenotfounderror', b'importerror', b'dll load failed')):
+        return 'dependency'
+    if b'cuda' in text and b'error' in text:
+        return 'cuda-runtime'
+    return 'worker-failed'
+
+def record_failure(category, code=0):
+    global _retry_after
+    with _FAILURE_LOCK:
+        _retry_after = time.monotonic() + FAILURE_COOLDOWN_SECONDS
+    try:
+        print(f'[NIM] Managed FLUX failed: {category}; code={code}; cooldown={FAILURE_COOLDOWN_SECONDS}s', flush=True)
+    except (OSError, UnicodeError):
+        pass  # Diagnostics must never replace the actual worker error.
+
+def reset_failure():
+    global _retry_after
+    with _FAILURE_LOCK:
+        _retry_after = 0.0
+
 
 def proof_path():
     return Path.home() / ".retake" / "flux2-managed.json"
@@ -62,6 +94,9 @@ def managed_request(port, path, payload=None, timeout=360):
         return cfg is not None
     if not cfg or path != "/v1/images/edits" or not isinstance(payload, dict) or payload.get("model") != MODEL:
         raise ValueError("Managed editor unavailable")
+    with _FAILURE_LOCK:
+        if time.monotonic() < _retry_after:
+            raise RuntimeError('Managed FLUX temporarily unavailable after worker failure')
     data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     if len(data) > MAX_BODY:
         raise ValueError("Managed edit exceeds input limit")
@@ -74,8 +109,30 @@ def managed_request(port, path, payload=None, timeout=360):
         options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         # subprocess.run waits for process exit (and kills on timeout), so
         # model allocations are gone before the next FaceFusion CUDA call.
-        result = subprocess.run(args, input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                timeout=min(360, timeout), check=False, env=isolated_env(), **options)
+        # Keep worker stderr private: read only a bounded tail, log a fixed
+        # category and numeric exit code, never paths, prompts or image data.
+        try:
+            with tempfile.TemporaryFile() as errors:
+                result = subprocess.run(args, input=data, stdout=subprocess.DEVNULL, stderr=errors,
+                                        timeout=min(360, timeout), check=False, env=isolated_env(), **options)
+                errors.seek(0, os.SEEK_END)
+                errors.seek(max(0, errors.tell() - 16384))
+                detail = errors.read()
+        except subprocess.TimeoutExpired:
+            record_failure("timeout")
+            raise RuntimeError("Managed FLUX worker timed out") from None
+        except OSError:
+            record_failure("launch-failed")
+            raise RuntimeError("Managed FLUX worker could not start") from None
         if result.returncode or not output.is_file() or output.stat().st_size > MAX_RESPONSE:
+            record_failure(failure_category(detail, result.returncode), result.returncode)
             raise RuntimeError("Managed FLUX edit failed")
-        return json.loads(output.read_text(encoding="utf-8"))
+        try:
+            payload = json.loads(output.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict) or not isinstance(payload.get("data"), list) or not payload["data"]:
+                raise ValueError("invalid result")
+        except (OSError, ValueError):
+            record_failure("invalid-result")
+            raise RuntimeError("Managed FLUX returned invalid output") from None
+        reset_failure()
+        return payload

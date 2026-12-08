@@ -199,6 +199,24 @@ class LocalEngineTest(EngineServerTest):
         self.assertEqual(response.status, 400)
         self.assert_engine_freed()
 
+    def test_completed_job_can_be_retrieved_after_memory_loss(self):
+        from tools.job_result_store import LocalResultStore
+        self.server.result_store = LocalResultStore(Path(self.temp.name) / "results")
+        job = srv.create_job()
+        job.update(status="done", finished=time.time(), step=job["total"], result=PNG,
+                   headers={"X-Retake-Ultra":"on"})
+        self.assertTrue(self.server.result_store.save(job))
+        srv.JOBS.clear()
+        response, payload = self.request("GET", f"/api/jobs/{job['id']}")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(json.loads(payload)["status"], "done")
+        response, payload = self.request("GET", f"/api/jobs/{job['id']}/result")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.getheader("Cache-Control"), "no-store")
+        self.assertEqual(payload, PNG)
+        response, _ = self.request("GET", f"/api/jobs/{job['id']}/result", headers={"Origin":"https://evil.example"})
+        self.assertEqual(response.status, 403)
+
     def test_unknown_job_is_not_found(self):
         response, _ = self.request("GET", "/api/jobs/does-not-exist")
         self.assertEqual(response.status, 404)

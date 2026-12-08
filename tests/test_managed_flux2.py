@@ -8,6 +8,20 @@ from tools import managed_flux2 as managed
 from tools.nim_photo_edit import configured_editors
 
 class ManagedFluxTest(unittest.TestCase):
+    def setUp(self):
+        managed.reset_failure()
+        self.addCleanup(managed.reset_failure)
+
+    def test_failure_categories_and_cooldown(self):
+        self.assertEqual(managed.failure_category(b'CUDA out of memory', 1), 'gpu-memory')
+        self.assertEqual(managed.failure_category(b'', 3221226505), 'windows-native-crash')
+        self.assertEqual(managed.failure_category(b'ImportError: path', 1), 'dependency')
+        with patch.object(managed, 'managed_config', return_value=(Path('python.exe'), Path('model'))), patch.object(managed.subprocess, 'run', return_value=SimpleNamespace(returncode=1)) as worker:
+            for _ in range(2):
+                with self.assertRaises(RuntimeError):
+                    managed.managed_request(0, '/v1/images/edits', {'model': managed.MODEL})
+            self.assertEqual(worker.call_count, 1)
+
     def test_requires_explicit_probe_record_and_local_files(self):
         with tempfile.TemporaryDirectory() as d, patch.object(Path,"home",return_value=Path(d)):
             root=Path(d)

@@ -935,7 +935,8 @@ export const MAX_DENSITY = 0.8;
 
 /**
  * Mount the sculpture into `host` (a positioned element). Returns a controller,
- * or null when WebGL2 is unavailable — the caller keeps its static fallback.
+ * or null when WebGL2 is unavailable. The host deliberately stays empty until
+ * the first WebGL frame so an obsolete placeholder cannot flash underneath it.
  */
 export function mountSculpture(host, {
   theme = () => document.documentElement.dataset.theme === "light" ? "light" : "dark",
@@ -971,7 +972,7 @@ export function mountSculpture(host, {
   try {
     engine = new SculptureEngine(canvas, engineOptions(), fail);
   } catch (error) {
-    console.info("Heykel animasyonu başlatılamadı; sabit görsel kullanılıyor.", error);
+    console.info("Heykel animasyonu başlatılamadı; animasyon alanı boş tutuluyor.", error);
     canvas.remove();
     return null;
   }

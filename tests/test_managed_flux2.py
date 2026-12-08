@@ -21,6 +21,10 @@ class ManagedFluxTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     managed.managed_request(0, '/v1/images/edits', {'model': managed.MODEL})
             self.assertEqual(worker.call_count, 1)
+        status=managed.managed_diagnostics()
+        self.assertEqual(status["last_failure"],"worker-failed")
+        self.assertEqual(status["failure_count"],1)
+        self.assertGreater(status["cooldown_seconds"],0)
 
     def test_requires_explicit_probe_record_and_local_files(self):
         with tempfile.TemporaryDirectory() as d, patch.object(Path,"home",return_value=Path(d)):

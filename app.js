@@ -237,8 +237,26 @@ const state = {
   engine: { origin: DEFAULT_ENGINE_ORIGIN, remote: false, token: "" },
   toastTimer: null,
   dialogResolve: null,
-  installPrompt: null
+  installPrompt: null,
+  autoRunScheduled: false,
+  autoRunTargetToken: null
 };
+
+function scheduleAutomaticRetake() {
+  const readyReferences = state.references.filter((item) => item.status === "ready").length;
+  const ready = state.faceFusionStatus.configured && state.detector && state.target &&
+    Number.isInteger(state.selectedFaceIndex) && state.target.faces[state.selectedFaceIndex] &&
+    readyReferences === MAX_REFERENCE_FACES && !state.targetLoading && !state.referencesLoading &&
+    !state.isSwapping && !state.result && !state.benchmark?.running;
+  if (!ready || state.autoRunScheduled || state.autoRunTargetToken === state.targetLoadToken) return;
+  state.autoRunScheduled = true;
+  window.setTimeout(() => {
+    state.autoRunScheduled = false;
+    if (state.autoRunTargetToken === state.targetLoadToken) return;
+    state.autoRunTargetToken = state.targetLoadToken;
+    runFaceFusionEdit({ automatic: true });
+  }, 250);
+}
 
 function showToast(message) {
   elements.toast.textContent = message;
@@ -351,6 +369,7 @@ function updateSwapAvailability() {
   elements.targetInput.disabled = state.targetLoading || state.isSwapping;
   elements.clearTarget.disabled = state.targetLoading || state.isSwapping;
   elements.targetDropzone.setAttribute("aria-disabled", String(state.targetLoading || state.isSwapping));
+  scheduleAutomaticRetake();
 }
 
 async function checkFaceFusionStatus() {
@@ -2029,8 +2048,7 @@ function supportsQualityDepth() {
 }
 
 function selectedQualityDepth() {
-  const checked = qualityDepthInputs().find((input) => input.checked);
-  return requestedDepth(checked?.value, { supported: supportsQualityDepth() });
+  return requestedDepth("max", { supported: supportsQualityDepth() });
 }
 
 function updateQualityDepthNote() {
@@ -2054,10 +2072,8 @@ function updateQualityDepthAvailability() {
 }
 
 function restoreQualityDepthPreference() {
-  let saved = DEFAULT_QUALITY_DEPTH;
-  try {
-    saved = normalizeDepth(window.localStorage.getItem(QUALITY_DEPTH_STORAGE_KEY));
-  } catch { /* storage unavailable: keep the default */ }
+  const saved = "max";
+  try { window.localStorage.setItem(QUALITY_DEPTH_STORAGE_KEY, saved); } catch { /* optional storage */ }
   for (const input of qualityDepthInputs()) {
     input.checked = input.value === saved;
     input.addEventListener("change", () => {
@@ -2105,7 +2121,8 @@ function endLongJob() {
 document.addEventListener("visibilitychange", () => { if (longJob.active) acquireWakeLock(); });
 
 // Real-photo face: the person's own reference photos closest in pose and
-// expression (up to three), with their 478-point meshes and the target's. The
+// expression (up to three primary plus three independently verified 360 views),
+// with their 478-point meshes and the target's. The
 // engine warps each onto the target face and keeps the one that fits best, so
 // real skin, nose and lips replace the generated ones. Returns null when no
 // reference is close enough; the AI swap alone is then used.
@@ -2123,14 +2140,11 @@ async function prepareRealFace(face, profile, readyReferences, toCanvas, exactRe
     }
   }
   if (useAngular && !exactReference) {
-    // At most one extra close-up; retain the two legacy fallback hypotheses.
-    // The local worker separately checks this source against the original bank.
+    // Keep the primary hypotheses and add several pose-diverse 360 views. The
+    // local worker checks every supplemental source against the original bank.
     try {
-      const additional = await bestAngularFace(face);
-      if (additional) {
-        candidates.splice(2);
-        candidates.unshift(additional);
-      }
+      const additional = await bestAngularFaces(face, 3);
+      candidates.unshift(...additional);
     } catch { /* Optional local bank never blocks the original engine. */ }
   }
   if (!candidates.length) return null;
@@ -2140,8 +2154,9 @@ async function prepareRealFace(face, profile, readyReferences, toCanvas, exactRe
   };
 }
 
-async function bestAngularFace(face) {
-  let best=null, bestDistance=MAX_POSE_DISTANCE, bestSlot=null, anchorSlot=null, anchorDistance=Infinity;
+async function bestAngularFaces(face, limit=3) {
+  const ranked=[];
+  let anchorSlot=null, anchorDistance=Infinity;
   async function evaluate(records) {
   for (const record of records) {
     const blob=record.blob;
@@ -2160,17 +2175,24 @@ async function bestAngularFace(face) {
       if (!bounds || Math.min(bounds.width*w,bounds.height*h)<100) continue;
       // A nearby but ineligible primary view can still guide the supplemental search.
       if(distance<anchorDistance){anchorDistance=distance;anchorSlot=record.id;}
-      if(distance>bestDistance)continue;
+      if(distance>MAX_POSE_DISTANCE)continue;
       const candidate=await cropRealReference({image,name:"Ek açı"},mesh);
-      if(candidate){best={...candidate,angular:true};bestDistance=distance;bestSlot=record.id;}
+      if(candidate)ranked.push({...candidate,angular:true,angularDistance:distance,angularSlot:record.id,angularFile:record.file||""});
     } catch { /* skip a failed profile, continue with the original 25 */ }
     finally { if(loaded?.url)URL.revokeObjectURL(loaded.url); }
   }
   }
   await evaluate(visibleFaceSlots(await readHeadBank()));
-  // Fetch only four nearby supplemental views; missing or invalid catalog never blocks primary references.
-  if(bestSlot||anchorSlot){try{await evaluate(await readDenseCandidates(bestSlot||anchorSlot));}catch{/* optional catalog */}}
-  return best;
+  if(anchorSlot){try{await evaluate(await readDenseCandidates(anchorSlot,globalThis.fetch,{faceOnly:true,limit:8}));}catch{/* optional catalog */}}
+  ranked.sort((a,b)=>a.angularDistance-b.angularDistance||a.angularSlot.localeCompare(b.angularSlot)||a.angularFile.localeCompare(b.angularFile));
+  const selected=[],perSlot=new Map();
+  for(const candidate of ranked){
+    if(selected.length>=Math.max(0,Math.min(3,Math.floor(limit)||0)))break;
+    const count=perSlot.get(candidate.angularSlot)||0;
+    if(count>=2)continue;
+    selected.push(candidate);perSlot.set(candidate.angularSlot,count+1);
+  }
+  return selected;
 }
 
 // The reference photo cropped around its face (at most 1024 px) with its
@@ -2452,6 +2474,7 @@ async function runFaceFusionEdit(options = {}) {
   // Also used as a click handler: only an explicit benchmark flag counts.
   const benchmark = options?.benchmark === true;
   const direct = !benchmark && options?.directPortrait === true;
+  const automatic = !benchmark && options?.automatic === true;
   if (state.isSwapping) return;
   if (!state.faceFusionStatus.configured) {
     showToast("Önce bilgisayarındaki FaceFusion servisini başlat.");
@@ -2493,11 +2516,12 @@ async function runFaceFusionEdit(options = {}) {
     ? " OpenAI portresi açık. Motor, fotoğrafta seçtiğin yüzün yakın çevresini ve en fazla dört referans yüz kırpımını kimlik aktarımı için OpenAI Images API’ye bir kez gönderir. Aday elense bile API ücreti doğabilir."
     : "";
   // A benchmark asked for consent once, for all of its photos.
-  const consent = benchmark || await showAppDialog({
+  const localAutopilot = automatic && !state.engine.remote && !useOpenaiPortrait && !useNvidiaJudge;
+  const consent = benchmark || localAutopilot || await showAppDialog({
     title: direct ? "Referans portresi oluşturulsun mu?" : state.result ? "Yeni bir görünüm oluştur?" : "Yerel düzenlemeyi başlat?",
     message: (state.engine.remote
-      ? "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referansın yüz kırpımları, bunlardan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 3 ek aday kırpımı, şifreli tünel sağlayıcısı (Cloudflare veya Tailscale) üzerinden eşleştirdiğin kendi bilgisayarındaki FaceFusion motoruna gönderilir."
-      : "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referansın yüz kırpımları, bunlardan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 3 ek aday kırpımı bu cihazdaki FaceFusion servisine gönderilir.") + (useAngular ? " Ek açı bankasından en fazla bir uygun yüz kırpımı bu üç gerçek doku adayından biri olabilir." : "") + " Tek yüzlü fotoğraflarda, görünür üst boyun ve çene altındaki ten tonu güvenilir biçimde ayrılabiliyorsa yerel olarak dengelenebilir; boyun şekli değiştirilmez." + portraitNotice + judgeNotice +
+      ? "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referansın yüz kırpımları, bunlardan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 6 ek aday kırpımı, şifreli tünel sağlayıcısı (Cloudflare veya Tailscale) üzerinden eşleştirdiğin kendi bilgisayarındaki FaceFusion motoruna gönderilir."
+      : "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referansın yüz kırpımları, bunlardan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 6 ek aday kırpımı bu cihazdaki FaceFusion servisine gönderilir.") + (useAngular ? " 360° açı hafızasından hedef poza en yakın, ayrı ayrı kimlik doğrulamasından geçen en fazla üç yüz kırpımı bu adaylara eklenebilir." : "") + " Tek yüzlü fotoğraflarda, görünür üst boyun ve çene altındaki ten tonu güvenilir biçimde ayrılabiliyorsa yerel olarak dengelenebilir; boyun şekli değiştirilmez." + portraitNotice + judgeNotice +
       (qualityDepth === "standard" ? "" : ` Kalite derinliği: ${depthText}. Motor daha çok ayarı ölçer, kazananın çevresinde ince ayar yapar ve birden fazla finaliste fotogerçekçilik geçişi uygular; kimlik ve doku kontrolleri aynı kalır. Sonucu alabilmek için bu sayfa açık kalmalı (ekranın uyuması engellenir).`),
     confirmLabel: useOpenaiPortrait ? "OpenAI ile devam et" : state.engine.remote ? "Bilgisayarıma gönder" : "Yerel olarak devam et"
   });

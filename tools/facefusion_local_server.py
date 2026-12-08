@@ -21,6 +21,7 @@ from typing import Any
 
 try:
     from .native_texture_finish import native_texture_candidate
+    from .managed_flux2 import managed_diagnostics
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
@@ -52,6 +53,7 @@ try:
     )
 except ImportError:
     from native_texture_finish import native_texture_candidate
+    from managed_flux2 import managed_diagnostics
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
@@ -160,7 +162,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r26"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r27"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -308,7 +310,7 @@ def _validate_jaw_warp(value: Any, size: dict[str, int], bounds: dict[str, float
     return {"controls": checked, "anchors": [_point(anchor, size, margin) for anchor in anchors], "exact": exact}
 
 
-MAX_REAL_FACE_CANDIDATES = 3
+MAX_REAL_FACE_CANDIDATES = 6
 
 
 def _validate_real_face(value: Any, size: dict[str, int]) -> dict[str, Any] | None:
@@ -3915,12 +3917,15 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "reference_appearance_tiebreak": True,
             "adaptive_finalists": True,
             "angular_reference_sources": True,
+            "multi_angle_identity_ensemble": True,
+            "maximum_angular_candidates": 3,
             "head_view_route": True,
             "head_view_mask_guard": True,
             "nvidia_judge": getattr(self.server, "judge_status", judge_status)(),
             "nvidia_judge_transport": judge_transport()[0],
             "nim_editors_configured": list(editors),
             "managed_flux2": editors.get("retake-local/flux2-klein-4b") == 0,
+            "managed_flux2_diagnostics": managed_diagnostics(),
             "identity_model": IDENTITY_MODEL,
             "identity_models": list(IDENTITY_MODELS),
             "identity_verifier": IDENTITY_VERIFIER_MODEL,

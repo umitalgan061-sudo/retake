@@ -12,9 +12,11 @@ from pathlib import Path
 MODEL = "retake-local/flux2-klein-4b"
 MAX_BODY = 32 * 1024 * 1024
 MAX_RESPONSE = 32 * 1024 * 1024
-FAILURE_COOLDOWN_SECONDS = 600
+FAILURE_COOLDOWN_SECONDS = 120
 _FAILURE_LOCK = threading.Lock()
 _retry_after = 0.0
+_last_failure = ""
+_failure_count = 0
 
 def failure_category(stderr, code):
     text = stderr.lower()
@@ -29,18 +31,29 @@ def failure_category(stderr, code):
     return 'worker-failed'
 
 def record_failure(category, code=0):
-    global _retry_after
+    global _retry_after, _last_failure, _failure_count
     with _FAILURE_LOCK:
         _retry_after = time.monotonic() + FAILURE_COOLDOWN_SECONDS
+        _last_failure = str(category)
+        _failure_count += 1
     try:
         print(f'[NIM] Managed FLUX failed: {category}; code={code}; cooldown={FAILURE_COOLDOWN_SECONDS}s', flush=True)
     except (OSError, UnicodeError):
         pass  # Diagnostics must never replace the actual worker error.
 
 def reset_failure():
-    global _retry_after
+    global _retry_after, _last_failure
     with _FAILURE_LOCK:
         _retry_after = 0.0
+        _last_failure = ""
+
+
+def managed_diagnostics():
+    """Aggregate operational state only; never paths, prompts or images."""
+    with _FAILURE_LOCK:
+        remaining=max(0,round(_retry_after-time.monotonic()))
+        return {"last_failure":_last_failure,"failure_count":_failure_count,
+                "cooldown_seconds":remaining}
 
 
 def proof_path():
@@ -125,8 +138,9 @@ def managed_request(port, path, payload=None, timeout=360):
             record_failure("launch-failed")
             raise RuntimeError("Managed FLUX worker could not start") from None
         if result.returncode or not output.is_file() or output.stat().st_size > MAX_RESPONSE:
-            record_failure(failure_category(detail, result.returncode), result.returncode)
-            raise RuntimeError("Managed FLUX edit failed")
+            category=failure_category(detail, result.returncode)
+            record_failure(category, result.returncode)
+            raise RuntimeError("Managed FLUX edit failed: "+category)
         try:
             payload = json.loads(output.read_text(encoding="utf-8"))
             if not isinstance(payload, dict) or not isinstance(payload.get("data"), list) or not payload["data"]:

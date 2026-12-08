@@ -127,7 +127,13 @@ def load_local_pipeline(model_dir, offload):
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("CUDA and BF16 support are required")
     free,total=torch.cuda.mem_get_info()
-    if total<12*2**30 or free<8*2**30:
+    # Sequential offload measured below 1.1 GiB peak allocation on the
+    # supported RTX A4000 probe. Requiring a full 8 GiB free made readiness
+    # flap when ordinary desktop applications used a few MiB around that
+    # boundary, even though the same real edit succeeded. Keep a conservative
+    # 6 GiB floor for sequential mode; model offload retains the old floor.
+    required_free=(6 if offload=="sequential" else 8)*2**30
+    if total<12*2**30 or free<required_free:
         raise RuntimeError("insufficient available GPU memory for experimental local editor")
     path=Path(model_dir).resolve()
     if not (path/"model_index.json").is_file():

@@ -5,11 +5,11 @@ import {
   depthLabel, depthMinutes, depthTimeoutMs, describeDepthDuration, normalizeDepth, requestedDepth
 } from "../src/depth.js";
 
-test("deep is the default, unknown values fall back", () => {
-  assert.equal(DEFAULT_QUALITY_DEPTH, "deep");
+test("maximum quality is the default, unknown values fall back", () => {
+  assert.equal(DEFAULT_QUALITY_DEPTH, "max");
   assert.equal(normalizeDepth("max"), "max");
   for (const bad of [undefined, null, "", "ultra", 3, "__proto__", "toString"]) {
-    assert.equal(normalizeDepth(bad), "deep");
+    assert.equal(normalizeDepth(bad), "max");
   }
 });
 
@@ -18,7 +18,7 @@ test("old engines and self-tests always get the seven-minute depth", () => {
   assert.equal(requestedDepth("max", { supported: false }), "standard");
   assert.equal(requestedDepth("max", { supported: true, benchmark: true }), "standard");
   assert.equal(requestedDepth("max", { supported: true }), "max");
-  assert.equal(requestedDepth("bogus", { supported: true }), "deep");
+  assert.equal(requestedDepth("bogus", { supported: true }), "max");
 });
 
 test("the browser waits longer than every engine depth needs", () => {

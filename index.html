@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-title" content="Retake">
   <link rel="stylesheet" href="./styles.css">
 </head>
-<body>
+<body class="retake-autopilot">
   <div class="ambient ambient-one" aria-hidden="true"></div>
   <div class="ambient ambient-two" aria-hidden="true"></div>
   <div class="app-shell">
@@ -155,12 +155,12 @@
               <legend><strong>Kalite derinliği</strong><small>Daha uzun süre = daha çok ölçülmüş aday; kimlik ve doku kontrolleri her seviyede aynı</small></legend>
               <div class="quality-depth-options">
                 <label class="quality-depth-option"><input type="radio" name="qualityDepth" value="standard"><span><strong>Standart</strong><small id="qualityDepthStandardTime">≈8–15 dk</small></span></label>
-                <label class="quality-depth-option"><input type="radio" name="qualityDepth" value="deep" checked><span><strong>Derin</strong><small id="qualityDepthDeepTime">≈25–40 dk · önerilen</small></span></label>
-                <label class="quality-depth-option"><input type="radio" name="qualityDepth" value="max"><span><strong>En yüksek</strong><small id="qualityDepthMaxTime">≈60–95 dk</small></span></label>
+                <label class="quality-depth-option"><input type="radio" name="qualityDepth" value="deep"><span><strong>Derin</strong><small id="qualityDepthDeepTime">≈25–40 dk</small></span></label>
+                <label class="quality-depth-option"><input type="radio" name="qualityDepth" value="max" checked><span><strong>En yüksek</strong><small id="qualityDepthMaxTime">≈60–120 dk · önerilen</small></span></label>
               </div>
               <p id="qualityDepthNote" class="quality-depth-note">Derin: 25 dakikalık arama, kazananın çevresinde ince ayar, 2 gerçekçilik finalisti.</p>
             </fieldset>
-            <label class="real-face-toggle"><input id="angularReferenceToggle" type="checkbox" checked disabled><span><strong>Ek açı bankasını kullan</strong><small>En yakın doğrulanabilir yakın çekim, yerel yüz doku adaylarına katılır. Arka görünümler yalnız Kafa Stüdyosu’nda kullanılır.</small></span></label>
+            <label class="real-face-toggle"><input id="angularReferenceToggle" type="checkbox" checked disabled><span><strong>360° açı hafızasını kullan</strong><small>Hedef poza en yakın birkaç gerçek kare ayrı ayrı kimlik doğrulamasından geçirilir. Arka görünümler yalnız Kafa Stüdyosu’nda kullanılır.</small></span></label>
             <label id="openaiPortraitRow" class="real-face-toggle" for="openaiPortraitToggle" hidden>
               <input id="openaiPortraitToggle" type="checkbox" disabled autocomplete="off">
               <span><strong>OpenAI ile portre adayı</strong><small>Tek işlem için hedef yüz kırpımını ve en fazla dört referans yüzü kullanır. API ücreti doğabilir.</small></span>

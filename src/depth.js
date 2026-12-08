@@ -6,7 +6,7 @@
 /** Storage key used to persist the selected quality depth. */
 export const QUALITY_DEPTH_STORAGE_KEY = "retake.qualityDepth";
 /** Default depth when the user has not chosen one. */
-export const DEFAULT_QUALITY_DEPTH = "deep";
+export const DEFAULT_QUALITY_DEPTH = "max";
 /** Engine's internal fallback when a client does not specify a depth. */
 export const ENGINE_DEFAULT_DEPTH = "standard";
 

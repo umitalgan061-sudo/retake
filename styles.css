@@ -736,3 +736,21 @@ h1 em { display: inline-block; color: var(--ink); font-family: var(--font-serif)
 .benchmark-table th, .benchmark-table td { padding: 6px 8px; border-bottom: 1px solid var(--line-strong); text-align: left; white-space: nowrap; }
 .benchmark-table th { color: var(--muted); font-weight: 750; }
 .benchmark-table td.benchmark-error { color: var(--muted); white-space: normal; }
+
+/* Default product surface: one photo in, maximum-quality result out. The
+   controls remain in the document for diagnostics and backwards compatibility. */
+.retake-autopilot #themeButton,
+.retake-autopilot #installButton,
+.retake-autopilot #clearTargetButton,
+.retake-autopilot #realFaceToggle,
+.retake-autopilot #angularReferenceToggle,
+.retake-autopilot #qualityDepthRow,
+.retake-autopilot #directPortraitRow,
+.retake-autopilot #openaiPortraitRow,
+.retake-autopilot #nvidiaJudgeRow,
+.retake-autopilot #swapButton,
+.retake-autopilot .disabled-note,
+.retake-autopilot .profile-details,
+.retake-autopilot .result-tools,
+.retake-autopilot .benchmark-controls,
+.retake-autopilot .benchmark-table-wrap { display: none !important; }

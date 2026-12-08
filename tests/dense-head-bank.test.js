@@ -35,6 +35,11 @@ test("dense selection excludes distant angles and prefers distinct moments",()=>
   assert.equal(selectDenseFrames(rows,"right-30",0).length,0);
 });
 
+test("maximum quality can inspect eight bounded nearby video moments",()=>{
+  const rows=Array.from({length:10},(_,i)=>({...entry,file:`frame-${String(i+1).padStart(4,"0")}.jpeg`,sharpness:100-i,timeApproxSeconds:i}));
+  assert.equal(selectDenseFrames(rows,"right-30",99).length,8);
+});
+
 test("full head studio mode accepts rear frames without exposing them to face-only pipeline",async()=>{
   const rear={...entry,slot:"rear-1"};
   const get=async url=>url.href===DENSE_MANIFEST_URL.href?Response.json({version:1,entries:[rear]}):new Response(bytes);

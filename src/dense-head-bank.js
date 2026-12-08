@@ -1,6 +1,6 @@
 import { HEAD_SLOTS, angularDistance } from "./head-bank.js";
 export const DENSE_MANIFEST_URL=new URL("../head-references/dense/manifest.json",import.meta.url);
-const MAX_FRAME=2*1024*1024, MAX_MANIFEST=65536, MAX_COUNT=128;
+const MAX_FRAME=2*1024*1024, MAX_MANIFEST=65536, MAX_COUNT=256, MAX_SELECTION=8;
 const visible=new Set(HEAD_SLOTS.filter(s=>Math.abs(s.yaw)<=75).map(s=>s.id));
 export function parseDenseManifest(data){
   if(data?.version!==1||!Array.isArray(data.entries)||data.entries.length<1||data.entries.length>MAX_COUNT)throw Error("Geçersiz ek açı kataloğu.");
@@ -17,7 +17,7 @@ export function parseDenseManifest(data){
 }
 export function selectDenseFrames(entries,slot,limit=4,{faceOnly=true}={}){
   if(!HEAD_SLOTS.some(s=>s.id===slot)||(faceOnly&&!visible.has(slot)))return [];
-  const goal=HEAD_SLOTS.find(s=>s.id===slot),cap=Math.min(4,Math.max(0,Math.floor(limit)||0));
+  const goal=HEAD_SLOTS.find(s=>s.id===slot),cap=Math.min(MAX_SELECTION,Math.max(0,Math.floor(limit)||0));
   const slots=new Map(HEAD_SLOTS.map(s=>[s.id,s]));
   const ranked=entries.filter(e=>!faceOnly||visible.has(e.slot)).map(e=>({entry:e,distance:angularDistance(goal,slots.get(e.slot))}))
     .filter(e=>e.distance<=30).sort((a,b)=>a.distance-b.distance||b.entry.sharpness-a.entry.sharpness||a.entry.file.localeCompare(b.entry.file));
@@ -35,12 +35,12 @@ async function bounded(response,limit){
   finally{reader.releaseLock();}
   return new Blob(chunks);
 }
-export async function readDenseCandidates(slot,fetcher=globalThis.fetch,{faceOnly=true}={}){
+export async function readDenseCandidates(slot,fetcher=globalThis.fetch,{faceOnly=true,limit=4}={}){
   if(!HEAD_SLOTS.some(s=>s.id===slot)||(faceOnly&&!visible.has(slot)))return [];
   const options=()=>({cache:"no-cache",signal:AbortSignal.timeout(10000)});
   const response=await fetcher(DENSE_MANIFEST_URL,options());
   if(response.status===404)return [];
-  const entries=selectDenseFrames(parseDenseManifest(JSON.parse(await (await bounded(response,MAX_MANIFEST)).text())),slot,4,{faceOnly});
+  const entries=selectDenseFrames(parseDenseManifest(JSON.parse(await (await bounded(response,MAX_MANIFEST)).text())),slot,limit,{faceOnly});
   const settled=await Promise.allSettled(entries.map(async e=>{
     const blob=await bounded(await fetcher(new URL(e.file,DENSE_MANIFEST_URL),options()),e.size);
     const bytes=new Uint8Array(await blob.arrayBuffer());

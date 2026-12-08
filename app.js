@@ -98,6 +98,8 @@ import {
   saveCachedProfile
 } from "./src/profile-storage.js";
 
+import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult } from "./src/job-delivery.js";
+
 const MAX_PREVIEW_EDGE = 2048;
 const MAX_REFERENCE_EDGE = 2048;
 const FACE_VARIATION_LABELS = [
@@ -2400,29 +2402,16 @@ function hideWaitStage() {
   stones.wait?.setAutopilot(false);
 }
 
-const JOB_POLL_INTERVAL_MS = 1500;
-
-// The engine works on the swap as a background job and reports its real stage,
-// so a long run never depends on a single open connection.
-async function waitForEngineJob(jobId, total) {
-  // Wait for the real engine outcome; quality estimates are not deadlines.
-  let failures = 0;
+// Long jobs are not tied to a single HTTP connection. Keep the original
+// engine and pairing context, even if settings change while a job runs.
+async function waitForEngineJob(jobId, total, readEngine = engineFetch) {
   while (true) {
     await new Promise((resolve) => window.setTimeout(resolve, JOB_POLL_INTERVAL_MS));
-    let job;
-    try {
-      const response = await engineFetch("/api/jobs/" + encodeURIComponent(jobId), {
-        headers: { Accept: "application/json" }
-      });
-      job = await response.json();
-      if (response.status === 404) throw Object.assign(new Error(job.error || "İş bulunamadı."), { fatal: true });
-      failures = 0;
-    } catch (error) {
-      failures += 1;
-      if (error.fatal || failures >= 8) throw error.fatal ? error : new Error("Motorla bağlantı koptu; işlem durumu alınamıyor.");
-      continue;
-    }
-    if (job.status === "error") throw new Error(job.error || "FaceFusion işlemi başarısız.");
+    const job = await readJobWithRetry(
+      signal => readEngine("/api/jobs/" + encodeURIComponent(jobId), { headers: { Accept: "application/json" }, signal }),
+      readJobStatus,
+      { onReconnect: () => setWaitProgress(0, 1, "Bağlantı kesildi · motor yeniden aranıyor; işlem yeniden başlatılmıyor…") }
+    );
     const remaining = formatRemaining(job.eta_seconds);
     const minimumRemaining = Number(job.minimum_remaining_seconds) > 0
       ? formatRemaining(job.minimum_remaining_seconds)
@@ -2580,19 +2569,33 @@ async function runFaceFusionEdit(options = {}) {
 
     setWaitProgress(0, 1, "Yüz kırpımları motora gönderiliyor…");
     if ((direct || useOpenaiPortrait) && !samePortraitJob()) throw new Error("Hedef yüz veya motor değişti. Düzenlemeyi yeniden başlat.");
-    let response = await engineFetch("/api/face-swap", { method: "POST", body: form });
+    const jobEngine = { ...state.engine };
+    const readEngine = (path, opts = {}) => fetch(jobEngine.origin + path, {
+      cache: "no-store", ...opts, headers: engineHeaders(jobEngine, opts.headers || {})
+    });
+    let response;
+    try {
+      response = await readEngine("/api/face-swap", { method: "POST", body: form });
+    } catch (error) {
+      throw new Error("Motor isteğinin kabul edilip edilmediği doğrulanamadı. Yeni işlem başlatmadan önce motorun meşgul olup olmadığını kontrol et.", { cause: error });
+    }
+    let downloadedBlob = null;
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
       throw new Error(payload.error || `FaceFusion işlemi başarısız (HTTP ${response.status}).`);
     }
     if (response.status === 202) {
       const accepted = await response.json();
-      await waitForEngineJob(accepted.job_id, accepted.total || 4);
-      response = await engineFetch("/api/jobs/" + encodeURIComponent(accepted.job_id) + "/result");
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
-        throw new Error(payload.error || `Sonuç alınamadı (HTTP ${response.status}).`);
-      }
+      if (typeof accepted.job_id !== "string" || !/^[a-zA-Z0-9_-]{8,128}$/.test(accepted.job_id)) throw new Error("Motor geçerli işlem kimliği döndürmedi.");
+      await waitForEngineJob(accepted.job_id, accepted.total || 4, readEngine);
+      setWaitProgress(1, 1, "Motor tamamladı · sonuç indiriliyor…");
+      const downloaded = await readJobWithRetry(
+        signal => readEngine("/api/jobs/" + encodeURIComponent(accepted.job_id) + "/result", { signal }),
+        readJobResult,
+        { timeoutMs: 120_000, onReconnect: () => setWaitProgress(1, 1, "Sonuç hazır · indirme yeniden deneniyor…") }
+      );
+      response = downloaded.response;
+      downloadedBlob = downloaded.blob;
     }
     if (direct && response.headers.get("X-Retake-Edit-Mode") !== "portrait") {
       throw new Error("Motor referans portresi işlemini doğrulamadı. Motoru güncelleyip tekrar başlat.");
@@ -2681,7 +2684,7 @@ async function runFaceFusionEdit(options = {}) {
       appliedVariation >= 0 && appliedVariation < FACE_VARIATION_LABELS.length
       ? appliedVariation
       : variation;
-    const generatedBlob = await response.blob();
+    const generatedBlob = downloadedBlob || await response.blob();
     if (!generatedBlob.size || !generatedBlob.type.startsWith("image/")) {
       throw new Error("FaceFusion geçerli bir sonuç görseli döndürmedi.");
     }

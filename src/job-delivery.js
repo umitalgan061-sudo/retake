@@ -1,0 +1,51 @@
+// GET-only retry policy: never resubmit an ambiguous POST or duplicate GPU work.
+export const JOB_POLL_INTERVAL_MS = 1500;
+export const MAX_RECONNECT_MS = 20 * 60_000;
+export function isRetryableJobStatus(status) {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+export function jobError(message, status) {
+  return Object.assign(new Error(message), { fatal: true, status });
+}
+export async function readJobWithRetry(request, consume, {
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  now = Date.now, onReconnect = () => {}, reconnectMs = MAX_RECONNECT_MS,
+  timeoutMs = 30_000
+} = {}) {
+  const started = now();
+  let failures = 0;
+  while (true) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await request(controller.signal);
+      if (!response.ok) {
+        if (isRetryableJobStatus(response.status)) throw new Error("HTTP " + response.status);
+        const payload = await response.json().catch(() => ({}));
+        throw jobError(payload.error || "Motor isteği başarısız (HTTP " + response.status + ").", response.status);
+      }
+      return await consume(response);
+    } catch (error) {
+      if (error?.fatal) throw error;
+      failures += 1;
+      if (now() - started >= reconnectMs) {
+        throw new Error("Motorla bağlantı uzun süre kurulamadı. İşlem sunucuda devam ediyor olabilir; tekrar başlatmadan önce motoru kontrol et.");
+      }
+      onReconnect(failures);
+    } finally {
+      clearTimeout(timer);
+    }
+    await sleep(Math.min(15000, JOB_POLL_INTERVAL_MS * 2 ** Math.min(failures - 1, 4)));
+  }
+}
+export async function readJobStatus(response) {
+  const job = await response.json();
+  if (!job || !["queued", "running", "done", "error"].includes(job.status)) throw new Error("Geçersiz iş durumu");
+  if (job.status === "error") throw jobError(job.error || "FaceFusion işlemi başarısız.", job.http_status);
+  return job;
+}
+export async function readJobResult(response) {
+  const blob = await response.blob();
+  if (!blob.size || !blob.type.startsWith("image/")) throw new Error("Geçersiz sonuç görseli");
+  return { response, blob };
+}

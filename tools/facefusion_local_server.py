@@ -3909,7 +3909,6 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         result = job["result"]
         self.send_response(200)
         self.send_header("Content-Type", "image/png")
-        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(result)))
         for name, value in job["headers"].items():
             self.send_header(name, value)

@@ -68,6 +68,7 @@ import {
   describePortraitEvidence,
   portraitGeometry,
   describePortraitGeometry,
+  describeExpressionChange,
   sourcePortraitQuality,
   sameVisiblePixels,
   describeSourcePortraitQuality,
@@ -818,6 +819,7 @@ function selectResult(index) {
     item.regionalEdit ? "Bölgesel RGB farkı (/255): " + item.regionalEdit.split(",").map(part => { const [region,value]=part.split(":"); const name=({eyes:"göz",nose:"burun",mouth:"ağız",lower_face:"alt yüz",moustache:"bıyık",chin:"çene",forehead:"alın",brows:"kaşlar",left_cheek:"sol yanak",right_cheek:"sağ yanak",left_jaw:"sol çene",right_jaw:"sağ çene"})[region]; const delta=Number(value); return name && Number.isFinite(delta) && delta>=0 && delta<=255 ? name+" "+delta.toFixed(1) : ""; }).filter(Boolean).join(", ") : "",
     describePortraitEvidence(item.lowerTexture,item.referenceAppearance),
     describePortraitGeometry(item.portraitGeometry),
+    describeExpressionChange(item.portraitGeometry),
     validQualityRevision(item.diagnostics?.["x-retake-quality-revision"]) ? "kalite sürümü "+item.diagnostics["x-retake-quality-revision"] : "",
     describeSourcePortraitQuality(item.sourcePortraitQuality),
     item.inputPreparation === 'native-contrast' ? 'küçük yüz için yerel kontrast hazırlığı kullanıldı' : '',
@@ -2755,7 +2757,11 @@ async function runFaceFusionEdit(options = {}) {
     if (scores.diagnostics) {
       scores.diagnostics['browser-png-verification'] = delivered.pngVerified ? 'decoded-visible-pixels-verified' : 'not-verified';
       scores.diagnostics['browser-pixel-scope'] = 'Son PNG: tarayıcı ölçekleme/kompozisyon sonrası; ArcFace puanı motor kırpımına aittir.';
-      if (delivered.portraitGeometry) scores.diagnostics['browser-portrait-geometry'] = describePortraitGeometry(delivered.portraitGeometry);
+      if (delivered.portraitGeometry) {
+        scores.diagnostics['browser-portrait-geometry'] = describePortraitGeometry(delivered.portraitGeometry);
+        const expression = describeExpressionChange(delivered.portraitGeometry);
+        if (expression) scores.diagnostics['browser-expression-change'] = expression;
+      }
       if (delivered.sourcePortraitQuality) scores.diagnostics['browser-source-quality'] = describeSourcePortraitQuality(delivered.sourcePortraitQuality);
     }
     const qualityComparison = createQualityBaseline(await withComparisonOutput(compareContext, delivered.blob),scores.diagnostics);

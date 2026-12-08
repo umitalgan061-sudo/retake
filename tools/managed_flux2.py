@@ -18,6 +18,12 @@ _retry_after = 0.0
 _last_failure = ""
 _failure_count = 0
 
+class ManagedFluxError(RuntimeError):
+    def __init__(self, category):
+        super().__init__("Managed FLUX edit failed: " + category)
+        self.category = category
+
+
 def failure_category(stderr, code):
     text = stderr.lower()
     if any(x in text for x in (b'out of memory', b'cuda_error_out_of_memory', b'insufficient available gpu memory')):
@@ -28,7 +34,11 @@ def failure_category(stderr, code):
         return 'dependency'
     if b'cuda' in text and b'error' in text:
         return 'cuda-runtime'
-    return 'worker-failed'
+    lines = stderr.splitlines()
+    for stage in ("input", "load", "inference", "output"):
+        if f"RETAKE_FLUX_STAGE={stage}".encode() in lines:
+            return "worker-" + stage
+    return "worker-failed"
 
 def record_failure(category, code=0):
     global _retry_after, _last_failure, _failure_count
@@ -109,7 +119,7 @@ def managed_request(port, path, payload=None, timeout=360):
         raise ValueError("Managed editor unavailable")
     with _FAILURE_LOCK:
         if time.monotonic() < _retry_after:
-            raise RuntimeError('Managed FLUX temporarily unavailable after worker failure')
+            raise ManagedFluxError("cooldown")
     data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     if len(data) > MAX_BODY:
         raise ValueError("Managed edit exceeds input limit")
@@ -133,20 +143,20 @@ def managed_request(port, path, payload=None, timeout=360):
                 detail = errors.read()
         except subprocess.TimeoutExpired:
             record_failure("timeout")
-            raise RuntimeError("Managed FLUX worker timed out") from None
+            raise ManagedFluxError("timeout") from None
         except OSError:
             record_failure("launch-failed")
-            raise RuntimeError("Managed FLUX worker could not start") from None
+            raise ManagedFluxError("launch-failed") from None
         if result.returncode or not output.is_file() or output.stat().st_size > MAX_RESPONSE:
             category=failure_category(detail, result.returncode)
             record_failure(category, result.returncode)
-            raise RuntimeError("Managed FLUX edit failed: "+category)
+            raise ManagedFluxError(category)
         try:
             payload = json.loads(output.read_text(encoding="utf-8"))
             if not isinstance(payload, dict) or not isinstance(payload.get("data"), list) or not payload["data"]:
                 raise ValueError("invalid result")
         except (OSError, ValueError):
             record_failure("invalid-result")
-            raise RuntimeError("Managed FLUX returned invalid output") from None
+            raise ManagedFluxError("invalid-result") from None
         reset_failure()
         return payload

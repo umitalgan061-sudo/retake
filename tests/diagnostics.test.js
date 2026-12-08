@@ -200,3 +200,17 @@ test("head protection capability is reported only when advertised by the engine"
   assert.match(buildDiagnosticReport({health:{head_view_route:true,head_view_mask_guard:false}}),/head_view_mask_guard: false/);
   assert.doesNotMatch(buildDiagnosticReport({health:{head_view_route:true}}),/head_view_mask_guard:/);
 });
+
+
+test("Max reports repeated work and a managed worker failure without hiding the identity gap", () => {
+  const report = buildDiagnosticReport({ headers: {
+    "x-retake-extra-search-reasons": "identity,identity,tone,identity,identity,identity",
+    "x-retake-ultra-search-stop": "grid-complete",
+    "x-retake-flux-failure": "worker-inference",
+    "x-retake-identity-sufficient": "no"
+  } });
+  assert.match(report, /kimlik hedefi × 5 · renk tonu/);
+  assert.match(report, /planlanan varyasyonlar tamamlandı/);
+  assert.match(report, /görsel üretimi; bu işte yeniden denenmedi/);
+  assert.match(report, /arama hedefinin altında kaldı/);
+});

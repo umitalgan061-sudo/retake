@@ -327,6 +327,20 @@ export function portraitGeometry(mesh,width,height) {
   return Object.values(values).every(v=>Number.isFinite(v)&&v>=0&&v<3)?{width:Math.round(faceWidth),height:Math.round(faceHeight),values}:null;
 }
 
+export function describeExpressionChange(report) {
+  const source = report?.source;
+  const delivered = report?.delivered;
+  if (!(source?.width >= 64 && delivered?.width >= 64)) return "";
+  const before = source.values?.mouthOpen;
+  const after = delivered.values?.mouthOpen;
+  if (![before, after].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return "";
+  const gap = Math.abs(before - after);
+  if (gap < 0.065 || gap < 0.4 * Math.max(before, after)) return "";
+  return after < before
+    ? "Son PNG’de ağız açıklığı belirgin azaldı"
+    : "Son PNG’de ağız açıklığı belirgin arttı";
+}
+
 export function describePortraitGeometry(report) {
   if (!report?.source) return "";
   const s=report.source, d=report.delivered;

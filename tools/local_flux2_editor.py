@@ -249,21 +249,28 @@ def main():
     os.environ["TRANSFORMERS_OFFLINE"]="1"
     os.environ["HF_HUB_DISABLE_TELEMETRY"]="1"
     if args.one_shot_output:
-        raw = sys.stdin.buffer.read(MAX_BODY + 1)
-        if len(raw) > MAX_BODY:
-            raise ValueError("body limit")
-        prompt, images = parse_edit(json.loads(raw))
-        pipe, torch, _ = load_local_pipeline(args.model_dir, args.offload)
+        stage = "input"
         try:
+            raw = sys.stdin.buffer.read(MAX_BODY + 1)
+            if len(raw) > MAX_BODY:
+                raise ValueError("body limit")
+            prompt, images = parse_edit(json.loads(raw))
+            stage = "load"
+            pipe, torch, _ = load_local_pipeline(args.model_dir, args.offload)
+            stage = "inference"
             output = edit_image(pipe, torch, prompt, images, args.max_edge)
+            # Surface asynchronous CUDA errors before publishing the output.
+            torch.cuda.synchronize()
+            stage = "output"
             buffer = io.BytesIO()
             output.save(buffer, format="PNG")
             response = {"data": [{"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")}]}
-        finally:
-            output = images = buffer = None
-            if not cleanup_editor(pipe, torch):
-                raise RuntimeError("GPU cleanup failed")
-        args.one_shot_output.write_text(json.dumps(response), encoding="utf-8")
+            args.one_shot_output.write_text(json.dumps(response), encoding="utf-8")
+        except Exception:
+            print(f"RETAKE_FLUX_STAGE={stage}", file=sys.stderr, flush=True)
+            raise
+        # The one-shot process exits here. Its CUDA context is reclaimed by
+        # process exit, so hook cleanup cannot discard a valid completed edit.
         return
     pipe,torch,info=load_local_pipeline(args.model_dir,args.offload)
     try:

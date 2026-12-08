@@ -12,7 +12,7 @@ except ImportError:  # OpenCV/NumPy live in the FaceFusion environment.
 
 if cv2 is not None:
     from tools.fine_features import (
-        FEATURES, IRISES, accept_fine_refinement, describe_report, feature_mask, refine_fine_features
+        FEATURES, IRISES, accept_fine_refinement, describe_report, feature_mask, open_mouth_candidate, refine_fine_features
     )
 
 BOUNDS = {"x": 90.0, "y": 100.0, "width": 220.0, "height": 260.0}
@@ -88,6 +88,23 @@ def translate(image, dx, dy):
 
 @unittest.skipIf(cv2 is None, "OpenCV/NumPy yüklü değil")
 class FineFeatureTest(unittest.TestCase):
+    def test_open_mouth_preserves_only_visible_interior_pixels(self):
+        points = synthetic_mesh()
+        ellipse(FEATURES["mouth_inner"], (200, 290), 34, 6, points)
+        photo = synthetic_photo()
+        cv2.ellipse(photo, (200, 290), (33, 6), 0, 0, 360, (20, 25, 35), -1)
+        swap = np.dstack((synthetic_photo(), np.full(photo.shape[:2], 255, np.uint8)))
+        swap[:, :185, 3] = 0
+        result, status = open_mouth_candidate(photo, swap, points, 220)
+        self.assertEqual(status, "proposed")
+        self.assertGreater(int(swap[290, 200, 2]) - int(result[290, 200, 2]), 50)
+        np.testing.assert_array_equal(result[:, :, 3], swap[:, :, 3])
+        np.testing.assert_array_equal(result[:, :185], swap[:, :185])
+        np.testing.assert_array_equal(result[:281], swap[:281])
+        self.assertEqual(open_mouth_candidate(photo, swap, synthetic_mesh(), 220), (None, "closed"))
+        swap[:, :, 3] = 0
+        self.assertEqual(open_mouth_candidate(photo, swap, points, 220), (None, "matte-uncertain"))
+
     def setUp(self):
         self.photo = synthetic_photo()
         self.mesh = synthetic_mesh()

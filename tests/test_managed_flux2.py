@@ -16,6 +16,7 @@ class ManagedFluxTest(unittest.TestCase):
         self.assertEqual(managed.failure_category(b'CUDA out of memory', 1), 'gpu-memory')
         self.assertEqual(managed.failure_category(b'', 3221226505), 'windows-native-crash')
         self.assertEqual(managed.failure_category(b'ImportError: path', 1), 'dependency')
+        self.assertEqual(managed.failure_category(b'RETAKE_FLUX_STAGE=inference\r\nTraceback', 1), 'worker-inference')
         with patch.object(managed, 'managed_config', return_value=(Path('python.exe'), Path('model'))), patch.object(managed.subprocess, 'run', return_value=SimpleNamespace(returncode=1)) as worker:
             for _ in range(2):
                 with self.assertRaises(RuntimeError):

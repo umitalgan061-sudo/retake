@@ -20,8 +20,10 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .fine_features import open_mouth_candidate
+    from .photo_naturalness import face_tone_candidate
     from .native_texture_finish import native_texture_candidate
-    from .managed_flux2 import managed_diagnostics
+    from .managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
@@ -52,8 +54,10 @@ try:
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
+    from fine_features import open_mouth_candidate
+    from photo_naturalness import face_tone_candidate
     from native_texture_finish import native_texture_candidate
-    from managed_flux2 import managed_diagnostics
+    from managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
@@ -162,7 +166,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r27"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r28"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -2218,7 +2222,6 @@ def process_swap(
             nonlocal visual_current, appearance_current
             visual_current, appearance_current = finishing_measurements[candidate_path]
             finishing_measurements.clear()
-        render_scores = []
         if realism and centroid and verified_probe is not None:
             progress(REALISM_STAGE)
             # Score-visible probe is immutable opaque RGB including untouched
@@ -2233,14 +2236,12 @@ def process_swap(
                 **({"seed_base": metadata["realismSeedBase"]} if metadata.get("realismSeedBase") is not None else {})
             )
             progress(SCORING_STAGE)
-            render_scores = score_visible(renders)
 
         # ArcFace alone can reward an uncanny, waxy, over-sharpened or clipped
         # diffusion face. Retain only candidates that preserve natural cheek
         # microtexture relative to the original FaceFusion composite.
         acceptable_renders: list[Path] = []
-        acceptable_scores: list[float | None] = []
-        for render_path, render_score in zip(renders, render_scores):
+        for render_path in renders:
             try:
                 accepted, reason = check_render_file(
                     final_output, render_path, metadata["faceBounds"]
@@ -2251,9 +2252,9 @@ def process_swap(
                 accepted, reason, _, _ = check_detail_gate(target_path, render_path, metadata["faceBounds"])
             if accepted:
                 acceptable_renders.append(render_path)
-                acceptable_scores.append(render_score)
             else:
                 print(f"Gerçekçilik adayı elendi ({render_path.name}): {reason}.", flush=True)
+        acceptable_scores = score_visible(acceptable_renders) if acceptable_renders else []
         realism_ranked = ranked_realism_renders(result_similarity, acceptable_renders, acceptable_scores)
         realism_merge_attempts = 0
         realism_status = ("not-configured" if not realism else "no-output" if not renders
@@ -2286,7 +2287,7 @@ def process_swap(
             except (ValueError,OSError,RuntimeError,cv2.error) as error:
                 print(f"[Retake] Gerçekçilik birleştirmesi atlandı: {type(error).__name__}",flush=True)
         if renders and not used_realism:
-            listed = ", ".join("—" if value is None else f"{value:.3f}" for value in render_scores)
+            listed = ", ".join("—" if value is None else f"{value:.3f}" for value in acceptable_scores)
             print(
                 "Fotoğraf gerçekçiliği kullanılmadı: " + realism_status + " "
                 f"({listed}; FaceFusion {result_similarity:.3f}).",
@@ -2296,7 +2297,10 @@ def process_swap(
         # a model's own claims, must pass identity, texture and edit checks.
         nim_used = ""
         nim_editors = caches.get("nim_editors") or {}
-        flux_model = "retake-local/flux2-klein-4b"
+        flux_model = MANAGED_FLUX
+        flux_job = caches.get("managed_flux_job")
+        if flux_job is not None and flux_job["failure"] and nim_editors.get(flux_model) == 0:
+            nim_editors = {model: port for model, port in nim_editors.items() if model != flux_model}
         flux_status = "not-attempted" if flux_model in nim_editors else "not-configured"
         flux_delta = None
         flux_detail_delta = None
@@ -2378,6 +2382,10 @@ def process_swap(
                                 nim_candidates.append((value, detail or 0., model, candidate, strength, delta, detail_delta, blend_mode, skin_gain))
                     if model == flux_model and flux_delta is None:
                         flux_status = "identity-unmeasured"
+                except ManagedFluxError as error:
+                    flux_status = "worker-error"
+                    if flux_job is not None:
+                        flux_job["failure"] = error.category
                 except Exception as error:
                     if model == flux_model:
                         flux_status = "worker-error"
@@ -2398,6 +2406,10 @@ def process_swap(
                 print(f"[NIM] Ölçümlerle kabul edilen yerel aday: {nim_used}", flush=True)
         portrait = caches.get("portrait_edit")
         portrait_used = False
+        if (portrait is not None and flux_job is not None and flux_job["failure"]
+                and (caches.get("nim_editors") or {}).get(MANAGED_FLUX) == 0
+                and portrait.provider == MANAGED_FLUX and portrait.status == "not-attempted"):
+            portrait.status = "worker-skipped"
         if portrait is not None and centroid and metadata.get("targetLandmarks"):
             try:
                 portrait_original = cv2.imread(str(target_path))
@@ -2441,6 +2453,9 @@ def process_swap(
                         portrait_used = True
                         portrait.status = "finalist-not-selected"
                         print(f"[Retake] Portre adayının doğrulanmış aktarım gücü: {strength:.2f}", flush=True)
+            except ManagedFluxError as error:
+                if flux_job is not None:
+                    flux_job["failure"] = error.category
             except Exception as error:
                 print(f"[Retake] Portre adayı atlandı ({type(error).__name__}).", flush=True)
         # R26: regional native texture corrections are attempted only on
@@ -2488,6 +2503,63 @@ def process_swap(
                 except Exception as error:
                     texture_status[region]="error"
                     print(f"[Retake] Native texture skipped: {type(error).__name__}",flush=True)
+
+        tone_status = "not-attempted"
+        tone_before = visual_current.get("checks", {}).get("tone")
+        if centroid and metadata.get("qualityDepth") == "max" and tone_before is not None and tone_before < 82:
+            try:
+                tone_path = temp_dir / "retake-skin-tone.png"
+                pixels = face_tone_candidate(cv2.imread(str(target_path)),
+                                             cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED),
+                                             metadata["faceBounds"])
+                tone_status = "insufficient-evidence"
+                if pixels is not None:
+                    if not cv2.imwrite(str(tone_path), pixels):
+                        raise OSError("tone candidate write failed")
+                    tone_status = "visual-rejected"
+                    if (check_detail_gate(target_path, tone_path, metadata["faceBounds"])[0]
+                            and finishing_visual_ok(tone_path)):
+                        tone_after = finishing_measurements[tone_path][0]["checks"].get("tone")
+                        if tone_after is not None and tone_after >= tone_before + 3:
+                            value = score_visible([tone_path])[0]
+                            tone_status = "identity-rejected"
+                            if value is not None and value >= max(finish_floor, result_similarity - .002):
+                                shutil.copyfile(tone_path, final_output)
+                                advance_visual(tone_path)
+                                result_similarity = value
+                                verified_probe = visible_probes.get(tone_path)
+                                finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
+                                tone_status = "applied"
+            except Exception as error:
+                tone_status = "error"
+                print(f"[Retake] Ten tonu adayı atlandı: {type(error).__name__}", flush=True)
+
+        mouth_status = "not-attempted"
+        if centroid and metadata.get("targetLandmarks"):
+            try:
+                source = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
+                baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
+                pixels, mouth_status = open_mouth_candidate(
+                    source, baseline, metadata["targetLandmarks"], metadata["faceBounds"]["width"])
+                if pixels is not None:
+                    mouth_path = temp_dir / "retake-open-mouth.png"
+                    if not cv2.imwrite(str(mouth_path), pixels):
+                        raise OSError("mouth candidate write failed")
+                    mouth_status = "visual-rejected"
+                    if (check_detail_gate(target_path, mouth_path, metadata["faceBounds"])[0]
+                            and finishing_visual_ok(mouth_path)):
+                        value = score_visible([mouth_path])[0]
+                        mouth_status = "identity-rejected"
+                        if value is not None and value >= max(finish_floor, result_similarity - .002):
+                            shutil.copyfile(mouth_path, final_output)
+                            advance_visual(mouth_path)
+                            result_similarity = value
+                            verified_probe = visible_probes.get(mouth_path)
+                            finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
+                            mouth_status = "applied"
+            except Exception as error:
+                mouth_status = "error"
+                print(f"[Retake] Ağız açıklığı adayı atlandı: {type(error).__name__}", flush=True)
 
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
@@ -2721,6 +2793,8 @@ def process_swap(
             "X-Retake-Quality-Revision": QUALITY_PIPELINE_REVISION,
             "X-Retake-Identity-Pixel-Scope": "visible-engine-crop",
             "X-Retake-PNG-Verification": "lossless-engine-roundtrip",
+            "X-Retake-Mouth-Preservation": mouth_status,
+            "X-Retake-Skin-Tone": tone_status,
             "X-Retake-Native-Skin": texture_status["skin"],
             "X-Retake-Native-Lower-Face": texture_status["lower"],
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
@@ -2957,7 +3031,8 @@ def run_ultra_search(
     judge_seconds = 0.0
     hold_seconds = 0.0
     score_cache = IdentityScoreCache()
-    caches = {**(caches or {}), "identity_scores": score_cache}
+    flux_job = {"failure": ""}
+    caches = {**(caches or {}), "identity_scores": score_cache, "managed_flux_job": flux_job}
     pass_cache = caches.get("passes")
     cache_start = pass_cache.describe() if hasattr(pass_cache, "describe") else None
     scorer_start = dict(IDENTITY_SCORER.stats) if IDENTITY_SCORER is not None else None
@@ -3000,9 +3075,15 @@ def run_ultra_search(
                                       else portrait.status),
             "X-Retake-Portrait-Provider": portrait.provider,
             "X-Retake-Portrait-References": str(portrait.count),
+            "X-Retake-FLUX-Failure": flux_job["failure"],
         }
     has_realism = bool(caches and caches.get("realism"))
-    has_nim = bool(caches and caches.get('nim_editors'))
+    configured_nim = caches.get("nim_editors") or {}
+    has_nim = bool(configured_nim)
+
+    def extra_editor_available():
+        return any(model != MANAGED_FLUX or port != 0 or not flux_job["failure"]
+                   for model, port in configured_nim.items())
     search_caches = {**caches, 'realism': None, 'nim_editors': None, 'portrait_edit': None}
     # Optional NVIDIA jury (via Hafize): only with a configured judge AND the
     # user's per-job consent. It may only choose among identity near-ties.
@@ -3083,9 +3164,10 @@ def run_ultra_search(
 
     local_attempted = set()
     stale_rounds = 0
-    search_stop = 'grid-or-budget'
+    search_stop = "grid-complete"
     for index, variation in enumerate(schedule):
         if not should_continue_ultra(completed, clock() - started, budget_seconds=depth.search_seconds):
+            search_stop = "search-budget"
             break
         # A round is identified by its variant (variant + 1), whatever the order.
         round_number = ULTRA_VARIATIONS.index(variation) + 1
@@ -3298,7 +3380,7 @@ def run_ultra_search(
             if not reason or clock() - extra_started >= depth.extra_start_seconds:
                 break
             plan = plan_extra_spec(round_scores,best_spec,FACE_SWAP_VARIATIONS,records,
-                                   extra_specs,editor_attempted,schedule,skip_flux_once or reason != "identity",has_nim,local_attempted)
+                                   extra_specs,editor_attempted,schedule,skip_flux_once or reason != "identity",extra_editor_available(),local_attempted)
             if plan is None:
                 break
             spec,local_only=plan
@@ -3524,7 +3606,8 @@ def run_ultra_search(
         **judge_result,
         "X-Retake-NVIDIA-Judge-Retry-Attempts": str(jury_retry_attempts),
         "X-Retake-NVIDIA-Judge-Runoff": jury_runoff,
-        "X-Retake-FLUX-Status": flux_outcome,
+        "X-Retake-FLUX-Status": ("worker-error" if flux_job["failure"] and flux_outcome != "accepted" else flux_outcome),
+        "X-Retake-FLUX-Failure": flux_job["failure"],
         "X-Retake-Ultra": "on",
         "X-Retake-Ultra-Rounds": str(completed),
         "X-Retake-Ultra-Attempted": str(attempted),
@@ -3831,7 +3914,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, "
-            "X-Retake-Fine-Quality, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-Ultra-Realism-Stop, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

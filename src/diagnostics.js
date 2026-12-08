@@ -13,7 +13,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261208-r27";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261208-r28";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -100,12 +100,32 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (timing) lines.push(timing);
   const reasons = String(headers["x-retake-extra-search-reasons"] || "").split(",").filter(Boolean);
   const names = {identity:"kimlik hedefi",border:"yüz kenarı",tone:"renk tonu",grain:"cilt dokusu",detail:"ayrıntı",light:"ışık","reference-appearance":"referans alt yüz uyumu"};
-  if (reasons.length && reasons.length <= 4 && reasons.every(reason => Object.hasOwn(names,reason))) {
-    lines.push("Ek arama nedenleri: " + reasons.map(reason=>names[reason]).join(" · "));
+  const counts = new Map();
+  for (const reason of reasons.slice(0, 12)) {
+    if (Object.hasOwn(names, reason)) counts.set(reason, (counts.get(reason) || 0) + 1);
+  }
+  if (counts.size) {
+    lines.push("Ek arama nedenleri: " + Array.from(counts, ([reason, count]) =>
+      count > 1 ? `${names[reason]} × ${count}` : names[reason]).join(" · "));
   }
   const searchStop = headers["x-retake-ultra-search-stop"];
   if (searchStop === "verified-convergence") lines.push("Arama: kimlik ve görsel eşikler sağlandı; yakınsama ile durduruldu.");
+  else if (searchStop === "grid-complete") lines.push("Arama: planlanan varyasyonlar tamamlandı.");
+  else if (searchStop === "search-budget") lines.push("Arama: yeni tur başlatma süresi doldu.");
   else if (searchStop === "grid-or-budget") lines.push("Arama: varyasyon listesi veya süre bütçesi tamamlandı.");
+  if (headers["x-retake-identity-sufficient"] === "no") lines.push("Kimlik: seçilen aday arama hedefinin altında kaldı.");
+  const fluxFailure = {
+    "gpu-memory": "yetersiz GPU belleği", "windows-native-crash": "Windows işlem çökmesi",
+    "dependency": "eksik veya yüklenemeyen bağımlılık", "cuda-runtime": "CUDA çalışma hatası",
+    "timeout": "zaman aşımı", "launch-failed": "işlem başlatılamadı", "invalid-result": "geçersiz çıktı",
+    "worker-input": "girdi hazırlığı", "worker-load": "model yükleme",
+    "worker-inference": "görsel üretimi", "worker-output": "çıktı kaydı",
+    "worker-failed": "işlem hatası", "cooldown": "önceki hatadan sonra bekleme süresi"
+  };
+  const failure = headers["x-retake-flux-failure"];
+  if (Object.hasOwn(fluxFailure, failure)) {
+    lines.push(`Yerel FLUX: ${fluxFailure[failure]}; bu işte yeniden denenmedi.`);
+  }
   const realism = describeRealismDiagnostics(headers);
   if (realism) lines.push(realism);
   const evidence = summarizeQualityEvidence(headers);

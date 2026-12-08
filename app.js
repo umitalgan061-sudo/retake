@@ -662,6 +662,10 @@ function renderFaceChips() {
     button.type = "button";
     button.className = "face-chip";
     button.textContent = "Yüz " + (index + 1);
+    if (!face.mesh) {
+      button.title = "Yalnız yüz kutusu bulundu; yüz noktaları doğrulanmadı. Seçmeden önce kontrol edin.";
+      button.setAttribute("aria-label", `Yüz ${index + 1} — yüz noktaları doğrulanmadı`);
+    }
     button.setAttribute("aria-pressed", String(index === state.selectedFaceIndex));
     button.addEventListener("click", () => selectTargetFace(index));
     elements.faceChips.append(button);

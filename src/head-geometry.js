@@ -122,8 +122,13 @@ export function rectIoU(a, b) {
  * "face" in a texture should not be preselected), then the largest.
  */
 export function orderDetectedFaces(faces) {
+  // A box-only fallback may be a texture or body region. Do not preselect
+  // it ahead of a smaller independently confirmed 478-point face.
+  const hasMesh = face => Array.isArray(face.mesh) && face.mesh.length === 478
+    && face.mesh.every(point => point && Number.isFinite(point.x) && Number.isFinite(point.y));
   return [...faces].sort((a, b) =>
     (Number(Boolean(b.confirmed)) - Number(Boolean(a.confirmed))) ||
+    (Number(hasMesh(b)) - Number(hasMesh(a))) ||
     ((b.width * b.height) - (a.width * a.height)));
 }
 

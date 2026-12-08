@@ -243,3 +243,12 @@ test("a face both detectors agree on is preselected over a larger lone mesh 'fac
   const b = { x: 0.5, y: 0, width: 0.2, height: 0.2, confirmed: true };
   assert.deepEqual(orderDetectedFaces([a, b]), [b, a]);
 });
+
+
+test("confirmed small landmark face outranks a larger box-only body detection", () => {
+  const torso = { x: .3, y: .4, width: .30, height: .25, confirmed: true, mesh: null };
+  const head = { x: .42, y: .25, width: .10, height: .10, confirmed: true,
+    mesh: Array.from({length: 478}, (_, i) => ({x: .43+i*.0001, y: .26+i*.0001})) };
+  assert.deepEqual(orderDetectedFaces([torso, head]), [head, torso]);
+  assert.deepEqual(orderDetectedFaces([torso]), [torso], "manual box fallback still works");
+});

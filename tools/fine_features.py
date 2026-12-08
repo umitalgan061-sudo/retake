@@ -313,6 +313,58 @@ def correct_sclera(target: np.ndarray, result: np.ndarray, points: np.ndarray, e
     return output, "corrected"
 
 
+def open_mouth_candidate(target, result, landmarks, face_width):
+    """Preserve the native mouth opening within the existing swap matte."""
+    try:
+        from .retake_detail import mouth_is_open
+    except ImportError:
+        from retake_detail import mouth_is_open
+
+    if (target is None or result is None or target.ndim != 3 or result.ndim != 3
+            or target.shape[:2] != result.shape[:2] or result.shape[2] != 4
+            or not math.isfinite(face_width) or face_width < 48):
+        return None, "unmeasured"
+    points = valid_mesh(landmarks, target.shape[:2])
+    if points is None:
+        return None, "no-mesh"
+    if not mouth_is_open(points):
+        return None, "closed"
+
+    outline = points[list(FEATURES["mouth_inner"])]
+    if np.linalg.norm(points[13] - points[14]) < 2.5:
+        return None, "too-small"
+    x, y, w, h = cv2.boundingRect(outline)
+    height, width = target.shape[:2]
+    pad = max(6, w // 2)
+    x0, y0, x1, y1 = max(0, x-pad), max(0, y-pad), min(width, x+w+pad), min(height, y+h+pad)
+    if x1 - x0 < 16 or y1 - y0 < 16:
+        return None, "too-small"
+    source = target[y0:y1, x0:x1, :3].astype(np.float32)
+    patch = result[y0:y1, x0:x1]
+    colour = patch[:, :, :3].astype(np.float32)
+    matte = patch[:, :, 3].astype(np.float32) / 255
+    visible = np.where(matte[:, :, None] > 0, colour, source)
+    dx, dy = estimate_shift(_luma(source), _luma(visible), (x-x0, y-y0, w, h), .08*face_width)
+    if math.hypot(dx, dy) > 2.5:
+        return None, "alignment-uncertain"
+
+    polygon = np.rint((outline - (x0, y0)) * 16).astype(np.int32)
+    mask = np.zeros(matte.shape, np.uint8)
+    cv2.fillPoly(mask, [polygon], 255, lineType=cv2.LINE_AA, shift=4)
+    interior = mask.astype(np.float32) / 255
+    weight = matte * np.minimum(interior, cv2.GaussianBlur(interior, (0, 0), .65))
+    mass = float(weight.sum())
+    if mass < 10 or mass < .65 * float(interior.sum()):
+        return None, "matte-uncertain"
+    difference = np.abs(source - colour).mean(axis=2)
+    if float((difference * weight).sum()) < 5 * mass:
+        return None, "matched"
+    blended = np.rint(colour + (source - colour) * weight[:, :, None]).astype(np.uint8)
+    candidate = result.copy()
+    candidate[y0:y1, x0:x1, :3] = blended
+    return candidate, "proposed"
+
+
 def refine_fine_features(target: np.ndarray, result: np.ndarray, landmarks: Any,
                          bounds: dict[str, Any]) -> tuple[np.ndarray, dict[str, Any]]:
     """Return (refined image with the result's channels, report)."""

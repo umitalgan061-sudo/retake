@@ -109,14 +109,10 @@ def border_error(
     return max(steps) * 100.0 / max(face_width, 1.0)
 
 
-def tone_error(result: np.ndarray, original: np.ndarray, core: np.ndarray, outer: np.ndarray) -> float | None:
-    """Change of the face-to-surrounding-skin colour relation (Lab a/b)."""
-    lab_o, lab_r = _lab(original), _lab(result)
+def _tone_evidence(lab_r, lab_o, core, outer):
     if core.sum() < 50 or outer.sum() < 50:
         return None
     face_o = np.median(lab_o[core][:, 1:], axis=0)
-    # Skin around the face (neck, ears, cheeks the edit left): chroma near the
-    # original face's, and not much darker (hair, shadow) or brighter (sky).
     lum_o = float(np.median(lab_o[core][:, 0]))
     chroma = np.linalg.norm(lab_o[:, :, 1:] - face_o, axis=2)
     skin = outer & (chroma < 12.0) & (np.abs(lab_o[:, :, 0] - lum_o) < 45.0)
@@ -125,7 +121,58 @@ def tone_error(result: np.ndarray, original: np.ndarray, core: np.ndarray, outer
     relation_o = face_o - np.median(lab_o[skin][:, 1:], axis=0)
     face_r = np.median(lab_r[core][:, 1:], axis=0)
     relation_r = face_r - np.median(lab_r[skin][:, 1:], axis=0)
-    return float(np.linalg.norm(relation_r - relation_o))
+    return relation_o - relation_r, face_o, lum_o
+
+
+def tone_error(result: np.ndarray, original: np.ndarray, core: np.ndarray, outer: np.ndarray) -> float | None:
+    """Change of the face-to-surrounding-skin colour relation (Lab a/b)."""
+    evidence = _tone_evidence(_lab(result), _lab(original), core, outer)
+    return float(np.linalg.norm(evidence[0])) if evidence is not None else None
+
+
+def face_tone_candidate(original, composite, bounds):
+    """Offer a small chroma correction supported by surrounding skin."""
+    if (original is None or composite is None or original.ndim != 3 or original.shape[2] != 3
+            or composite.shape != (*original.shape[:2], 4)):
+        return None
+    x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    if not all(math.isfinite(v) for v in (x, y, w, h)) or min(w, h) < 48:
+        return None
+    x0, y0 = max(0, int(x - .35*w)), max(0, int(y - .45*h))
+    x1 = min(original.shape[1], math.ceil(x + 1.35*w))
+    y1 = min(original.shape[0], math.ceil(y + 1.3*h))
+    if min(x1-x0, y1-y0) < 48:
+        return None
+    source = original[y0:y1, x0:x1]
+    patch = composite[y0:y1, x0:x1]
+    matte = patch[:, :, 3].astype(np.float32) / 255
+    visible = np.where(matte[:, :, None] > 0, patch[:, :, :3], source)
+    lab_o, lab_r = _lab(source), _lab(visible)
+    core, _, outer = _rings((matte > .5).astype(np.uint8), w)
+    evidence = _tone_evidence(lab_r, lab_o, core, outer)
+    if evidence is None:
+        return None
+    drift, chroma, luma = evidence
+    if np.linalg.norm(drift) < 2:
+        return None
+    # Restrict the change to upper-face skin supported by both images.
+    # The lower beard, lip pigments and dark eyelashes keep their colour.
+    similar = np.linalg.norm(lab_o[:, :, 1:] - chroma, axis=2)
+    brightness = np.maximum(np.abs(lab_o[:, :, 0]-luma), np.abs(lab_r[:, :, 0]-luma))
+    upper = np.clip((y + .70*h - np.arange(y0,y1)) / (.14*h), 0, 1)[:,None]
+    weight = (matte * upper * np.clip((20-similar)/10,0,1)
+              * np.clip((45-brightness)/20,0,1))
+    shift = np.clip(.75 * drift, -5, 5)
+    corrected = lab_r.copy()
+    corrected[:, :, 1:] += weight[:, :, None] * shift
+    modified = np.clip(np.rint(corrected), 0, 255).astype(np.uint8)
+    changed = np.any(modified[:, :, 1:] != lab_r[:, :, 1:], axis=2)
+    if np.count_nonzero(changed) < 32:
+        return None
+    rgb = cv2.cvtColor(modified, cv2.COLOR_LAB2BGR)
+    result = composite.copy()
+    result[y0:y1, x0:x1, :3][changed] = rgb[changed]
+    return result
 
 
 def _noise_level(gray: np.ndarray, region: np.ndarray) -> float | None:

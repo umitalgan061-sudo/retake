@@ -283,6 +283,23 @@ class DeepSearchTest(unittest.TestCase):
         self.assertFalse(set(extras) & {0, 1}, "a measured variant is not repeated")
         self.assertEqual(len(extras), len(set(extras)))
 
+    def test_managed_flux_failure_routes_remaining_extra_search_locally(self):
+        calls = []
+
+        def fake_swap(*args):
+            metadata, caches = args[3][6], args[5]
+            if caches.get("nim_editors"):
+                calls.append(metadata["variation"])
+                caches["managed_flux_job"]["failure"] = "worker-inference"
+            return b"verified", {**score(.80), "X-Retake-Identity-Photo-Level": ".89"}
+
+        photo, headers, _ = self.run_search(None, fake_swap, caches={"nim_editors": {srv.MANAGED_FLUX: 0}})
+        self.assertEqual(photo, b"verified")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(headers["X-Retake-FLUX-Status"], "worker-error")
+        self.assertEqual(headers["X-Retake-FLUX-Failure"], "worker-inference")
+        self.assertIn("identity", headers["X-Retake-Extra-Search-Reasons"])
+
     def test_standard_depth_is_unchanged(self):
         calls = []
 

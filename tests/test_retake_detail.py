@@ -196,10 +196,14 @@ class RealFaceRequestTest(unittest.TestCase):
         single = {"referenceLandmarks": mesh, "targetLandmarks": mesh}
         validated = srv._validate_metadata({**self.base, "realFace": single}, srv.MAX_REFERENCES)["realFace"]
         self.assertEqual(len(validated["references"]), 1)
+        limit = srv.MAX_REAL_FACE_CANDIDATES
+        at_limit = {"targetLandmarks": mesh, "references": [{"landmarks": mesh}] * limit}
+        self.assertEqual(len(srv._validate_metadata({**self.base, "realFace": at_limit},
+                                                   srv.MAX_REFERENCES)["realFace"]["references"]), limit)
         for bad in ([], {"targetLandmarks": mesh}, {"referenceLandmarks": mesh, "targetLandmarks": mesh[:10]},
                     {"referenceLandmarks": [[-50, 1]] * MESH_POINTS, "targetLandmarks": mesh},
                     {"targetLandmarks": mesh, "references": []},
-                    {"targetLandmarks": mesh, "references": [{"landmarks": mesh}] * 4},
+                    {"targetLandmarks": mesh, "references": [{"landmarks": mesh}] * (limit + 1)},
                     {"targetLandmarks": mesh, "references": [mesh]}):
             with self.subTest(bad=str(bad)[:40]), self.assertRaisesRegex(ValueError, "Gerçek fotoğraf"):
                 srv._validate_metadata({**self.base, "realFace": bad}, srv.MAX_REFERENCES)
@@ -242,7 +246,10 @@ class RealFaceRequestTest(unittest.TestCase):
         body, content_type = self.multipart(real, photos[:1])
         with self.assertRaisesRegex(ValueError, "fotoğrafı eksik"):
             srv.parse_multipart(content_type, body)
-        body, content_type = self.multipart(real, photos + photos)
+        body, content_type = self.multipart(real, photos + photos[:1])
+        with self.assertRaisesRegex(ValueError, "eşleşmiyor"):
+            srv.parse_multipart(content_type, body)
+        body, content_type = self.multipart(real, [photos[0]] * (srv.MAX_REAL_FACE_CANDIDATES + 1))
         with self.assertRaisesRegex(ValueError, "En fazla"):
             srv.parse_multipart(content_type, body)
 

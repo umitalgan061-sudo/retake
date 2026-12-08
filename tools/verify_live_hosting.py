@@ -13,7 +13,7 @@ ORIGIN="https://retake06-ua.web.app/"
 MAX_BYTES=25*1024*1024
 SHELL=("index.html","app.js","styles.css","sw.js","head-studio.html","head-studio.css",
        "src/head-bank.js","src/dense-head-bank.js","src/head-studio.js","src/depth-scan.js",
-       "src/depth-studio.js","src/depth-scan-worker.js","src/diagnostics.js","src/job-delivery.js")
+       "src/depth-studio.js","src/depth-scan-worker.js","src/diagnostics.js","src/quality.js","src/job-delivery.js")
 
 def read_local(root,name):
     path=root/name

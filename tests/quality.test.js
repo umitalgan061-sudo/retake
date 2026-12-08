@@ -9,6 +9,7 @@ import {
   similarityVerdict,
   describeUltraDepth,
   describeFineFeatures,
+  describeExpressionChange,
   parseFineDetail
 } from "../src/quality.js";
 
@@ -242,4 +243,14 @@ test("visible final PNG verification detects changed colors or alpha", async () 
   assert.equal(sameVisiblePixels([20,40,60,255],[21,40,60,255]),false);
   assert.equal(sameVisiblePixels([20,40,60,255],[20,40,60,254]),false);
   assert.equal(sameVisiblePixels([20,40,60,255],[]),false);
+});
+
+
+test("delivered expression flags a substantial change only on a measurable face", () => {
+  const face = mouthOpen => ({ width: 104, values: { mouthOpen } });
+  assert.match(describeExpressionChange({ source: face(0.14), delivered: face(0.05) }), /azaldı/);
+  assert.match(describeExpressionChange({ source: face(0.05), delivered: face(0.14) }), /arttı/);
+  assert.equal(describeExpressionChange({ source: face(0.3), delivered: face(0.22) }), "");
+  assert.equal(describeExpressionChange({ source: face(0.14), delivered: null }), "");
+  assert.equal(describeExpressionChange({ source: { ...face(0.14), width: 32 }, delivered: face(0.05) }), "");
 });

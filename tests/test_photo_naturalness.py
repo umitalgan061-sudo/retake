@@ -77,6 +77,21 @@ class NaturalnessTest(unittest.TestCase):
             image.astype(np.uint8), 9, 40, 9).astype(np.float32)), original)
         self.assertLess(smooth["checks"]["grain"], good["checks"]["grain"] - 20)
 
+    def test_tone_candidate_reduces_cast_and_preserves_matte_and_lower_face(self):
+        original = photo()
+        mask = face_mask()
+        edited = edit(original, lambda image: image + np.float32([-12, 2, 10]))
+        edited[mask == 0] = original[mask == 0]
+        rgba = np.dstack((edited, mask * 255))
+        bounds = dict(x=85, y=95, width=190, height=250)
+        result = pn.face_tone_candidate(original, rgba, bounds)
+        self.assertIsNotNone(result)
+        self.assertGreater(self.score(result[:, :, :3], original)["checks"]["tone"],
+                           self.score(edited, original)["checks"]["tone"])
+        np.testing.assert_array_equal(result[:, :, 3], rgba[:, :, 3])
+        np.testing.assert_array_equal(result[mask == 0], rgba[mask == 0])
+        np.testing.assert_array_equal(result[270:], rgba[270:])
+
     def test_a_resaved_photo_is_limited_to_the_face_region(self):
         original = photo()
         good = edit(original, other_texture)

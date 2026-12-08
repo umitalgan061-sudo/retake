@@ -45,7 +45,7 @@ try:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -76,7 +76,7 @@ except ImportError:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, naturalness_from_headers, finishing_visual_guard,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
@@ -3221,7 +3221,9 @@ def run_ultra_search(
     if has_realism or has_nim or (portrait is not None and portrait.status == "not-attempted"):
         specs = finalist_specs(records, best_spec, peak_identity, max(1, depth.realism_finalists), protect_peak=depth.name == "max")
         realism_stop = 'budget-or-finalists'
+        realism_stale = 0
         for position, spec in enumerate(specs):
+            previous_result, previous_peak = best_result, peak_identity
             finalist_attempts += 1
             realism_finalists += 1
             if has_nim:
@@ -3264,9 +3266,10 @@ def run_ultra_search(
                         flux_diagnostics = diagnostics
                     print(f"[Ultra] Finalist {position + 1} difüzyon adayı elendi; güçlü kimlik sonucu korundu.", flush=True)
                 keep_identity_anchor()
-                # Max may stop after at least two expensive finalists if
-                # the delivered winner has verified strong component scores.
-                if depth.name == 'max' and position >= 1 and best_headers.get('X-Retake-Realism') == 'on' and adaptive_search_stop(best_headers, 'max', 8, 4) and max_peak_acceptable(best_headers,peak_identity):
+                # Stop only after measured stagnation, not merely a high
+                # aggregate or a fabricated stale counter.
+                realism_stale = realism_stale + 1 if best_result == previous_result and peak_identity <= previous_peak+.001 else 0
+                if depth.name == 'max' and max_realism_converged(best_headers,peak_identity,position+1,realism_stale):
                     realism_stop = 'verified-quality-convergence'
                     break
             except Exception as error:
@@ -3359,6 +3362,7 @@ def run_ultra_search(
                 print(f"[Ultra] Ek finalist atlandı: {type(error).__name__}", flush=True)
     judge_result = judge_headers("off" if judge is None else "not-consented")
     jury_retry_attempts = 0
+    jury_runoff = 'not-attempted'
     if collect_finalists:
         def eligible_jury_rows():
             return [row for row in finalists if depth.name != "max" or max_peak_acceptable(row[1], peak_identity)]
@@ -3423,8 +3427,29 @@ def run_ultra_search(
                     verdict = judge([item[0] for item in pool], bounds, metadata.get("targetLandmarks"))
                 else:
                     verdict = judge([face_crop_jpeg(item[0], bounds) for item in pool])
-                judge_seconds = clock() - judge_started
                 pick = judged_winner(verdict, len(pool))
+                # A split four-way vote is not a winner. In Max, permit
+                # exactly one two-way comparison of already-consented
+                # finalists, chosen locally; never relax consensus.
+                if (pick is None and depth.name == "max" and len(pool)>2
+                        and verdict.get("reason")=="SPLIT_VOTE"
+                        and clock()-started < depth.client_timeout_seconds-300):
+                    runoff = [pool[0], max(pool[1:],key=lambda row: verified_candidate_score(row[1]))]
+                    jury_runoff = "attempted"
+                    try:
+                        if getattr(judge,"accepts_images",False):
+                            second = judge([row[0] for row in runoff],bounds,metadata.get("targetLandmarks"))
+                        else:
+                            second = judge([face_crop_jpeg(row[0],bounds) for row in runoff])
+                        second_pick = judged_winner(second,2)
+                        if second_pick is not None:
+                            pool,verdict,pick=runoff,second,second_pick
+                            jury_runoff="consensus"
+                        else:
+                            jury_runoff="abstain"
+                    except Exception:
+                        jury_runoff="error"
+                judge_seconds = clock() - judge_started
                 if pick is None:
                     outcome = "abstain"
                 elif pick == 0:
@@ -3496,6 +3521,7 @@ def run_ultra_search(
         ),
         **judge_result,
         "X-Retake-NVIDIA-Judge-Retry-Attempts": str(jury_retry_attempts),
+        "X-Retake-NVIDIA-Judge-Runoff": jury_runoff,
         "X-Retake-FLUX-Status": flux_outcome,
         "X-Retake-Ultra": "on",
         "X-Retake-Ultra-Rounds": str(completed),

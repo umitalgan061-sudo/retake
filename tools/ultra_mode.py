@@ -449,6 +449,20 @@ def adaptive_search_stop(headers, depth_name, completed, stale_rounds):
             and appearance is not None and appearance >= .80)
 
 
+def max_realism_converged(headers, peak, attempts, stale_attempts):
+    """Stop only after actual expensive attempts with no selection gain."""
+    if attempts < 3 or stale_attempts < 2 or headers.get("X-Retake-Realism") != "on":
+        return False
+    if not max_peak_acceptable(headers,peak) or not is_identity_sufficient(headers) or needs_extra_finalist(headers):
+        return False
+    checks=naturalness_checks(headers)
+    natural=naturalness_from_headers(headers)
+    detail=detail_from_headers(headers)
+    appearance=reference_appearance_from_headers(headers)
+    return (set(checks)=={"border","tone","grain","detail","light"}
+            and min(checks.values())>=85 and natural is not None and natural>=92
+            and detail is not None and detail>=.85 and appearance is not None and appearance>=.80)
+
 def extra_search_reason(headers, depth_name):
     """Aspirations schedule work; they never override candidate acceptance."""
     if verified_candidate_score(headers) is None:

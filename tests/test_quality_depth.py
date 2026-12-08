@@ -222,6 +222,18 @@ class DeepSearchTest(unittest.TestCase):
         self.assertEqual(specs[:2], [(0, None), (1, None)])
         self.assertNotIn((2, None), specs)
 
+    def test_realism_stops_only_after_measured_stagnation_and_full_quality(self):
+        from tools.ultra_mode import max_realism_converged
+        headers={**score(.91,realism=True),"X-Retake-Identity-Photo-Level":".8925",
+                 "X-Retake-Naturalness":"94","X-Retake-Detail-Score":".99",
+                 "X-Retake-Reference-Appearance":".85",
+                 "X-Retake-Naturalness-Checks":"border=90,tone=98,grain=90,detail=99,light=98"}
+        self.assertTrue(max_realism_converged(headers,.915,3,2))
+        self.assertFalse(max_realism_converged(headers,.915,2,2))
+        self.assertFalse(max_realism_converged(headers,.915,3,1))
+        self.assertFalse(max_realism_converged(headers,.95,3,2))
+        self.assertFalse(max_realism_converged({**headers,"X-Retake-Naturalness-Checks":"border=90,tone=98,grain=77,detail=99,light=98"},.915,3,2))
+
     def test_max_detects_weak_grain_despite_high_aggregate_score(self):
         from tools.ultra_mode import extra_search_reason, max_peak_acceptable
         headers = {**score(.8903), "X-Retake-Identity-Photo-Level": ".8925",

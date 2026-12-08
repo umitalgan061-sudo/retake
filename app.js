@@ -69,6 +69,7 @@ import {
   portraitGeometry,
   describePortraitGeometry,
   sourcePortraitQuality,
+  sameVisiblePixels,
   describeSourcePortraitQuality,
   describeSimilarity,
   describeNaturalness,
@@ -2346,7 +2347,25 @@ function applyGeneratedFacePatch(generatedTargetImage, crop, preblended = false,
     } catch (error) { console.info("Son geometri ölçümü kullanılamadı.",error); }
   }
   const inputQuality = sourcePortraitQuality(sourceCrop.data,crop.width,crop.height,crop.face);
-  return canvasToBlob(fullCanvas).then(blob => ({blob, faceEdit, nativeFinish, portraitGeometry:geometry, sourcePortraitQuality:inputQuality}));
+  const blob = await canvasToBlob(fullCanvas);
+  const decoded = await loadImage(blob);
+  try {
+    if (decoded.image.naturalWidth !== imageWidth || decoded.image.naturalHeight !== imageHeight) throw new Error("Son PNG boyutları doğrulanamadı.");
+    // Verify decoded PNG against the actual canvas, in bounded strips.
+    const strip = document.createElement("canvas");
+    strip.width = imageWidth;
+    strip.height = Math.min(128,imageHeight);
+    const ctx = strip.getContext("2d",{willReadFrequently:true});
+    for(let y=0;y<imageHeight;y+=strip.height){
+      const h=Math.min(strip.height,imageHeight-y);
+      ctx.clearRect(0,0,strip.width,strip.height);
+      ctx.drawImage(decoded.image,0,y,imageWidth,h,0,0,imageWidth,h);
+      const actual=ctx.getImageData(0,0,imageWidth,h).data;
+      const expected=fullContext.getImageData(0,y,imageWidth,h).data;
+      if(!sameVisiblePixels(expected,actual)) throw new Error("Son PNG piksel doğrulaması başarısız.");
+    }
+  } finally { URL.revokeObjectURL(decoded.url); }
+  return {blob, faceEdit, nativeFinish, portraitGeometry:geometry, sourcePortraitQuality:inputQuality, pngVerified:true};
 }
 
 const stones = { hero: null, wait: null, timer: null };
@@ -2536,7 +2555,7 @@ async function runFaceFusionEdit(options = {}) {
     referenceBlobs.forEach((blob, index) => {
       form.append("reference", blob, `retake-reference-${String(index + 1).padStart(2, "0")}.png`);
     });
-    const metadata = { referenceWeights, poseDistances, faceBounds, targetSize, headFit, jawWarp, variation, neckHarmonize: state.target.faces.length === 1 && Boolean(targetLandmarks) };
+    const metadata = { referenceWeights, poseDistances, faceBounds, targetSize, headFit, jawWarp, variation, neckHarmonize: Boolean(targetLandmarks) && state.target.faces.filter(face => Array.isArray(face.mesh) && face.mesh.length === 478).length === 1 && !state.target.faces.some(face => !face.mesh && face.confirmed && rectOverlap(face,state.target.faces[state.selectedFaceIndex]) > .1) };
     if (state.faceFusionStatus.directPortrait) metadata.portraitNativeScale = Math.min(1, crop.width / targetSize.width);
     if (direct) metadata.directPortrait = true;
     if (useOpenaiPortrait) metadata.openaiPortrait = true;
@@ -2710,6 +2729,7 @@ async function runFaceFusionEdit(options = {}) {
         `scale=${finish.scale};sharpen=${finish.sharpen};grain=${finish.resultGrain}>${finish.sourceGrain};added=${finish.addedGrain}`;
     }
     if (scores.diagnostics) {
+      scores.diagnostics['browser-png-verification'] = delivered.pngVerified ? 'decoded-visible-pixels-verified' : 'not-verified';
       scores.diagnostics['browser-pixel-scope'] = 'Son PNG: tarayıcı ölçekleme/kompozisyon sonrası; ArcFace puanı motor kırpımına aittir.';
       if (delivered.portraitGeometry) scores.diagnostics['browser-portrait-geometry'] = describePortraitGeometry(delivered.portraitGeometry);
       if (delivered.sourcePortraitQuality) scores.diagnostics['browser-source-quality'] = describeSourcePortraitQuality(delivered.sourcePortraitQuality);

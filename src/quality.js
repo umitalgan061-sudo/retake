@@ -377,3 +377,13 @@ export function describeNeckEvidence(value) {
   return "boyun renk düzeltmesi (Lab kanal birimi) "+lab.toFixed(2).replace(".",",")+
     " · boyun açıklık farkı "+luma.toFixed(2).replace(".",",");
 }
+
+// Compare decoded PNG pixels. Transparent hidden RGB has no visible meaning.
+export function sameVisiblePixels(expected, actual) {
+  if (!expected || !actual || expected.length !== actual.length || expected.length % 4) return false;
+  for (let i=0;i<expected.length;i+=4) {
+    if(expected[i+3]!==actual[i+3]) return false;
+    if(expected[i+3]!==0 && (expected[i]!==actual[i] || expected[i+1]!==actual[i+1] || expected[i+2]!==actual[i+2])) return false;
+  }
+  return true;
+}

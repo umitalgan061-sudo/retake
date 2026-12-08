@@ -234,3 +234,12 @@ test("jury veto is distinguished from disagreement", async () => {
   const {describeNvidiaJudge}=await import("../src/quality.js");
   assert.match(describeNvidiaJudge("local-guard"),/yerel kalite kontrolünü geçemedi/);
 });
+
+
+test("visible final PNG verification detects changed colors or alpha", async () => {
+  const {sameVisiblePixels}=await import("../src/quality.js");
+  assert.equal(sameVisiblePixels([20,40,60,255,1,2,3,0],[20,40,60,255,9,8,7,0]),true);
+  assert.equal(sameVisiblePixels([20,40,60,255],[21,40,60,255]),false);
+  assert.equal(sameVisiblePixels([20,40,60,255],[20,40,60,254]),false);
+  assert.equal(sameVisiblePixels([20,40,60,255],[]),false);
+});

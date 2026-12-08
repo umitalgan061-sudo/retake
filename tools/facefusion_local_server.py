@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .native_texture_finish import native_texture_candidate
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
@@ -50,6 +51,7 @@ try:
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
+    from native_texture_finish import native_texture_candidate
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
@@ -2439,6 +2441,52 @@ def process_swap(
                         print(f"[Retake] Portre adayının doğrulanmış aktarım gücü: {strength:.2f}", flush=True)
             except Exception as error:
                 print(f"[Retake] Portre adayı atlandı ({type(error).__name__}).", flush=True)
+        # R26: regional native texture corrections are attempted only on
+        # expensive finalists (not every grid pass). Both skin and lower face
+        # proposals retain original geometry and existing matte pixels.
+        texture_status = {"skin": "not-attempted", "lower": "not-attempted"}
+        if centroid and metadata.get("qualityDepth") == "max" and (realism or nim_editors or portrait is not None):
+            for region in ("skin", "lower"):
+                try:
+                    baseline_grain=visual_current.get("checks",{}).get("grain")
+                    if region=="skin" and (baseline_grain is None or baseline_grain>=90):
+                        texture_status[region]="not-needed"
+                        continue
+                    base_pixels=cv2.imread(str(final_output),cv2.IMREAD_UNCHANGED)
+                    original_pixels=cv2.imread(str(target_path),cv2.IMREAD_COLOR)
+                    pixels=native_texture_candidate(original_pixels,base_pixels,metadata["faceBounds"],region)
+                    if pixels is None:
+                        texture_status[region]="insufficient-evidence"
+                        continue
+                    texture_path=temp_dir/f"r26-native-{region}.png"
+                    if not cv2.imwrite(str(texture_path),pixels):
+                        raise OSError("texture candidate write failed")
+                    texture_status[region]="quality-rejected"
+                    if not check_detail_gate(target_path,texture_path,metadata["faceBounds"])[0] or not finishing_visual_ok(texture_path):
+                        continue
+                    proposal, fit=finishing_measurements[texture_path]
+                    grain=proposal.get("checks",{}).get("grain")
+                    improved=(grain is not None and baseline_grain is not None and grain>=baseline_grain+1)
+                    if region=="lower" and fit is not None and appearance_current is not None:
+                        improved=fit>=appearance_current+.003 or (improved and fit>=appearance_current-.001)
+                    elif region=="lower":
+                        improved=False
+                    if not improved:
+                        continue
+                    texture_score=score_visible([texture_path])[0]
+                    if texture_score is None or texture_score<max(finish_floor,result_similarity-.002):
+                        texture_status[region]="identity-rejected"
+                        continue
+                    shutil.copyfile(texture_path,final_output)
+                    verified_probe=visible_probes.get(texture_path)
+                    result_similarity=texture_score
+                    finish_floor=advance_finishing_floor(finish_floor,texture_score,reference_level,before_similarity)
+                    advance_visual(texture_path)
+                    texture_status[region]="accepted"
+                except Exception as error:
+                    texture_status[region]="error"
+                    print(f"[Retake] Native texture skipped: {type(error).__name__}",flush=True)
+
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
         # A soft feature gets its own detail back, a ringing one is softened
@@ -2671,6 +2719,8 @@ def process_swap(
             "X-Retake-Quality-Revision": QUALITY_PIPELINE_REVISION,
             "X-Retake-Identity-Pixel-Scope": "visible-engine-crop",
             "X-Retake-PNG-Verification": "lossless-engine-roundtrip",
+            "X-Retake-Native-Skin": texture_status["skin"],
+            "X-Retake-Native-Lower-Face": texture_status["lower"],
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
             'X-Retake-Self-Fidelity': (f"ssim:{self_test['ssim']:.4f},deltaE:{self_test['delta_e']:.3f}" if self_test else ""),
             'X-Retake-Neck-Status': neck_status,
@@ -3167,8 +3217,10 @@ def run_ultra_search(
     realism_finalists = 0
     realism_reports = []
     editor_attempted = set()
+    realism_stop = 'not-attempted'
     if has_realism or has_nim or (portrait is not None and portrait.status == "not-attempted"):
         specs = finalist_specs(records, best_spec, peak_identity, max(1, depth.realism_finalists), protect_peak=depth.name == "max")
+        realism_stop = 'budget-or-finalists'
         for position, spec in enumerate(specs):
             finalist_attempts += 1
             realism_finalists += 1
@@ -3212,6 +3264,11 @@ def run_ultra_search(
                         flux_diagnostics = diagnostics
                     print(f"[Ultra] Finalist {position + 1} difüzyon adayı elendi; güçlü kimlik sonucu korundu.", flush=True)
                 keep_identity_anchor()
+                # Max may stop after at least two expensive finalists if
+                # the delivered winner has verified strong component scores.
+                if depth.name == 'max' and position >= 1 and best_headers.get('X-Retake-Realism') == 'on' and adaptive_search_stop(best_headers, 'max', 8, 4) and max_peak_acceptable(best_headers,peak_identity):
+                    realism_stop = 'verified-quality-convergence'
+                    break
             except Exception as error:
                 # Realism is optional: preserve a previously verified result.
                 if flux_outcome == "not-attempted":
@@ -3458,6 +3515,7 @@ def run_ultra_search(
         "X-Retake-Ultra-Search-Budget": str(int(depth.search_seconds)),
         "X-Retake-Ultra-Refinements": f"{refine_wins}/{refine_attempts}",
         "X-Retake-Ultra-Realism-Finalists": str(realism_finalists),
+        "X-Retake-Ultra-Realism-Stop": realism_stop,
         "X-Retake-Ultra-Timing": format_ultra_timing(timing, judge_seconds, hold_seconds, clock() - started),
         "X-Retake-Engine-Stats": engine_stats(pass_cache, cache_start, scorer_start),
         "X-Retake-Identity-Score-Cache": f"hits:{score_cache.hits},measured:{score_cache.measured},failed:{score_cache.failed}",

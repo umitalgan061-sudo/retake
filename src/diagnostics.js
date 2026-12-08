@@ -13,7 +13,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261208-r29";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261208-r30";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -204,6 +204,21 @@ export function summarizeQualityEvidence(headers) {
   if(headers["x-retake-identity-pixel-scope"]==="visible-engine-crop")rows.push("kimlik doğrulaması görünür motor kırpımında yapıldı (tarayıcı ölçeklemesi öncesi)");
   if(headers["x-retake-nim-editor"]==="retake-local/flux2-klein-4b"&&headers["x-retake-flux-status"]==="accepted")
     rows.push("seçilen adayda FLUX kullanıldı");
+  const labels = {border:"kenar",tone:"ten tonu",grain:"doku",detail:"ayrıntı",light:"ışık"};
+  const measured = new Map(), invalid = new Set();
+  for (const part of String(headers["x-retake-naturalness-checks"] || "").split(",")) {
+    const m = /^(border|tone|grain|detail|light)=(\d+(?:\.\d+)?)$/.exec(part);
+    if (!m) continue;
+    const value = Number(m[2]);
+    if (value > 100 || (measured.has(m[1]) && measured.get(m[1]) !== value)) invalid.add(m[1]);
+    else measured.set(m[1], value);
+  }
+  const weak = [...measured].filter(([key,value]) => !invalid.has(key) && value < 80)
+    .sort((a,b)=>a[1]-b[1]).map(([key,value])=>labels[key]+" "+value+"/100");
+  if (weak.length) rows.push("zayıf görsel ölçümler: "+weak.join(", "));
+  if (Object.hasOwn(headers,"x-retake-reference-appearance") &&
+      read("x-retake-reference-appearance",0,1)===null)
+    rows.push("referans görünüm uyumu ölçülemedi; başarı varsayılmadı");
   return rows.length?"Kalite özeti (kosinüs ölçeği, benzerlik yüzdesi değil): "+rows.join(" · "):"";
 }
 

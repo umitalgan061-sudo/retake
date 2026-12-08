@@ -483,10 +483,8 @@ def extra_search_reason(headers, depth_name):
         return "reference-appearance"
     # A high aggregate can hide low grain. Preserve the established lower
     # face priority and use the measured weakest component for max mode.
-    if depth_name == "max" and natural is not None and checks:
-        weakest = min(checks, key=checks.get)
-        if checks[weakest] < 80:
-            return weakest
+    if depth_name == "max" and natural is not None and checks.get("grain",100)<80:
+        return "grain"
     return ""
 
 

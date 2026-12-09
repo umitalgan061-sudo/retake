@@ -128,6 +128,11 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (Object.hasOwn(fluxFailure, failure)) {
     lines.push(`Yerel FLUX: ${fluxFailure[failure]}; son başarısızlık kategorisi.`);
   }
+  const fluxAttempts = headers["x-retake-flux-attempts"];
+  const fluxRetries = headers["x-retake-flux-retries"];
+  if ([fluxAttempts,fluxRetries].every(v=>typeof v==="string" && /^\d{1,4}$/.test(v))) {
+    lines.push(`Yerel FLUX süreçleri: ${fluxAttempts} başlatma · ${fluxRetries} yeniden deneme.`);
+  }
   const worker = /^timeouts:(\d{1,2}),recovered:(\d{1,3}),duplicate-skips:(\d{1,2})$/.exec(
     headers["x-retake-realism-worker"] || "");
   if (worker && worker.slice(1).some(value => Number(value) > 0)) {

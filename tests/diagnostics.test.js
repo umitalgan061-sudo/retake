@@ -216,6 +216,27 @@ test("Max reports repeated work and a managed worker failure without hiding the 
 });
 
 
+test("R38 reports the adaptive step budget with fixed words only", () => {
+  const report = buildDiagnosticReport({ headers: {
+    "x-retake-step-budget": "refine:probe,flux:full,jury:probe",
+    "x-retake-ultra-refine-stop": "plateau",
+    "x-retake-flux-stop": "no-gain",
+    "x-retake-flux-edits": "0/2",
+    "x-retake-nvidia-judge-runoff": "skipped-deep-split"
+  }, health: { step_budget: { enabled: true, banks: 1, probing: 2 } } });
+  assert.match(report, /Öğrenilmiş adım bütçesi: ince ayar, NVIDIA jürisi bu kişinin son 3 işinde/);
+  assert.match(report, /İnce ayar: art arda kazanımsız adımlardan sonra erken durduruldu/);
+  assert.match(report, /Yerel FLUX: art arda kazanımsız çalıştırmalardan sonra bu işte durduruldu/);
+  assert.match(report, /FLUX düzenlemesi: 2 denemenin 0 tanesi/);
+  assert.match(report, /ikili tekrar oylama yapılmadı/);
+  assert.match(report, /step_budget: .*"probing":2/);
+  const hostile = buildDiagnosticReport({ headers: {
+    "x-retake-step-budget": "refine:<b>,x:probe", "x-retake-ultra-refine-stop": "C:\\x", "x-retake-flux-edits": "9999/1"
+  } });
+  assert.doesNotMatch(hostile, /Öğrenilmiş adım|İnce ayar:|FLUX düzenlemesi/);
+});
+
+
 test("R34 reports contour decision, fruitless extra search, unverified rounds and FLUX time", () => {
   const report = buildDiagnosticReport({ headers: {
     "x-retake-rim-stage": "broad-dark-region",

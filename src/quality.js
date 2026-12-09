@@ -153,7 +153,8 @@ export function describeNvidiaJudge(outcome, votes = null, agreement = null, lay
     "abstain": "NVIDIA jürisi kararsız kaldı; yerel seçim korundu",
     "local-guard": "NVIDIA önerisi yerel kalite kontrolünü geçemedi; doğrulanmış sonuç korundu",
     "error": "NVIDIA jürisine ulaşılamadı; yerel seçim korundu",
-    "single-finalist": "NVIDIA jürisi: kimliği eşit ikinci aday çıkmadı"
+    "single-finalist": "NVIDIA jürisi: kimliği eşit ikinci aday çıkmadı",
+    "learned-skip": "NVIDIA jürisi bu kişinin son 3 işinde hep kararsız kaldı; bu işte sorulmadı, yerel seçim korundu"
   })[outcome] || "";
 }
 

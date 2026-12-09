@@ -3198,6 +3198,7 @@ def run_ultra_search(
                                       with_variation(parsed, 0), progress, direct_caches)
         if verified_candidate_score(headers) is None:
             raise IdentityVerificationError("Portre sonucu kimlik ve bölgesel ayrıntı kontrolünü geçemedi.")
+        flux_end = managed_diagnostics()
         return image, {
             **headers, "X-Retake-Edit-Mode": "portrait",
             "X-Retake-Portrait-Edit": ("accepted" if headers.get("X-Retake-Portrait-Edit") == "accepted"
@@ -3205,8 +3206,8 @@ def run_ultra_search(
             "X-Retake-Portrait-Provider": portrait.provider,
             "X-Retake-Portrait-References": str(portrait.count),
             "X-Retake-FLUX-Failure": flux_job["failure"],
-        "X-Retake-FLUX-Attempts": str(max(0,flux_end["attempt_count"]-flux_start["attempt_count"])),
-        "X-Retake-FLUX-Retries": str(max(0,flux_end["retry_count"]-flux_start["retry_count"])),
+            "X-Retake-FLUX-Attempts": str(max(0,flux_end["attempt_count"]-flux_start["attempt_count"])),
+            "X-Retake-FLUX-Retries": str(max(0,flux_end["retry_count"]-flux_start["retry_count"])),
         }
     has_realism = bool(caches and caches.get("realism"))
     configured_nim = caches.get("nim_editors") or {}
@@ -3753,6 +3754,8 @@ def run_ultra_search(
         "X-Retake-NVIDIA-Judge-Runoff": jury_runoff,
         "X-Retake-FLUX-Status": ("worker-error" if flux_job["failure"] and flux_outcome != "accepted" else flux_outcome),
         "X-Retake-FLUX-Failure": flux_job["failure"],
+        "X-Retake-FLUX-Attempts": str(max(0,flux_end["attempt_count"]-flux_start["attempt_count"])),
+        "X-Retake-FLUX-Retries": str(max(0,flux_end["retry_count"]-flux_start["retry_count"])),
         "X-Retake-Ultra": "on",
         "X-Retake-Ultra-Rounds": str(completed),
         "X-Retake-Ultra-Attempted": str(attempted),

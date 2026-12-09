@@ -1091,6 +1091,17 @@ class RealismChoiceTest(unittest.TestCase):
             self.assertTrue(reserve(None))
             self.assertEqual(state["duplicate_skips"], 2)
 
+    def test_realism_input_label_matches_the_reservation_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "probe.png"
+            file.write_bytes(b"verified composite")
+            first = srv.realism_input_digest(file, {"width": 100}, [1.0], None)
+            self.assertRegex(first, r"^[0-9a-f]{16}$")
+            self.assertEqual(first, srv.realism_input_digest(file, {"width": 100}, [1.0], None))
+            self.assertNotEqual(first, srv.realism_input_digest(file, {"width": 100}, [1.0], [[1, 2]]))
+            file.write_bytes(b"another composite")
+            self.assertNotEqual(first, srv.realism_input_digest(file, {"width": 100}, [1.0], None))
+
 
 class CompositeChoiceTest(unittest.TestCase):
     blends = [(Path("seamless.png"), 0.30), (Path("middle.png"), 0.45), (Path("faithful.png"), 0.90)]

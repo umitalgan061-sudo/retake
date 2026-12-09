@@ -124,3 +124,49 @@ class ManagedFluxTest(unittest.TestCase):
                 managed.managed_request(0,"/v1/images/edits",{"model":managed.MODEL})
         self.assertEqual(error.exception.category,"host-memory")
         self.assertEqual(len(calls),1)
+
+    def test_r33_categories_and_error_class_are_sanitized(self):
+        self.assertEqual(managed.failure_category(b'RuntimeError: DefaultCPUAllocator: not enough memory: you tried to allocate', 1), 'host-memory')
+        self.assertEqual(managed.failure_category(b'torch.OutOfMemoryError: CUDA', 1), 'gpu-memory')
+        self.assertEqual(managed.failure_category(b'', 0xc0000005), 'windows-native-crash')
+        stderr = b"RETAKE_FLUX_STAGE=input\nRETAKE_FLUX_STAGE=load\nRETAKE_FLUX_ERROR=SafetensorsLike\nRETAKE_FLUX_STAGE=load\nTraceback C:\\Users\\x\n"
+        self.assertEqual(managed.failure_category(stderr, 1), 'worker-load')
+        self.assertEqual(managed.error_class_from(stderr), 'SafetensorsLike')
+        self.assertEqual(managed.error_class_from(b"RETAKE_FLUX_ERROR=bad name with C:\\path\n"), '')
+        with patch.object(managed, 'managed_config', return_value=(Path('python.exe'), Path('model'))):
+            def execute(args, **kwargs):
+                kwargs['stderr'].write(stderr)
+                return SimpleNamespace(returncode=1)
+            with patch.object(managed.subprocess, 'run', side_effect=execute), patch.object(managed.time, 'monotonic', return_value=1000.0):
+                with self.assertRaises(managed.ManagedFluxError) as error:
+                    managed.managed_request(0, '/v1/images/edits', {'model': managed.MODEL})
+        self.assertEqual(error.exception.category, 'worker-load')
+        self.assertEqual(error.exception.error_class, 'SafetensorsLike')
+        self.assertEqual(managed.managed_diagnostics()['last_error_class'], 'SafetensorsLike')
+
+    def test_job_gets_one_retry_after_a_transient_failure_and_cooldown(self):
+        job = {"failure": "", "error_class": "", "retry": ""}
+        self.assertTrue(managed.claim_flux_attempt(job))
+        self.assertEqual(job["retry"], "")
+        managed.note_flux_failure(job, managed.ManagedFluxError("worker-load", "RuntimeError"))
+        managed.record_failure("worker-load")
+        self.assertTrue(managed.flux_job_blocked(job))      # cooldown active
+        self.assertFalse(managed.claim_flux_attempt(job))
+        managed.reset_failure()                              # cooldown over
+        self.assertFalse(managed.flux_job_blocked(job))
+        self.assertTrue(managed.claim_flux_attempt(job))
+        self.assertEqual(job["retry"], "attempted")
+        self.assertTrue(managed.flux_job_blocked(job))      # only one retry
+        managed.note_flux_failure(job, managed.ManagedFluxError("worker-load"))
+        self.assertEqual(job["retry"], "failed")
+        self.assertFalse(managed.claim_flux_attempt(job))
+
+    def test_job_retry_can_recover_and_permanent_failures_are_not_retried(self):
+        job = {"failure": "host-memory", "error_class": "RuntimeError", "retry": ""}
+        self.assertTrue(managed.claim_flux_attempt(job))
+        managed.note_flux_success(job)
+        self.assertEqual(job, {"failure": "", "error_class": "", "retry": "recovered"})
+        self.assertTrue(managed.claim_flux_attempt(job))
+        for category in ("dependency", "model-files", "worker-inference", "timeout", "invalid-result"):
+            self.assertTrue(managed.flux_job_blocked({"failure": category, "retry": ""}), category)
+

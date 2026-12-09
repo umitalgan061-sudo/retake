@@ -777,6 +777,27 @@ class CumulativeVisualFinishingTest(unittest.TestCase):
         bad = {**good, "X-Retake-Similarity": ".841", "X-Retake-Detail-Gate": "failed"}
         self.assertEqual(finalist_specs([((0,None),good),((1,None),bad)], (0,None), .84, 3), [(0,None)])
 
+    def test_finalists_skip_a_third_spec_with_an_identical_realism_input(self):
+        from tools.ultra_mode import finalist_specs
+        def row(variation, score, label):
+            return ((variation, None), {"X-Retake-Similarity": score, "X-Retake-Detail-Gate": "passed",
+                                        "X-Retake-Realism-Input": label})
+        records = [row(0, ".840", "a"), row(1, ".839", "a"), row(2, ".839", "a"),
+                   row(3, ".838", "a"), row(4, ".838", "b"), row(5, ".8385", "c")]
+        specs = finalist_specs(records, (0, None), .840, 4)
+        self.assertEqual(len(specs), 4)
+        self.assertEqual(specs[0], (0, None))
+        labels = dict((spec, headers["X-Retake-Realism-Input"]) for spec, headers in records)
+        self.assertEqual(sum(labels[spec] == "a" for spec in specs), 2)
+        self.assertIn((4, None), specs)
+        self.assertIn((5, None), specs)
+
+    def test_finalists_without_labels_keep_the_previous_order(self):
+        from tools.ultra_mode import finalist_specs
+        records = [((v, None), {"X-Retake-Similarity": s, "X-Retake-Detail-Gate": "passed"})
+                   for v, s in ((0, ".840"), (1, ".839"), (2, ".838"), (3, ".837"))]
+        self.assertEqual(finalist_specs(records, (0, None), .840, 3), [(0, None), (1, None), (2, None)])
+
 
 class RealismRecoveryDiagnosticsTest(unittest.TestCase):
     def test_ranked_realism_retries_only_distinct_eligible_renders(self):

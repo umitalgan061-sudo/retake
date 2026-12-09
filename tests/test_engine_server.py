@@ -404,7 +404,7 @@ class CachedPipelineTest(unittest.TestCase):
                 values.append(0.74)
         return values
 
-    def fake_realism(self, realism, final_output, target_path, bounds, centroid, temp_dir, landmarks=None):
+    def fake_realism(self, realism, final_output, target_path, bounds, centroid, temp_dir, landmarks=None, **kwargs):
         """Two 'renders': the result with a visibly re-rendered face."""
         self.realism_calls = getattr(self, "realism_calls", 0) + 1
         self.realism_input_name = final_output.name

@@ -135,8 +135,10 @@ def main() -> int:
     # Preserve a generic baseline before spending two of the three diffusion
     # slots on the optional LoRA. Both compete under the existing engine
     # identity and visual gates. No candidate is automatically selected.
-    modes = [(None, PLANS)] if personal is None else [
-        (None, (PLANS[1],)), (personal, PERSONAL_PLANS[:2])]
+    # First two slots share seed, denoising and FaceID scale; the third
+    # tests a weaker adapter at the same settings, not a different seed.
+    modes = [(None, [(a,b,0.,i) for i,(a,b) in enumerate(PLANS,1)])] if personal is None else [
+        (None, [(1.2,.45,0.,1)]), (personal, [(1.2,.45,.8,1),(1.2,.45,.45,1)])]
     index = 0
     personal_rendered = False
     device = "unknown"
@@ -156,12 +158,14 @@ def main() -> int:
         device = renderer.device
         loaded = time.time()
         previous_count = len(outputs)
-        for identity_scale, strength in plans:
+        for identity_scale, strength, lora_scale, seed_offset in plans:
             index += 1
             try:
+                if renderer.personal:
+                    renderer.pipe.set_adapters(["person"], adapter_weights=[lora_scale])
                 rendered = refine_face(
                     renderer, swapped, target, bounds, strength,
-                    seed=max(0, args.seed_base) + index, identity=identity, identity_scale=identity_scale
+                    seed=max(0, args.seed_base) + seed_offset, identity=identity, identity_scale=identity_scale
                 )
                 if rendered.shape != swapped.shape or rendered.dtype != np.uint8:
                     raise ValueError("Gerçekçilik adayı boyutu/türü geçersiz.")
@@ -170,7 +174,7 @@ def main() -> int:
                 path = args.out_dir / f"realism-{index}.png"
                 if not cv2.imwrite(str(path), rendered):
                     raise OSError("Gerçekçilik sonucu yazılamadı.")
-                outputs.append({"path": str(path), "identity_scale": identity_scale, "strength": strength, "personal": renderer.personal})
+                outputs.append({"path": str(path), "identity_scale": identity_scale, "strength": strength, "personal": renderer.personal, "lora_scale": lora_scale})
                 # Reuse the same render: no additional diffusion runs. Conservative
                 # blends also help the generic model when the full render drifts.
                 if points is not None:
@@ -182,13 +186,13 @@ def main() -> int:
                         if not cv2.imwrite(str(hybrid), candidate):
                             raise OSError("Alt yüz gerçekçilik sonucu yazılamadı.")
                         outputs.append({"path": str(hybrid), "identity_scale": identity_scale,
-                                        "strength": strength, "lower_face_only": True, "blend": blend, "personal": renderer.personal})
+                                        "strength": strength, "lower_face_only": True, "blend": blend, "personal": renderer.personal, "lora_scale": lora_scale})
                     texture = lower_face_texture_hybrid(swapped, rendered, points)
                     if not np.array_equal(texture, swapped):
                         texture_path = args.out_dir / f"realism-{index}-lower-texture.png"
                         if cv2.imwrite(str(texture_path), texture):
                             outputs.append({"path": str(texture_path), "identity_scale": identity_scale,
-                                            "strength": strength, "lower_face_only": True, "blend_mode": "texture", "personal": renderer.personal})
+                                            "strength": strength, "lower_face_only": True, "blend_mode": "texture", "personal": renderer.personal, "lora_scale": lora_scale})
                     # Recover texture without replacing facial features, geometry,
                     # or broad colour. Reuse the diffusion output at no extra
                     # diffusion inference cost.
@@ -197,7 +201,7 @@ def main() -> int:
                         skin_path = args.out_dir / f"realism-{index}-skin-texture.png"
                         if cv2.imwrite(str(skin_path), candidate):
                             outputs.append({"path": str(skin_path), "identity_scale": identity_scale,
-                                            "strength": strength, "blend_mode": "skin-texture", "personal": renderer.personal})
+                                            "strength": strength, "blend_mode": "skin-texture", "personal": renderer.personal, "lora_scale": lora_scale})
             except Exception as error:
                 failures.append({"plan": index, "type": type(error).__name__, "message": str(error)[:300]})
                 print(f"[Gerçekçilik] Aday {index} atlandı: {error}", file=sys.stderr, flush=True)

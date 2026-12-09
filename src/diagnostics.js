@@ -13,7 +13,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r32";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r33";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -126,7 +126,12 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   };
   const failure = headers["x-retake-flux-failure"];
   if (Object.hasOwn(fluxFailure, failure)) {
-    lines.push(`Yerel FLUX: ${fluxFailure[failure]}; bu işte yeniden denenmedi.`);
+    lines.push(`Yerel FLUX: ${fluxFailure[failure]}; son başarısızlık kategorisi.`);
+  }
+  const fluxAttempts = headers["x-retake-flux-attempts"];
+  const fluxRetries = headers["x-retake-flux-retries"];
+  if ([fluxAttempts,fluxRetries].every(v=>typeof v==="string" && /^\d{1,4}$/.test(v))) {
+    lines.push(`Yerel FLUX süreçleri: ${fluxAttempts} başlatma · ${fluxRetries} yeniden deneme.`);
   }
   const worker = /^timeouts:(\d{1,2}),recovered:(\d{1,3}),duplicate-skips:(\d{1,2})$/.exec(
     headers["x-retake-realism-worker"] || "");
@@ -139,6 +144,15 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
     lines.push("Yerel gerçekçilik süreci başlatılamadı. İş diğer adaylarla sürdü.");
   } else if (realismStop === "worker-crash") {
     lines.push("Yerel gerçekçilik süreci rapor üretemeden kapandı. İş diğer adaylarla sürdü.");
+  }
+  const source = headers["x-retake-realism-source"];
+  if (["personal","generic","none","unknown"].includes(source)) {
+    const label = {personal:"kişisel LoRA",generic:"genel model",none:"yok",unknown:"bilinmiyor"};
+    lines.push("Seçilen gerçekçilik katkısı: " + label[source]);
+    const counts = ["x-retake-lora-generated","x-retake-generic-generated","x-retake-lora-visual-passed","x-retake-lora-ranked"].map(k=>headers[k]);
+    if(counts.every(v=>typeof v==="string" && /^\d{1,5}$/.test(v))) {
+      lines.push(`LoRA adayları: ${counts[0]} · genel: ${counts[1]} · görsel kontrolden geçen LoRA: ${counts[2]} · birleştirme sıralamasındaki LoRA: ${counts[3]}`);
+    }
   }
   const realism = describeRealismDiagnostics(headers);
   if (realism) lines.push(realism);

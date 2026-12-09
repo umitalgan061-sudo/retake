@@ -7,10 +7,16 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from identity_consistency import (
-    analyze_identity_embeddings, identity_centroid, photo_level_similarities, photo_level_summary,
-    similarity_to_centroid
-)
+try:
+    from .identity_consistency import (
+        analyze_identity_embeddings, identity_centroid, photo_level_similarities, photo_level_summary,
+        similarity_to_centroid
+    )
+except ImportError:
+    from identity_consistency import (
+        analyze_identity_embeddings, identity_centroid, photo_level_similarities, photo_level_summary,
+        similarity_to_centroid
+    )
 
 REPORT_PREFIX = "RETAKE_IDENTITY_REPORT="
 READY_PREFIX = "RETAKE_IDENTITY_READY="

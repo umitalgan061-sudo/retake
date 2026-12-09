@@ -60,6 +60,9 @@ jobs:
       - name: Validate repository assets
         if: steps.current.outputs.current == 'true'
         run: python3 tools/validate_assets.py
+      - name: Publish only git-tracked files
+        if: steps.current.outputs.current == 'true'
+        run: python3 tools/hosting_manifest.py
       - name: Check existing release
         id: live
         if: steps.current.outputs.current == 'true'

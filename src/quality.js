@@ -402,3 +402,71 @@ export function sameVisiblePixels(expected, actual) {
   }
   return true;
 }
+
+// R39: input assessment before a job starts. Observed in production Max
+// reports: a 104×138 px face turned -32° stayed at ArcFace 0.84 in three
+// revisions, while a frontal-enough 79×104 px face reached the reference
+// level (0.8925). So size and angle are RISKS, not predictions: the text says
+// what may be limited and never promises or forecasts a score.
+export const INPUT_SMALL_FACE_PX = 150;
+export const INPUT_TINY_FACE_PX = 96;
+export const INPUT_TURNED_DEGREES = 25;
+export const INPUT_PROFILE_DEGREES = 40;
+
+/** Approximate head turn from the 2D FaceLandmarker mesh (normalized points). */
+export function estimateYawFromMesh(mesh, width = 1, height = 1) {
+  if (!Array.isArray(mesh) || mesh.length < 468) return null;
+  const pick = (index) => {
+    const point = mesh[index];
+    return point && Number.isFinite(point.x) && Number.isFinite(point.y) ? { x: point.x * width, y: point.y * height } : null;
+  };
+  const left = pick(234), right = pick(454), nose = pick(1);
+  if (!left || !right || !nose) return null;
+  const span = Math.hypot(right.x - left.x, right.y - left.y);
+  if (!(span > 1e-6)) return null;
+  // Position of the nose tip along the cheek-to-cheek line, -1..1.
+  const along = ((nose.x - left.x) * (right.x - left.x) + (nose.y - left.y) * (right.y - left.y)) / (span * span);
+  const offset = Math.max(-1, Math.min(1, 2 * along - 1));
+  return Math.round(Math.asin(offset) * 180 / Math.PI);
+}
+
+/** {level: "ok"|"limited"|"hard", reasons: [...], text} for a selected face. */
+export function assessInputDifficulty({ faceWidth, faceHeight, yaw = null, meshFound = true } = {}) {
+  const reasons = [];
+  const side = Math.min(Number(faceWidth), Number(faceHeight));
+  if (Number.isFinite(side)) {
+    if (side < INPUT_TINY_FACE_PX) reasons.push("tiny-face");
+    else if (side < INPUT_SMALL_FACE_PX) reasons.push("small-face");
+  }
+  const turn = Number.isFinite(yaw) ? Math.abs(yaw) : null;
+  if (turn !== null) {
+    if (turn >= INPUT_PROFILE_DEGREES) reasons.push("profile");
+    else if (turn >= INPUT_TURNED_DEGREES) reasons.push("turned");
+  }
+  if (!meshFound) reasons.push("no-mesh");
+  const hard = reasons.some((reason) => ["tiny-face", "profile", "no-mesh"].includes(reason)) || reasons.length >= 2;
+  const level = reasons.length === 0 ? "ok" : hard ? "hard" : "limited";
+  const words = {
+    "tiny-face": `yüz çok küçük (${Math.round(side)} px)`,
+    "small-face": `yüz küçük (${Math.round(side)} px)`,
+    "profile": `baş çok yana dönük (yaklaşık ${turn}°)`,
+    "turned": `baş yana dönük (yaklaşık ${turn}°)`,
+    "no-mesh": "yüz noktaları doğrulanamadı"
+  };
+  const text = level === "ok" ? "" :
+    "Giriş değerlendirmesi: " + reasons.map((reason) => words[reason]).join(", ") + ". " +
+    (level === "hard"
+      ? "Kimlik benzerliği ve ince ayrıntı bu fotoğrafta sınırlı kalabilir; daha uzun derinlik bu sınırı aşmayabilir. Daha yakın ve daha önden çekilmiş bir fotoğraf genellikle daha iyi sonuç verir."
+      : "Sonuç iyi olabilir, ama ince ayrıntı sınırlı kalabilir.");
+  return { level, reasons, text };
+}
+
+/** R39 engine diagnostics: which seam channel and which tone shift. */
+export function describeSeamAndTone(borderChannel, toneShift) {
+  const channel = { brightness: "parlaklık", "red-green": "kırmızı-yeşil renk", "yellow-blue": "sarı-mavi renk" }[borderChannel];
+  const shift = { redder: "daha kırmızı/pembe", greener: "daha yeşil", yellower: "daha sarı", bluer: "daha soğuk/mavi" }[toneShift];
+  return [
+    channel ? `kenar geçişini en çok ${channel} farkı belirliyor` : "",
+    shift ? `yüz, çevresindeki tene göre ${shift} kaldı` : ""
+  ].filter(Boolean).join(" · ");
+}

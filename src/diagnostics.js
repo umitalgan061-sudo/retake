@@ -1,6 +1,7 @@
 // Diagnostics report (v26): one text the person can paste into a chat so the
 // engine can be tuned for their PC. It holds measurements only — never an
 // image, a file name, a folder path, a token or a pairing code.
+import { describeSeamAndTone } from "./quality.js";
 
 const HEALTH_KEYS = Object.freeze([
   "engine", "version", "model", "ultra_rounds", "ultra_min_seconds", "quality_depths",
@@ -13,7 +14,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r38";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r39";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -90,6 +91,38 @@ const RIM_STAGES = Object.freeze({
   "visual-rejected": "temizleme görsel kontrolü geçemedi; uygulanmadı",
   "error": "kontur denetimi hata verdi"
 });
+
+const EYE_WORDS = Object.freeze({
+  "none-in-photo": "fotoğrafta yansıma yok", "present": "yansıma zaten var", "restored": "yansıma geri getirildi",
+  "closed": "göz kapalı", "small": "göz ölçmek için çok küçük", "not-specular": "parlak nokta bir ışık yansıması değil",
+  "misaligned": "konum uyuşmadı", "unmeasured": "ölçülemedi", "matched": "göz akı zaten uyumlu", "corrected": "göz akı düzeltildi"
+});
+const NECK_REASONS = Object.freeze({
+  "cheek-anchor-missing": "yanak ten örneği alınamadı", "cheeks-disagree": "iki yanağın rengi farklı (ışık/gölge)",
+  "colourless-anchor": "ten rengi ayırt edilemedi", "few-edited-skin-pixels": "çene altında düzenlenen ten yok (sakal/gölge)",
+  "no-connected-neck-skin": "boyunda yüze bağlı ten alanı bulunamadı"
+});
+
+function describeEyes(value, label) {
+  const parts = [];
+  for (const item of String(value || "").split(",").slice(0, 2)) {
+    const match = /^(eye_[lr]):([a-z-]{1,16})$/.exec(item);
+    if (match && EYE_WORDS[match[2]]) parts.push(`${match[1] === "eye_l" ? "sol" : "sağ"} göz: ${EYE_WORDS[match[2]]}`);
+  }
+  return parts.length ? `${label}: ${parts.join(" · ")}` : "";
+}
+
+/** R39: why the persistent weak spots stayed weak (fixed words only). */
+export function describeWeakSpots(headers) {
+  const lines = [];
+  const seam = describeSeamAndTone(headers["x-retake-border-channel"], headers["x-retake-tone-shift"]);
+  if (seam) lines.push("Kenar/ten teşhisi: " + seam + ".");
+  const neck = NECK_REASONS[headers["x-retake-neck-reason"]];
+  if (neck) lines.push("Boyun dokunulmadı: " + neck + ".");
+  const eyes = describeEyes(headers["x-retake-catchlight-detail"], "Göz ışığı");
+  if (eyes) lines.push(eyes);
+  return lines;
+}
 
 const STEP_NAMES = Object.freeze({refine: "ince ayar", flux: "yerel FLUX", jury: "NVIDIA jürisi"});
 
@@ -201,6 +234,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
     "no-plan": "Ek arama: denenmemiş uygun aday kalmadı."
   }[headers["x-retake-extra-search-stop"]];
   if (extraStop) lines.push(extraStop);
+  lines.push(...describeWeakSpots(headers));
   const budget = describeStepBudget(headers);
   if (budget) lines.push(...budget);
   const rim = RIM_STAGES[headers["x-retake-rim-stage"]];

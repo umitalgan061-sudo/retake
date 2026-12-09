@@ -168,3 +168,32 @@ anlamı değiştiğinde artırılır. Son değişiklik r34'teydi, bu yüzden r34
 öğrenilen sıra r38'de korunur. Eski davranışta her sürüm artışı öğrenilen
 sırayı siliyordu: r34 raporunda `calibration-samples: 0` ve
 `schedule: default` görünmesinin nedeni buydu.
+
+## R39 (2026-12-09) — sürekli zayıf ölçümlerin nedenini göster, beklentiyi baştan söyle
+
+Kaynak: dört Max raporu. Bazı ölçümler her işte aynı kaldı: kenar 70–77,
+ten 73, boyun `skin-uncertain` / 0 piksel, göz ışığı `0/2`. Rapor bunların
+nedenini söylemiyordu. Ayrıca kötü giriş fotoğrafı ancak iş bittikten
+sonra anlaşılıyordu.
+
+- **Kenar ve ten teşhisi** (`photo_naturalness`, yalnız teşhis, puanlar
+  değişmez): `X-Retake-Border-Channel` kenar puanını hangi kanalın
+  belirlediğini söyler (`brightness`, `red-green`, `yellow-blue`).
+  `X-Retake-Tone-Shift` yüzün çevresindeki tene göre hangi yöne kaydığını
+  söyler (`redder`, `greener`, `yellower`, `bluer`).
+- **Boyun:** `skin-uncertain` beş farklı nedenden doğuyordu. Hangisi olduğu
+  artık `X-Retake-Neck-Reason` başlığında (örneğin `few-edited-skin-pixels`:
+  çene altında düzenlenen ten yok, sakal ya da gölge).
+- **Göz:** `X-Retake-Catchlight-Detail` ve `X-Retake-Sclera-Detail` her gözün
+  sonucunu verir. `0/2` her zaman eksiklik değildir: `present` (yansıma zaten
+  var) ya da `none-in-photo` (gece fotoğrafında yansıma yok) olabilir.
+- **Giriş ön değerlendirmesi (tarayıcı):** Yüz seçilince, yüz küçükse
+  (< 150 px, < 96 px çok küçük), baş yana dönükse (≥ 25°, ≥ 40° profil) ya da
+  yüz noktaları doğrulanamadıysa, iş başlamadan bir not gösterilir. Not bir
+  risk bildirir; puan tahmini yapmaz ve hiçbir işi engellemez. Gerekçe:
+  104×138 px / -32° bir yüz üç sürümde 0,84'te kaldı. Öte yandan 79×104 px
+  ama girişte zaten benzer olan bir yüz referans seviyesine (0,8925) ulaştı.
+  Yani boyut tek başına sonucu belirlemiyor. Değerlendirme tanı raporunda
+  `browser-input-assessment` olarak da görünür.
+- Kalite sürümü r39. `CALIBRATION_EPOCH` r34'te kalır, çünkü sıralama
+  ölçüsü değişmedi.

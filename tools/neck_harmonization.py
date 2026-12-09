@@ -11,7 +11,12 @@ import cv2
 import numpy as np
 
 
-def harmonize_neck(original, composite, bounds, landmarks):
+def harmonize_neck(original, composite, bounds, landmarks, report=None):
+    # R39: "skin-uncertain" has five causes; ``report["reason"]`` names it.
+    def uncertain(reason):
+        if isinstance(report, dict):
+            report["reason"] = reason
+        return None, "skin-uncertain", 0
     if (original is None or composite is None or original.ndim != 3
             or original.shape[2] != 3 or composite.shape != (*original.shape[:2],4)):
         return None, "unreadable", 0
@@ -52,20 +57,20 @@ def harmonize_neck(original, composite, bounds, landmarks):
         ay0,ay1=max(0,int(py)-rad),min(h,int(py)+rad+1)
         a=original[ay0:ay1,ax0:ax1]
         if a.size: anchors.append(cv2.cvtColor(a,cv2.COLOR_BGR2LAB).reshape(-1,3))
-    if len(anchors)!=2: return None,"skin-uncertain",0
+    if len(anchors)!=2: return uncertain("cheek-anchor-missing")
     medians=[np.median(a,axis=0) for a in anchors]
     if np.linalg.norm(medians[0][1:]-medians[1][1:])>12:
-        return None,"skin-uncertain",0
+        return uncertain("cheeks-disagree")
     skin=np.median(np.concatenate(anchors),axis=0)
     # Avoid neutral backgrounds/clothing: demand a measurable chroma anchor.
     if np.linalg.norm(skin[1:]-128)<5:
-        return None,"skin-uncertain",0
+        return uncertain("colourless-anchor")
     chroma=np.linalg.norm(lab[:,:,1:]-skin[1:],axis=2)
     skin_like=(chroma<10)&(np.abs(lab[:,:,0]-skin[0])<58)
     # Sample only actual edited lower-face skin to obtain measured correction.
     sample=skin_like & (yy>=cy-.30*fh)&(yy<=cy-.07*fh)&(dst[:,:,3]>180)
     if np.count_nonzero(sample)<max(18,int(.006*fw*fh)):
-        return None,"skin-uncertain",0
+        return uncertain("few-edited-skin-pixels")
     offset=np.median((edited-lab)[sample],axis=0)
     offset=np.clip(offset,[-10,-5,-5],[10,5,5])
     if np.linalg.norm(offset)<1.2: return None,"already-balanced",0
@@ -85,7 +90,7 @@ def harmonize_neck(original, composite, bounds, landmarks):
     n,labels,stats,_=cv2.connectedComponentsWithStats(possible, connectivity=8)
     seed=(rel>=.015)&(rel<=.13)&(np.abs(xx-cx)<.13*fw)
     viable=[k for k in range(1,n) if np.count_nonzero((labels==k)&seed)>=5]
-    if not viable: return None,"skin-uncertain",0
+    if not viable: return uncertain("no-connected-neck-skin")
     chosen=max(viable,key=lambda k:stats[k,cv2.CC_STAT_AREA])
     mask=(labels==chosen).astype(np.uint8)
     if np.count_nonzero(mask)<max(24,int(.015*fw*fh)):
@@ -109,10 +114,10 @@ def harmonize_neck(original, composite, bounds, landmarks):
     return output,"applied",int(np.count_nonzero(changed))
 
 
-def neck_candidate_file(original_path, composite_path, output_path, bounds, landmarks):
+def neck_candidate_file(original_path, composite_path, output_path, bounds, landmarks, report=None):
     original=cv2.imread(str(original_path),cv2.IMREAD_COLOR)
     composite=cv2.imread(str(composite_path),cv2.IMREAD_UNCHANGED)
-    result,status,count=harmonize_neck(original,composite,bounds,landmarks)
+    result,status,count=harmonize_neck(original,composite,bounds,landmarks,report)
     if result is not None and not cv2.imwrite(str(output_path),result):
         raise OSError("Neck candidate write failed")
     return status,count

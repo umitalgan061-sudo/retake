@@ -173,7 +173,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r38"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r39"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -515,6 +515,18 @@ IDENTITY_SCORER: "PersistentIdentityScorer | None" = None
 
 
 FLUX_USEFUL_STATUSES = frozenset({"accepted", "candidate-not-selected"})
+
+
+EYE_OUTCOMES = frozenset({"closed", "small", "none-in-photo", "not-specular", "present", "misaligned",
+                          "restored", "matched", "corrected", "unmeasured"})
+
+
+def format_eye_outcomes(value: Any) -> str:
+    """R39: per-eye fine-feature outcome ("0/2" alone hid why nothing changed)."""
+    if not isinstance(value, dict):
+        return ""
+    return ",".join(f"{eye}:{outcome}" for eye, outcome in sorted(value.items())
+                    if isinstance(eye, str) and re.fullmatch(r"[a-z_]{1,16}", eye) and outcome in EYE_OUTCOMES)
 
 
 def note_flux_outcome(flux_job: dict | None, status: str) -> None:
@@ -2878,10 +2890,11 @@ def process_swap(
         # connected skin evidence, and a fresh identity/detail verification.
         neck_status, neck_pixels = 'off', 0
         neck_evidence = ''
+        neck_report: dict[str, str] = {}
         if metadata.get('neckHarmonize') is True and centroid:
             neck_path = temp_dir / 'retake-neck-harmonized.png'
             try:
-                neck_status, neck_pixels = neck_candidate_file(target_path, final_output, neck_path, metadata['faceBounds'], metadata.get('targetLandmarks'))
+                neck_status, neck_pixels = neck_candidate_file(target_path, final_output, neck_path, metadata['faceBounds'], metadata.get('targetLandmarks'), neck_report)
                 if neck_status == 'applied':
                     neck_score = score_visible([neck_path])[0]
                     if neck_score is not None and neck_score >= max(result_similarity - .001,finish_floor) and check_detail_gate(target_path, neck_path, metadata['faceBounds'])[0] and finishing_visual_ok(neck_path):
@@ -2989,6 +3002,11 @@ def process_swap(
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
             'X-Retake-Self-Fidelity': (f"ssim:{self_test['ssim']:.4f},deltaE:{self_test['delta_e']:.3f}" if self_test else ""),
             'X-Retake-Neck-Status': neck_status,
+            'X-Retake-Neck-Reason': neck_report.get("reason", "") if neck_status == "skin-uncertain" else "",
+            'X-Retake-Border-Channel': str((natural.get("details") or {}).get("border_channel", "")),
+            'X-Retake-Tone-Shift': str((natural.get("details") or {}).get("tone_shift", "")),
+            'X-Retake-Catchlight-Detail': format_eye_outcomes(fine_report.get("catchlights")),
+            'X-Retake-Sclera-Detail': format_eye_outcomes(fine_report.get("sclera")),
             'X-Retake-Shape-Twin': shape_twin_status,
             'X-Retake-Neck-Pixels': str(neck_pixels),
             'X-Retake-Neck-Evidence': neck_evidence,
@@ -4221,7 +4239,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
-            "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, "
+            "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")

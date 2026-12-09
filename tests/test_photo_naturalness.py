@@ -92,6 +92,21 @@ class NaturalnessTest(unittest.TestCase):
         np.testing.assert_array_equal(result[mask == 0], rgba[mask == 0])
         np.testing.assert_array_equal(result[270:], rgba[270:])
 
+    def test_tone_candidate_uses_visible_change_not_transport_extent(self):
+        original=photo()
+        edited=edit(original,lambda image:image+np.float32([-12,2,10]))
+        # Entire image is a permitted extent, but only the face was edited.
+        rgba=np.dstack((edited,np.full(edited.shape[:2],255,np.uint8)))
+        bounds=dict(x=85,y=95,width=190,height=250)
+        region=(85,95,190,250)
+        before=pn.naturalness(edited,original,region=region)["checks"]["tone"]
+        result=pn.face_tone_candidate(original,rgba,bounds)
+        self.assertIsNotNone(result)
+        after=pn.naturalness(result[:,:,:3],original,region=region)["checks"]["tone"]
+        self.assertGreater(after,before)
+        np.testing.assert_array_equal(result[:,:,:3][0],edited[0])
+        np.testing.assert_array_equal(result[:,:,3],rgba[:,:,3])
+
     def test_a_resaved_photo_is_limited_to_the_face_region(self):
         original = photo()
         good = edit(original, other_texture)

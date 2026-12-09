@@ -66,7 +66,7 @@ def write_checkpoint(output_dir, outputs, renderer, load_seconds, render_seconds
     checkpoint = output_dir / "checkpoint.json"
     temporary = checkpoint.with_suffix(".tmp")
     temporary.write_text(json.dumps({
-        "ok": True, "device": renderer.device, "personal": renderer.personal,
+        "ok": True, "device": renderer.device, "personal": any(row.get("personal") is True for row in outputs),
         "outputs": outputs, "load_seconds": load_seconds, "render_seconds": render_seconds,
     }), encoding="utf-8")
     temporary.replace(checkpoint)
@@ -140,13 +140,16 @@ def main() -> int:
     index = 0
     personal_rendered = False
     device = "unknown"
-    loaded = time.time()
+    load_seconds = 0.
+    render_seconds = 0.
     for folder, plans in modes:
+        load_started = time.time()
         renderer = None
         try:
             renderer = load_renderer(folder)
         except Exception as error:
             failures.append({"plan": "load", "personal": bool(folder), "type": type(error).__name__})
+        load_seconds += time.time()-load_started
         if renderer is None:
             release_gpu()
             continue
@@ -179,13 +182,13 @@ def main() -> int:
                         if not cv2.imwrite(str(hybrid), candidate):
                             raise OSError("Alt yüz gerçekçilik sonucu yazılamadı.")
                         outputs.append({"path": str(hybrid), "identity_scale": identity_scale,
-                                        "strength": strength, "lower_face_only": True, "blend": blend})
+                                        "strength": strength, "lower_face_only": True, "blend": blend, "personal": renderer.personal})
                     texture = lower_face_texture_hybrid(swapped, rendered, points)
                     if not np.array_equal(texture, swapped):
                         texture_path = args.out_dir / f"realism-{index}-lower-texture.png"
                         if cv2.imwrite(str(texture_path), texture):
                             outputs.append({"path": str(texture_path), "identity_scale": identity_scale,
-                                            "strength": strength, "lower_face_only": True, "blend_mode": "texture"})
+                                            "strength": strength, "lower_face_only": True, "blend_mode": "texture", "personal": renderer.personal})
                     # Recover texture without replacing facial features, geometry,
                     # or broad colour. Reuse the diffusion output at no extra
                     # diffusion inference cost.
@@ -194,17 +197,18 @@ def main() -> int:
                         skin_path = args.out_dir / f"realism-{index}-skin-texture.png"
                         if cv2.imwrite(str(skin_path), candidate):
                             outputs.append({"path": str(skin_path), "identity_scale": identity_scale,
-                                            "strength": strength, "blend_mode": "skin-texture"})
+                                            "strength": strength, "blend_mode": "skin-texture", "personal": renderer.personal})
             except Exception as error:
                 failures.append({"plan": index, "type": type(error).__name__, "message": str(error)[:300]})
                 print(f"[Gerçekçilik] Aday {index} atlandı: {error}", file=sys.stderr, flush=True)
             finally:
                 if outputs:
                     try:
-                        write_checkpoint(args.out_dir, outputs, renderer, round(loaded - started, 1),
-                                         round(time.time() - loaded, 1))
+                        write_checkpoint(args.out_dir, outputs, renderer, round(load_seconds, 1),
+                                         round(render_seconds + time.time() - loaded, 1))
                     except OSError:
                         print("[Gerçekçilik] Ara sonuç kaydı yazılamadı.", file=sys.stderr, flush=True)
+        render_seconds += time.time()-loaded
         personal_rendered |= bool(folder) and len(outputs)>previous_count
         del renderer
         release_gpu()
@@ -218,8 +222,8 @@ def main() -> int:
         "personal_mode": personal_mode,
         "outputs": outputs,
         "failures": failures,
-        "load_seconds": round(loaded - started, 1),
-        "render_seconds": round(time.time() - loaded, 1),
+        "load_seconds": round(load_seconds, 1),
+        "render_seconds": round(render_seconds, 1),
     }), flush=True)
     return 0
 

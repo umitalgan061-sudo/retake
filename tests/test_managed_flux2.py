@@ -94,3 +94,33 @@ class ManagedFluxTest(unittest.TestCase):
             with self.assertRaises(managed.ManagedFluxError) as error:
                 managed.managed_request(0,"/v1/images/edits",{"model":managed.MODEL})
             self.assertEqual(error.exception.category,"invalid-result")
+
+
+    def test_load_failure_can_recover_once_within_original_budget(self):
+        calls=[]
+        def execute(args, **kwargs):
+            calls.append(kwargs["timeout"])
+            if len(calls)==1:
+                kwargs["stderr"].write(b"RETAKE_FLUX_STAGE=load\n")
+                return SimpleNamespace(returncode=1)
+            Path(args[-1]).write_text(json.dumps({"data":[{"b64_json":"test"}]}))
+            return SimpleNamespace(returncode=0)
+        with patch.object(managed,"managed_config",return_value=(Path("python.exe"),Path("model"))), patch.object(managed.subprocess,"run",side_effect=execute):
+            response=managed.managed_request(0,"/v1/images/edits",{"model":managed.MODEL})
+        self.assertEqual(len(calls),2)
+        self.assertLessEqual(calls[1],120)
+        self.assertEqual(response["data"][0]["b64_json"],"test")
+
+    def test_specific_load_failures_are_not_retried(self):
+        self.assertEqual(managed.failure_category(b"OSError: [WinError 1455]",1),"host-memory")
+        self.assertEqual(managed.failure_category(b"SafetensorError",1),"model-files")
+        calls=[]
+        def execute(args, **kwargs):
+            calls.append(1)
+            kwargs["stderr"].write(b"RETAKE_FLUX_STAGE=load\nOSError: [WinError 1455]")
+            return SimpleNamespace(returncode=1)
+        with patch.object(managed,"managed_config",return_value=(Path("python.exe"),Path("model"))), patch.object(managed.subprocess,"run",side_effect=execute):
+            with self.assertRaises(managed.ManagedFluxError) as error:
+                managed.managed_request(0,"/v1/images/edits",{"model":managed.MODEL})
+        self.assertEqual(error.exception.category,"host-memory")
+        self.assertEqual(len(calls),1)

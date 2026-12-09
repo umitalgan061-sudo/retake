@@ -9,13 +9,14 @@
  * The Hosting REST API itself works from the CLI.
  *
  *   node tools/firebase_hosting_storage.cjs                 # report (read-only)
- *   node tools/firebase_hosting_storage.cjs files c77198 --minus 0615f7
+ *   node tools/firebase_hosting_storage.cjs files live --minus c3bb5f
  *                                                           # paths in one version but not another
- *   node tools/firebase_hosting_storage.cjs prune --keep 2 [--also-keep 0615f7]
+ *   node tools/firebase_hosting_storage.cjs prune --keep 2 [--also-keep c3bb5f]
  *                                                           # dry run: what would be deleted
  *   node tools/firebase_hosting_storage.cjs prune --keep 2 --yes
  *                                                           # PERMANENTLY delete those versions
  *
+ * Version ids are the first column of `report` (not the console's Hash column).
  * The live version is never deleted. Deleted versions cannot be rolled back.
  */
 "use strict";
@@ -38,12 +39,23 @@ function versionId(version) {
   return String(version?.name || "").split("/").pop();
 }
 
-/** A console hash (e.g. "c77198") is a prefix of the version id. */
-function matchVersion(versions, prefix) {
+/**
+ * A version is chosen by the id prefix printed by `report` (the console's
+ * "Hash" column is a different value), or "live" for the live version.
+ */
+function matchVersion(versions, prefix, liveName = "") {
   const wanted = String(prefix || "").trim().toLowerCase();
+  if (wanted === "live") {
+    const live = versions.find((version) => version.name === liveName);
+    if (!live) throw new Error("The live version was not found.");
+    return live;
+  }
   if (!/^[0-9a-f]{4,}$/.test(wanted)) throw new Error("Version prefix must be at least 4 hex characters: " + prefix);
   const found = versions.filter((version) => versionId(version).toLowerCase().startsWith(wanted));
-  if (found.length !== 1) throw new Error(`Version prefix ${wanted} matched ${found.length} versions.`);
+  if (found.length !== 1) {
+    throw new Error(`Version prefix ${wanted} matched ${found.length} versions. `
+      + "Use the ids printed by the report (first column), not the console's Hash column.");
+  }
   return found[0];
 }
 
@@ -158,15 +170,15 @@ async function run(argv, connect, log = console.log) {
   }
   if (args.command === "files") {
     if (args.positional.length !== 1) throw new Error("files needs one version prefix");
-    const target = matchVersion(versions, args.positional[0]);
+    const target = matchVersion(versions, args.positional[0], live);
     let paths = await listFiles(client, target);
-    if (args.minus) paths = diffPaths(paths, await listFiles(client, matchVersion(versions, args.minus)));
+    if (args.minus) paths = diffPaths(paths, await listFiles(client, matchVersion(versions, args.minus, live)));
     paths.sort().forEach((item) => log(item));
     log(`${paths.length} path(s).`);
     return 0;
   }
   if (args.keep === null) throw new Error("prune needs --keep N");
-  const plan = planPrune(versions, live, args.keep, args.alsoKeep.map((prefix) => matchVersion(versions, prefix)));
+  const plan = planPrune(versions, live, args.keep, args.alsoKeep.map((prefix) => matchVersion(versions, prefix, live)));
   log("Kept:");
   plan.keep.forEach((version) => log("  " + describe(version, live)));
   log(`Would delete ${plan.remove.length} version(s), about ${formatBytes(plan.bytes)}:`);

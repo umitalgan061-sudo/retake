@@ -39,3 +39,36 @@ python tools/prepare_personal_dataset.py --facefusion-dir C:\AI\facefusion --des
 ```
 
 The destination must be a new folder outside the repository. The existing 25 identity references must pass consistency screening; at most 12 diverse visible-face video candidates are then measured against that reference centroid, with strict single-face detection. The tool copies only accepted files, verifies the copied bytes, and writes aggregate audit results. Review them manually for identity, quality, occlusion and near-duplicates. If approved, use ` .\tools\train_personal_model.ps1 -References C:\RetakePrivate\training-r28` in the existing realism environment. No source files or active LoRA are modified, no images are uploaded, and a real trained candidate still needs the independent paired evaluation. The screening threshold is heuristic, not biometric proof.
+
+
+## R32 — local controlled candidate trial
+
+The verified R31 candidate remains in its original directory. R32 can use a
+candidate as an explicitly enabled, reversible trial without promoting it or
+claiming independent validation. The worker first renders a generic baseline,
+then up to two personal plans in a separate GPU lifecycle; all outputs still
+compete under the same engine identity/visual guards. The existing generic
+outputs survive a personal load/render failure. Additional model loading can
+increase elapsed time; the number of diffusion plans remains three.
+
+After updating the engine, with no job running:
+
+```powershell
+conda run --no-capture-output -n retake-realism python tools/personal_lora_policy.py --models-dir C:\AI\RetakeRealism\models --trial personal-lora-candidate-eb84yda9
+```
+
+This is an example using the owner's locally trained candidate; it does not
+upload weights or alter the training data. Health reports `personal_model=true`,
+`personal_model_mode=trial`, and `personal_model_independently_validated=false`.
+These fields describe configuration, not proof that any particular result used
+LoRA. To disable the trial, use the same command with `--off` instead of
+`--trial ...`. A separately validated active folder takes precedence. Do not
+manually set validation flags based on a synthetic or training-photo test.
+
+R32 applies FaceFusion's native NMS before strict single-face screening, uses
+local SD1.5 training config assets to avoid the Windows symlink problem,
+balances latent sampling and rejects excessive skipped optimizer updates or
+nonfinite weights. The existing 26-crop candidate need not be retrained to
+participate. The separate 8–32 case independent validation gate is still required
+before promoting any candidate. The changes do not train FLUX or generate a
+whole-head model.

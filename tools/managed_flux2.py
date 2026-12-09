@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -17,24 +18,45 @@ _FAILURE_LOCK = threading.Lock()
 _retry_after = 0.0
 _last_failure = ""
 _failure_count = 0
+_last_error_class = ""
+# R33: a load/launch failure can be transient (host RAM or VRAM still held by
+# another stage). A job may try FLUX once more after the cooldown; dependency,
+# model-file, capability, inference and output failures are never retried.
+RETRYABLE_JOB_FAILURES = frozenset({"worker-load", "worker-failed", "host-memory",
+                                    "gpu-memory", "windows-native-crash"})
+_ERROR_CLASS = re.compile(rb"^RETAKE_FLUX_ERROR=([A-Za-z_][A-Za-z0-9_.]{0,79})\s*$")
 
 class ManagedFluxError(RuntimeError):
-    def __init__(self, category):
+    def __init__(self, category, error_class=""):
         super().__init__("Managed FLUX edit failed: " + category)
         self.category = category
+        self.error_class = error_class
+
+
+def error_class_from(stderr):
+    """Exception class name the worker printed; never message, path or prompt."""
+    for line in reversed(stderr.splitlines()):
+        match = _ERROR_CLASS.match(line.strip())
+        if match:
+            return match.group(1).decode("ascii")
+    return ""
 
 
 def failure_category(stderr, code):
     text = stderr.lower()
-    if any(x in text for x in (b'out of memory', b'cuda_error_out_of_memory', b'insufficient available gpu memory')):
+    if any(x in text for x in (b'out of memory', b'outofmemoryerror', b'cuda_error_out_of_memory',
+                               b'insufficient available gpu memory')):
         return 'gpu-memory'
-    if any(x in text for x in (b'winerror 1455', b'paging file is too small', b'cannot allocate memory', b'memoryerror')):
+    # R33: torch's CPU allocator reports "DefaultCPUAllocator: not enough
+    # memory"; that was misfiled as a generic worker-load failure.
+    if any(x in text for x in (b'winerror 1455', b'paging file is too small', b'cannot allocate memory', b'memoryerror',
+                               b'defaultcpuallocator', b'not enough memory', b'unable to allocate', b'bad_alloc')):
         return 'host-memory'
     if b'bf16 support' in text or b'bf16 not supported' in text:
         return 'gpu-capability'
     if any(x in text for x in (b'no such file', b'localentrynotfounderror', b'not a valid model', b'safetensorerror')):
         return 'model-files'
-    if code & 0xffffffff == 0xc0000409:
+    if code & 0xffffffff in (0xc0000409, 0xc0000005, 0xc00000fd):
         return 'windows-native-crash'
     if any(x in text for x in (b'modulenotfounderror', b'importerror', b'dll load failed')):
         return 'dependency'
@@ -49,22 +71,25 @@ def failure_category(stderr, code):
             return markers[line.strip()]
     return "worker-failed"
 
-def record_failure(category, code=0):
-    global _retry_after, _last_failure, _failure_count
+def record_failure(category, code=0, error_class=""):
+    global _retry_after, _last_failure, _failure_count, _last_error_class
     with _FAILURE_LOCK:
         _retry_after = time.monotonic() + FAILURE_COOLDOWN_SECONDS
         _last_failure = str(category)
+        _last_error_class = str(error_class)
         _failure_count += 1
     try:
-        print(f'[NIM] Managed FLUX failed: {category}; code={code}; cooldown={FAILURE_COOLDOWN_SECONDS}s', flush=True)
+        suffix = f"; error={error_class}" if error_class else ""
+        print(f'[NIM] Managed FLUX failed: {category}; code={code}{suffix}; cooldown={FAILURE_COOLDOWN_SECONDS}s', flush=True)
     except (OSError, UnicodeError):
         pass  # Diagnostics must never replace the actual worker error.
 
 def reset_failure():
-    global _retry_after, _last_failure
+    global _retry_after, _last_failure, _last_error_class
     with _FAILURE_LOCK:
         _retry_after = 0.0
         _last_failure = ""
+        _last_error_class = ""
 
 
 def managed_diagnostics():
@@ -72,7 +97,41 @@ def managed_diagnostics():
     with _FAILURE_LOCK:
         remaining=max(0,round(_retry_after-time.monotonic()))
         return {"last_failure":_last_failure,"failure_count":_failure_count,
-                "cooldown_seconds":remaining}
+                "cooldown_seconds":remaining,"last_error_class":_last_error_class}
+
+
+def flux_job_blocked(job):
+    """True when this job must not launch FLUX again (read-only check)."""
+    if not isinstance(job, dict) or not job.get("failure"):
+        return False
+    if job["failure"] not in RETRYABLE_JOB_FAILURES or job.get("retry"):
+        return True
+    return managed_diagnostics()["cooldown_seconds"] > 0
+
+
+def claim_flux_attempt(job):
+    """Permit a launch; after a retryable failure, spend the single retry."""
+    if flux_job_blocked(job):
+        return False
+    if isinstance(job, dict) and job.get("failure"):
+        job["retry"] = "attempted"
+    return True
+
+
+def note_flux_success(job):
+    """A launch after a failure produced an edit: the job recovered."""
+    if isinstance(job, dict) and job.get("failure"):
+        job["failure"] = ""
+        job["error_class"] = ""
+        job["retry"] = "recovered"
+
+
+def note_flux_failure(job, error):
+    if isinstance(job, dict):
+        job["failure"] = error.category
+        job["error_class"] = getattr(error, "error_class", "")
+        if job.get("retry") == "attempted":
+            job["retry"] = "failed"
 
 
 def proof_path():
@@ -168,12 +227,13 @@ def managed_request(port, path, payload=None, timeout=360):
             if not result.returncode:
                 break
             category = failure_category(detail, result.returncode)
+            error_class = error_class_from(detail)
             if attempt == 0 and category == "worker-load" and deadline-time.monotonic() >= 60:
                 output.unlink(missing_ok=True)
                 print("[NIM] FLUX load failed; one bounded fresh-process retry.",flush=True)
                 continue
-            record_failure(category, result.returncode)
-            raise ManagedFluxError(category)
+            record_failure(category, result.returncode, error_class)
+            raise ManagedFluxError(category, error_class)
         try:
             if not output.is_file() or not 0 < output.stat().st_size <= MAX_RESPONSE:
                 raise ValueError("missing or oversized result")

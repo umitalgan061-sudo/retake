@@ -270,7 +270,9 @@ def main():
             output.save(buffer, format="PNG")
             response = {"data": [{"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")}]}
             args.one_shot_output.write_text(json.dumps(response), encoding="utf-8")
-        except Exception:
+        except Exception as error:
+            # Class name only (e.g. RuntimeError): never message, path or prompt.
+            print(f"RETAKE_FLUX_ERROR={type(error).__name__}", file=sys.stderr, flush=True)
             print(f"RETAKE_FLUX_STAGE={stage}", file=sys.stderr, flush=True)
             raise
         # The one-shot process exits here. Its CUDA context is reclaimed by

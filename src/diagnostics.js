@@ -13,7 +13,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r32";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r33";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -125,8 +125,16 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
     "worker-failed": "işlem hatası", "cooldown": "önceki hatadan sonra bekleme süresi"
   };
   const failure = headers["x-retake-flux-failure"];
+  const fluxRetry = headers["x-retake-flux-retry"];
+  const errorClass = /^[A-Za-z_][A-Za-z0-9_.]{0,79}$/.test(headers["x-retake-flux-error-class"] || "")
+    ? ` (hata türü: ${headers["x-retake-flux-error-class"]})` : "";
   if (Object.hasOwn(fluxFailure, failure)) {
-    lines.push(`Yerel FLUX: ${fluxFailure[failure]}; bu işte yeniden denenmedi.`);
+    const retried = fluxRetry === "failed" ? "bu işte bir kez daha denendi, yine başarısız"
+      : fluxRetry === "attempted" ? "bu işte bir kez daha denendi"
+      : "bu işte yeniden denenmedi";
+    lines.push(`Yerel FLUX: ${fluxFailure[failure]}${errorClass}; ${retried}.`);
+  } else if (fluxRetry === "recovered") {
+    lines.push("Yerel FLUX: ilk deneme hata verdi; bu işteki ikinci deneme çalıştı.");
   }
   const worker = /^timeouts:(\d{1,2}),recovered:(\d{1,3}),duplicate-skips:(\d{1,2})$/.exec(
     headers["x-retake-realism-worker"] || "");

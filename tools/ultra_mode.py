@@ -738,11 +738,42 @@ REALISM_SEED_BASE = 7
 REALISM_SEED_STRIDE = 100
 
 
+# The realism worker accepts at most two seeds per identical input
+# (reserve_realism_input); a third finalist on that input is skipped.
+REALISM_SEEDS_PER_INPUT = 2
+
+
 def finalist_specs(records: list, best_spec: tuple, peak_identity: float, count: int, *, protect_peak=False) -> list[tuple]:
     """The winner first, then the next distinct candidates the normal rules
-    prefer, for the realism pass. A spec is (variation, params or None)."""
+    prefer, for the realism pass. A spec is (variation, params or None).
+
+    R33: several grid variants can produce the identical realism input (a
+    small face often does). Such a spec would only be skipped as
+    "duplicate-input", so its slot goes to the next preferred candidate.
+    """
     if count <= 0:
         return []
+    ordered = _preferred_finalists(records, best_spec, peak_identity, len(records) + 1, protect_peak)
+    labels = {}
+    for spec, headers in records:
+        label = str((headers or {}).get("X-Retake-Realism-Input", "") or "")
+        if label:
+            labels.setdefault(spec, label)
+    used: dict[str, int] = {}
+    specs = []
+    for spec in ordered:
+        label = labels.get(spec, "")
+        if label and spec != best_spec and used.get(label, 0) >= REALISM_SEEDS_PER_INPUT:
+            continue
+        if label:
+            used[label] = used.get(label, 0) + 1
+        specs.append(spec)
+        if len(specs) >= count:
+            break
+    return specs
+
+
+def _preferred_finalists(records: list, best_spec: tuple, peak_identity: float, count: int, protect_peak: bool) -> list[tuple]:
     specs = [best_spec]
     remaining = [
         (spec, headers) for spec, headers in records

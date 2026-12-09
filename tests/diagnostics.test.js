@@ -216,6 +216,20 @@ test("Max reports repeated work and a managed worker failure without hiding the 
 });
 
 
+test("R33 reports the FLUX error class and the single in-job retry", () => {
+  const failed = buildDiagnosticReport({ headers: {
+    "x-retake-flux-failure": "worker-load", "x-retake-flux-error-class": "RuntimeError", "x-retake-flux-retry": "failed"
+  } });
+  assert.match(failed, /model yükleme \(hata türü: RuntimeError\); bu işte bir kez daha denendi, yine başarısız/);
+  const recovered = buildDiagnosticReport({ headers: { "x-retake-flux-failure": "", "x-retake-flux-retry": "recovered" } });
+  assert.match(recovered, /ikinci deneme çalıştı/);
+  const unsafe = buildDiagnosticReport({ headers: {
+    "x-retake-flux-failure": "worker-load", "x-retake-flux-error-class": "C:\\Users\\x <b>"
+  } });
+  assert.match(unsafe, /Yerel FLUX: model yükleme; bu işte yeniden denenmedi/);
+});
+
+
 test("a finalist blend pass and the delivered realism edit are reported distinctly", () => {
   const report = buildDiagnosticReport({headers: {
     "x-retake-realism-status": "local-winner",

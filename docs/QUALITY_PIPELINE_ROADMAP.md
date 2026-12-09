@@ -84,3 +84,24 @@ Git'in takip ettiği yayınlanabilir dosyalar ise ~60 MB.
   `**/__pycache__/**`, `*.pyc`, `*.npy`, `*.npz`, `*.onnx`, `*.safetensors`,
   `*.log`, `*.heic`, `reference-faces/*.jpg|png`. Git'in takip ettiği onaylı
   `reference-faces/*.jpeg` yayında kalır.
+
+## R36 (2026-12-09) — Hosting depolama aracı (konsol hatasını atlar)
+
+Firebase konsolundaki "Release storage settings" penceresi "Error saving
+revisions history settings" veriyor. Tarayıcı, Google'ın ön kontrol (CORS)
+yanıtı `PATCH`'e izin vermediği için isteği engelliyor. Bu, hesap yetkisi
+değil konsol hatası. Proje Hosting kotası (10 GB) dolu olduğu için yayın 429
+ile reddediliyor. Yerin çoğunu retake06-ua'daki 74 sürüm tutuyor.
+
+`tools/firebase_hosting_storage.cjs` Firebase CLI'nin kendi oturumuyla
+(`firebase login`) Hosting REST API'sini kullanır:
+
+```powershell
+node tools\firebase_hosting_storage.cjs                                  # rapor (salt okunur)
+node tools\firebase_hosting_storage.cjs files c77198 --minus 0615f7      # bir sürümde olup diğerinde olmayan yollar
+node tools\firebase_hosting_storage.cjs prune --keep 2 --also-keep 0615f7  # kuru çalışma
+node tools\firebase_hosting_storage.cjs prune --keep 2 --also-keep 0615f7 --yes  # KALICI silme
+```
+
+Canlı sürüm asla silinmez. `prune` varsayılan olarak yalnız ne silineceğini
+gösterir; silme yalnız `--yes` ile yapılır. Silinen sürüme geri dönülemez.

@@ -3157,6 +3157,7 @@ def run_ultra_search(
     judge_seconds = 0.0
     hold_seconds = 0.0
     score_cache = IdentityScoreCache()
+    flux_start = managed_diagnostics()
     flux_job = {"failure": ""}
     realism_job = {"timeouts": 0, "recovered": 0, "disabled": "", "seeds": {}, "duplicate_skips": 0}
     caches = {**(caches or {}), "identity_scores": score_cache,
@@ -3204,6 +3205,8 @@ def run_ultra_search(
             "X-Retake-Portrait-Provider": portrait.provider,
             "X-Retake-Portrait-References": str(portrait.count),
             "X-Retake-FLUX-Failure": flux_job["failure"],
+        "X-Retake-FLUX-Attempts": str(max(0,flux_end["attempt_count"]-flux_start["attempt_count"])),
+        "X-Retake-FLUX-Retries": str(max(0,flux_end["retry_count"]-flux_start["retry_count"])),
         }
     has_realism = bool(caches and caches.get("realism"))
     configured_nim = caches.get("nim_editors") or {}
@@ -3725,6 +3728,7 @@ def run_ultra_search(
     elif flux_outcome == "accepted" and best_headers.get("X-Retake-FLUX-Status") != "accepted":
         flux_outcome = "finalist-not-selected"
     realism_summary = summarize_realism_attempts(best_headers, has_realism, realism_reports)
+    flux_end = managed_diagnostics()
     target = identity_aspiration(best_headers)
     gain = identity_gain(best_headers)
     final = {
@@ -4057,7 +4061,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Attempts, X-Retake-FLUX-Retries, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

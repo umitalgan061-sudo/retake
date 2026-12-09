@@ -60,7 +60,7 @@ SHEET_BACKGROUND = 118
 MAX_CLOSEUP_ZOOM = 3.0
 MIN_VOTES = 2
 MIN_AGREEMENT = 2 / 3
-OUTCOMES = ("off", "not-consented", "single-finalist", "kept", "switched", "abstain", "local-guard", "error")
+OUTCOMES = ("off", "not-consented", "single-finalist", "kept", "switched", "abstain", "local-guard", "error", "learned-skip")
 
 
 class JudgeError(RuntimeError):

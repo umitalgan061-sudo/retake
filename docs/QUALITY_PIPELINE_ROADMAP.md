@@ -129,3 +129,42 @@ da şifre yoktu.
   reddettiği test edildi.
 - Yapılacak: yeni yayından sonra `.git` içeren eski PC sürümlerini
   `firebase_hosting_storage.cjs prune` ile silmek.
+
+## R38 (2026-12-09) — kazançsız Ultra adımları için uyarlanır bütçe
+
+Kaynak: üç Max raporu (r32, r32, r34). Her işte ~28 dakika sonuç değiştirmeyen
+adımlara gitti:
+- İnce ayar: üç işin üçünde 0/8 kazanım (her adım 23–98 sn).
+- Yerel FLUX: çalıştığı iki işte de `detail-gain-insufficient`; r34 işinde 9
+  çalıştırma / 781 sn, kimliğe +0,0003.
+- NVIDIA jürisi: üç işin üçünde `SPLIT_VOTE`; uzlaşı 0,000–0,250; ikili tekrar
+  oylama hep çekimser.
+
+İki katman. İkisi de yalnız iş planını değiştirir. Kabul kapıları, kimlik
+bandı ve seçim kuralları aynı kalır; kesilen adım sadece yeni aday üretmez.
+
+1. **İş içinde** (`tools/ultra_step_budget.py` `InJobPatience`):
+   - İnce ayar art arda 4 adımda kazanım ya da yakın ıska (kimlik farkı
+     ≤ 0,002) görmezse durur (`X-Retake-Ultra-Refine-Stop: plateau`).
+   - FLUX art arda 2 düzenlemesi kalite kapılarını geçemezse o işte durur
+     (`X-Retake-FLUX-Stop: no-gain`, `X-Retake-FLUX-Edits: geçen/deneme`).
+     Çalışan hatası kanıt sayılmaz; o, R33'ün tekrar mekanizmasına aittir.
+   - Jüri: en çok oy alan seçenek oyların ≤ %25'ini aldıysa ikili tekrar
+     oylama yapılmaz (`skipped-deep-split`).
+2. **İşler arasında** (`StepHistory`, `~/.retake` önbelleğinde `ultra-steps.json`,
+   yalnız sayılar):
+   - Kişi başına (Ultra öğrenmesinin anonim referans özeti) bir adım, çalıştığı
+     son 3 işin hepsinde kazanımsızsa "probe" moduna geçer: ince ayar en çok 2
+     adım, FLUX sabrı 1. Jüri bu modda hiç sorulmaz (`learned-skip`).
+   - Her 4. iş adımları yeniden tam dener, böylece fotoğraf ya da sürüm
+     değişirse fark edilir.
+   - `RETAKE_STEP_BUDGET=off` öğrenmeyi kapatır. Durum `X-Retake-Step-Budget`
+     başlığında ve `/health.step_budget` alanında görünür.
+
+Ayrıca **Ultra öğrenmesi artık her kalite sürümünde sıfırlanmıyor.** Değişken
+sırası `CALIBRATION_EPOCH` ile anahtarlanır. Bu değer yalnız bir değişkenin ya
+da sıralama ölçüsünün (kimlik, ayrıntı, doğallık, kontur oranı, görünüm)
+anlamı değiştiğinde artırılır. Son değişiklik r34'teydi, bu yüzden r34'te
+öğrenilen sıra r38'de korunur. Eski davranışta her sürüm artışı öğrenilen
+sırayı siliyordu: r34 raporunda `calibration-samples: 0` ve
+`schedule: default` görünmesinin nedeni buydu.

@@ -28,6 +28,7 @@ try:
     from .managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from .retake_auto_update import public_summary as auto_update_public, read_state as read_auto_update_state, state_path as auto_update_state_path
+    from .ultra_step_budget import InJobPatience, StepHistory, StepPlan, REFINE_NEAR_MISS
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
@@ -64,6 +65,7 @@ except ImportError:
     from managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from retake_auto_update import public_summary as auto_update_public, read_state as read_auto_update_state, state_path as auto_update_state_path
+    from ultra_step_budget import InJobPatience, StepHistory, StepPlan, REFINE_NEAR_MISS
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
@@ -171,7 +173,15 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r34"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r38"
+# R38: Ultra learning (variant order) is keyed to this epoch, not to every
+# quality revision. Bump it only when the meaning of a variant or of the
+# scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
+# changes. r34 changed the rim metric; r35-r38 did not.
+CALIBRATION_EPOCH = "portrait-quality-20261209-r34"
+# A split jury vote whose best option drew at most this share is not sent to
+# a two-way runoff (it abstained in every observed Max job).
+JURY_RUNOFF_MIN_AGREEMENT = 0.25
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -504,11 +514,35 @@ def validate_reference_count(reference_count: int) -> None:
 IDENTITY_SCORER: "PersistentIdentityScorer | None" = None
 
 
+FLUX_USEFUL_STATUSES = frozenset({"accepted", "candidate-not-selected"})
+
+
+def note_flux_outcome(flux_job: dict | None, status: str) -> None:
+    """R38: count FLUX edits that passed the gates; worker errors are the
+    retry mechanism's business, not evidence about usefulness."""
+    if not isinstance(flux_job, dict) or status in ("worker-error", "not-attempted", "not-configured"):
+        return
+    flux_job["edits"] = int(flux_job.get("edits", 0)) + 1
+    if status in FLUX_USEFUL_STATUSES:
+        flux_job["useful"] = int(flux_job.get("useful", 0)) + 1
+        flux_job["fruitless"] = 0
+    else:
+        flux_job["fruitless"] = int(flux_job.get("fruitless", 0)) + 1
+
+
 def note_flux_time(flux_job: dict | None, launched: bool, started: float) -> None:
     """R34: FLUX wall time per job (it was invisible in the Ultra timing)."""
     if launched and isinstance(flux_job, dict):
         flux_job["launches"] = int(flux_job.get("launches", 0)) + 1
         flux_job["seconds"] = float(flux_job.get("seconds", 0.0)) + max(0.0, time.monotonic() - started)
+
+
+def step_budget_summary(history: Any) -> dict[str, Any]:
+    """R38: adaptive step budget state for /health (counts only)."""
+    try:
+        return history.summary() if history is not None else {"enabled": False, "banks": 0, "probing": 0}
+    except Exception:
+        return {"enabled": False, "banks": 0, "probing": 0}
 
 
 def auto_update_summary() -> dict[str, Any]:
@@ -2400,8 +2434,14 @@ def process_swap(
         nim_editors = caches.get("nim_editors") or {}
         flux_model = MANAGED_FLUX
         flux_job = caches.get("managed_flux_job")
-        if flux_job is not None and nim_editors.get(flux_model) == 0 and not claim_flux_attempt(flux_job):
+        flux_budget_spent = (flux_job is not None and flux_job.get("patience", 0) > 0
+                             and flux_job.get("fruitless", 0) >= flux_job["patience"])
+        if flux_job is not None and nim_editors.get(flux_model) == 0 and (flux_budget_spent or not claim_flux_attempt(flux_job)):
+            if flux_budget_spent and not flux_job.get("stop"):
+                flux_job["stop"] = "no-gain"
+                print(f"[NIM] FLUX: {flux_job['fruitless']} çalıştırma üst üste kazanım yok; bu işte durduruldu.", flush=True)
             nim_editors = {model: port for model, port in nim_editors.items() if model != flux_model}
+        flux_launched_here = flux_job is not None and nim_editors.get(flux_model) == 0
         flux_status = "not-attempted" if flux_model in nim_editors else "not-configured"
         flux_delta = None
         flux_detail_delta = None
@@ -2515,6 +2555,8 @@ def process_swap(
                     flux_status = "candidate-not-selected"
                 advance_visual(path)
                 print(f"[NIM] Ölçümlerle kabul edilen yerel aday: {nim_used}", flush=True)
+        if flux_launched_here and centroid:
+            note_flux_outcome(flux_job, flux_status)
         portrait = caches.get("portrait_edit")
         portrait_used = False
         if (portrait is not None and flux_job is not None and flux_job["failure"]
@@ -3180,7 +3222,9 @@ def run_ultra_search(
     judge_seconds = 0.0
     hold_seconds = 0.0
     score_cache = IdentityScoreCache()
-    flux_job = {"failure": "", "error_class": "", "retry": "", "launches": 0, "seconds": 0.0}
+    flux_job = {"failure": "", "error_class": "", "retry": "", "launches": 0, "seconds": 0.0,
+                # R38: in-job FLUX budget (patience set once the step plan is known).
+                "patience": 0, "fruitless": 0, "edits": 0, "useful": 0, "stop": ""}
     realism_job = {"timeouts": 0, "recovered": 0, "disabled": "", "seeds": {}, "duplicate_skips": 0}
     caches = {**(caches or {}), "identity_scores": score_cache,
               "managed_flux_job": flux_job, "realism_job": realism_job}
@@ -3266,6 +3310,23 @@ def run_ultra_search(
             print(f"[Ultra] Öğrenilmiş sıra kullanılamadı: {error}", flush=True)
     if schedule_mode != "default":
         print(f"[Ultra] Öğrenilmiş sıra ({schedule_mode}, {schedule_samples} ölçüm): {schedule[:6]}…", flush=True)
+    # R38: steps that measured no gain in this person's recent jobs run in a
+    # small "probe" budget; every fourth job explores them in full again.
+    step_history = (caches or {}).get("step_history")
+    step_bank = bank
+    if step_history is not None and not step_bank:
+        try:
+            step_bank = bank_key(parsed[1], metadata.get("referenceWeights"))
+        except Exception:
+            step_bank = ""
+    try:
+        step_plan = step_history.plan(step_bank) if step_history is not None else StepPlan()
+    except Exception as error:  # the budget is advisory
+        step_plan = StepPlan()
+        print(f"[Ultra] Adım bütçesi okunamadı: {type(error).__name__}", flush=True)
+    flux_job["patience"] = step_plan.patience("flux")
+    if any(step_plan.mode(step) == "probe" for step in ("refine", "flux", "jury")):
+        print(f"[Ultra] Öğrenilmiş adım bütçesi: {step_plan.header()}", flush=True)
     if depth.name != ULTRA_DEFAULT_DEPTH:
         print(
             f"[Ultra] Kalite derinliği: {depth.name} — arama {int(depth.search_seconds)} sn, "
@@ -3400,17 +3461,31 @@ def run_ultra_search(
     # prefer it. Always from the original photo, never a generated face.
     refine_attempts = 0
     refine_wins = 0
+    refine_stop = "not-run"
     if depth.refinements > 0:
         base_variation = best_spec[0]
+        refine_budget = depth.refinements if step_plan.mode("refine") == "full" else min(depth.refinements, 2)
+        refine_patience = InJobPatience(step_plan.patience("refine"))
         planner = RefinePlanner(
             best_spec[1] or FACE_SWAP_VARIATIONS[base_variation],
             tried=[FACE_SWAP_VARIATIONS[variation] for variation in round_scores],
-            budget=depth.refinements, diagonal=depth.name == "max"
+            budget=refine_budget, diagonal=depth.name == "max"
         )
         refine_started = clock()
-        while clock() - refine_started < depth.refine_seconds:
+        refine_stop = "budget"
+        while True:
+            if clock() - refine_started >= depth.refine_seconds:
+                refine_stop = "time"
+                break
+            if refine_patience.exhausted:
+                # R38: consecutive steps without a gain or a near miss; the
+                # incumbent is a local optimum for this photo.
+                refine_stop = "plateau"
+                print(f"[Ultra] İnce ayar: {refine_patience.stale} adım üst üste kazanım yok; durduruldu.", flush=True)
+                break
             params = planner.next()
             if params is None:
+                refine_stop = "budget" if refine_attempts >= refine_budget else "exhausted"
                 break
             refine_attempts += 1
             phase("refine", refine_attempts, depth.refinements)
@@ -3426,13 +3501,16 @@ def run_ultra_search(
             except Exception as error:
                 timing["refine"].append(clock() - step_started)
                 planner.feedback(params, False)
+                refine_patience.record(False)
                 print(f"[Ultra] İnce ayar atlandı: {error}", flush=True)
                 continue
             timing["refine"].append(clock() - step_started)
             identity = verified_candidate_score(headers)
             if identity is None:
                 planner.feedback(params, False)
+                refine_patience.record(False)
                 continue
+            incumbent_identity = verified_candidate_score(best_headers)
             records.append((spec, headers))
             if identity > peak_identity:
                 peak_identity = identity
@@ -3451,6 +3529,8 @@ def run_ultra_search(
                     flush=True
                 )
             planner.feedback(params, improved)
+            refine_patience.record(improved, near_miss=(incumbent_identity is not None
+                                                        and identity >= incumbent_identity - REFINE_NEAR_MISS))
             if collect_finalists:
                 finalists = retain_judge_finalists(finalists, (image, headers, round_of(spec)), peak_identity)
 
@@ -3636,7 +3716,14 @@ def run_ultra_search(
     judge_result = judge_headers("off" if judge is None else "not-consented")
     jury_retry_attempts = 0
     jury_runoff = 'not-attempted'
-    if collect_finalists:
+    jury_asked = 0
+    jury_decided = 0
+    if collect_finalists and step_plan.mode("jury") == "probe":
+        # R38: the jury abstained in each of this person's last three jobs;
+        # keep the verified local selection and skip the remote call.
+        judge_result = judge_headers("learned-skip")
+        print("[NVIDIA jüri] Son işlerde hep çekimser kaldı; bu işte atlandı, yerel seçim korundu.", flush=True)
+    elif collect_finalists:
         def eligible_jury_rows():
             return [row for row in finalists if depth.name != "max" or max_peak_acceptable(row[1], peak_identity)]
         pool = judge_pool(best_result, best_headers, best_round, eligible_jury_rows(), peak_identity)
@@ -3704,7 +3791,15 @@ def run_ultra_search(
                 # A split four-way vote is not a winner. In Max, permit
                 # exactly one two-way comparison of already-consented
                 # finalists, chosen locally; never relax consensus.
+                jury_asked = 1
+                first_agreement = verdict.get("agreement")
+                deep_split = (type(first_agreement) in (int, float) and first_agreement <= JURY_RUNOFF_MIN_AGREEMENT)
                 if (pick is None and depth.name == "max" and len(pool)>2
+                        and verdict.get("reason")=="SPLIT_VOTE" and deep_split):
+                    # R38: no option drew more than one vote; a two-way runoff
+                    # of the same finalists abstained in every observed job.
+                    jury_runoff = "skipped-deep-split"
+                elif (pick is None and depth.name == "max" and len(pool)>2
                         and verdict.get("reason")=="SPLIT_VOTE"
                         and clock()-started < depth.client_timeout_seconds-300):
                     runoff = [pool[0], max(pool[1:],key=lambda row: verified_candidate_score(row[1]))]
@@ -3723,6 +3818,7 @@ def run_ultra_search(
                     except Exception:
                         jury_runoff="error"
                 judge_seconds = clock() - judge_started
+                jury_decided = 0 if pick is None else 1
                 if pick is None:
                     outcome = "abstain"
                 elif pick == 0:
@@ -3745,6 +3841,8 @@ def run_ultra_search(
                 )
             except Exception as error:
                 # The jury is advisory: never lose a verified local result.
+                # An error is no evidence about usefulness: not recorded.
+                jury_asked = 0
                 judge_seconds = clock() - judge_started
                 judge_result = judge_headers("error", len(pool), error=error)
                 print(f"[NVIDIA jüri] Atlandı, yerel seçim korundu: {error}", flush=True)
@@ -3819,6 +3917,10 @@ def run_ultra_search(
         "X-Retake-Ultra-Depth": depth.name,
         "X-Retake-Ultra-Search-Budget": str(int(depth.search_seconds)),
         "X-Retake-Ultra-Refinements": f"{refine_wins}/{refine_attempts}",
+        "X-Retake-Ultra-Refine-Stop": refine_stop,
+        "X-Retake-Step-Budget": step_plan.header(),
+        "X-Retake-FLUX-Stop": flux_job["stop"],
+        "X-Retake-FLUX-Edits": f"{flux_job['useful']}/{flux_job['edits']}",
         "X-Retake-Ultra-Realism-Finalists": str(realism_finalists),
         "X-Retake-Ultra-Realism-Stop": ("worker-" + realism_job["disabled"] if realism_job["disabled"] else realism_stop),
         "X-Retake-Realism-Worker": (f"timeouts:{realism_job['timeouts']},recovered:{realism_job['recovered']},"
@@ -3828,6 +3930,15 @@ def run_ultra_search(
         "X-Retake-Identity-Score-Cache": f"hits:{score_cache.hits},measured:{score_cache.measured},failed:{score_cache.failed}",
     }
     learn()
+    if step_history is not None and step_bank:
+        try:
+            step_history.record(step_bank, {
+                "refine": (refine_attempts, refine_wins),
+                "flux": (flux_job["edits"], flux_job["useful"]),
+                "jury": (jury_asked, jury_decided),
+            })
+        except Exception as error:  # advisory, never fails a job
+            print(f"[Ultra] Adım bütçesi kaydı atlandı: {type(error).__name__}", flush=True)
     print(
         f"[Ultra] Sonuç: {completed} doğrulanmış tur, kazanan {best_round}. tur; "
         f"benzerlik={score_from_headers(best_headers)}; süre {final['X-Retake-Ultra-Elapsed']} sn.",
@@ -3947,7 +4058,8 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
                 "realism": getattr(server, "realism", None),
                 "nim_editors": configured_editors() if getattr(server, "dynamic_editors", False) else getattr(server, "nim_editors", None),
                 "nvidia_judge": getattr(server, "judge_factory", build_judge)(),
-                "calibration": getattr(server, "calibration", None)
+                "calibration": getattr(server, "calibration", None),
+                "step_history": getattr(server, "step_history", None)
             },
             on_hold=hold, on_finalist=finalist, on_judge=judging, on_phase=phase
         )
@@ -4107,7 +4219,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge, X-Retake-NVIDIA-Judge-Finalists, X-Retake-NVIDIA-Judge-Retry-Attempts, X-Retake-NVIDIA-Judge-Votes, "
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
-            "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, "
+            "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
@@ -4211,6 +4323,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "managed_flux2": editors.get("retake-local/flux2-klein-4b") == 0,
             "managed_flux2_diagnostics": managed_diagnostics(),
             "auto_update": auto_update_summary(),
+            "step_budget": step_budget_summary(getattr(self.server, "step_history", None)),
             "identity_model": IDENTITY_MODEL,
             "identity_models": list(IDENTITY_MODELS),
             "identity_verifier": IDENTITY_VERIFIER_MODEL,
@@ -4509,8 +4622,11 @@ def main() -> int:
         IDENTITY_SCORER = PersistentIdentityScorer(facefusion_dir, popen_options=subprocess_options())
     server.stage_timings = StageTimings()  # type: ignore[attr-defined]
     server.calibration = CalibrationStore(  # type: ignore[attr-defined]
-        signature=schedule_signature(HYBRID_PROFILE_VERSION + ":" + QUALITY_PIPELINE_REVISION, ULTRA_VARIATIONS),
+        signature=schedule_signature(HYBRID_PROFILE_VERSION + ":" + CALIBRATION_EPOCH, ULTRA_VARIATIONS),
         enabled=os.environ.get("RETAKE_ULTRA_LEARNING", "").strip().lower() not in {"0", "off", "false", "no"},
+    )
+    server.step_history = StepHistory(  # type: ignore[attr-defined]
+        enabled=os.environ.get("RETAKE_STEP_BUDGET", "").strip().lower() not in {"0", "off", "false", "no"},
     )
     if args.shading_strength is not None and not 0.0 <= args.shading_strength <= 1.2:
         print("--shading-strength 0 ile 1.2 arasında olmalı.", file=sys.stderr)

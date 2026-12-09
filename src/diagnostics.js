@@ -9,11 +9,11 @@ const HEALTH_KEYS = Object.freeze([
   "realism", "personal_model", "personal_model_mode", "personal_model_independently_validated", "cuda", "ultra_learning", "self_test_benchmark",
   "neck_harmonization", "last_job_cleanup", "quality_revision", "regional_edit_evidence",
   "lower_face_texture_evidence", "native_input_recovery", "reference_appearance_tiebreak",
-  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates", "auto_update"
+  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates", "auto_update", "step_budget"
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r34";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r38";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -90,6 +90,36 @@ const RIM_STAGES = Object.freeze({
   "visual-rejected": "temizleme görsel kontrolü geçemedi; uygulanmadı",
   "error": "kontur denetimi hata verdi"
 });
+
+const STEP_NAMES = Object.freeze({refine: "ince ayar", flux: "yerel FLUX", jury: "NVIDIA jürisi"});
+
+/** R38: adaptive step budget lines (fixed words only; unknown values ignored). */
+export function describeStepBudget(headers) {
+  const lines = [];
+  const probes = [];
+  for (const item of String(headers["x-retake-step-budget"] || "").split(",").slice(0, 3)) {
+    const match = /^(refine|flux|jury):(full|probe)$/.exec(item);
+    if (match && match[2] === "probe") probes.push(STEP_NAMES[match[1]]);
+  }
+  if (probes.length) {
+    lines.push(`Öğrenilmiş adım bütçesi: ${probes.join(", ")} bu kişinin son 3 işinde kazanım getirmedi; bu işte kısa denendi (her 4. işte yeniden tam denenir).`);
+  }
+  const refineStop = {
+    "plateau": "İnce ayar: art arda kazanımsız adımlardan sonra erken durduruldu.",
+    "exhausted": "İnce ayar: denenmemiş komşu ayar kalmadı.",
+    "time": "İnce ayar: süre bütçesi doldu."
+  }[headers["x-retake-ultra-refine-stop"]];
+  if (refineStop) lines.push(refineStop);
+  if (headers["x-retake-flux-stop"] === "no-gain") {
+    lines.push("Yerel FLUX: art arda kazanımsız çalıştırmalardan sonra bu işte durduruldu.");
+  }
+  const edits = /^(\d{1,3})\/(\d{1,3})$/.exec(headers["x-retake-flux-edits"] || "");
+  if (edits && Number(edits[2]) > 0) lines.push(`FLUX düzenlemesi: ${edits[2]} denemenin ${edits[1]} tanesi kalite kapılarını geçti.`);
+  if (headers["x-retake-nvidia-judge-runoff"] === "skipped-deep-split") {
+    lines.push("NVIDIA jürisi: oylar tamamen dağıldığı için ikili tekrar oylama yapılmadı.");
+  }
+  return lines;
+}
 
 export function describeUnverifiedRounds(value) {
   const names = {"detail-failed": "ayrıntı kapısı", "unmeasured": "kimlik ölçülemedi", "error": "hata"};
@@ -171,6 +201,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
     "no-plan": "Ek arama: denenmemiş uygun aday kalmadı."
   }[headers["x-retake-extra-search-stop"]];
   if (extraStop) lines.push(extraStop);
+  const budget = describeStepBudget(headers);
+  if (budget) lines.push(...budget);
   const rim = RIM_STAGES[headers["x-retake-rim-stage"]];
   if (rim) lines.push(`Yüz konturu: ${rim}.`);
   const worker = /^timeouts:(\d{1,2}),recovered:(\d{1,3}),duplicate-skips:(\d{1,2})$/.exec(

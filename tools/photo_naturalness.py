@@ -85,9 +85,13 @@ def _rings(mask: np.ndarray, face_width: float) -> tuple[np.ndarray, np.ndarray,
     return core, band, outer
 
 
+BORDER_CHANNELS = ("brightness", "red-green", "yellow-blue")
+TONE_SHIFTS = ("redder", "greener", "yellower", "bluer")
+
+
 def border_error(
     result: np.ndarray, original: np.ndarray, mask: np.ndarray, face_width: float,
-    within: np.ndarray | None = None
+    within: np.ndarray | None = None, details: dict | None = None
 ) -> float:
     """Low-pass step of the change (L, a, b) across the edit's edge, per 100 px of face width.
 
@@ -116,6 +120,9 @@ def border_error(
         # 80th percentile: a seam runs along the edge; a few hair strands
         # crossing the edge are isolated points and must not decide.
         steps.append(weight * float(np.percentile(gradient[band], BORDER_PERCENTILE)))
+    if details is not None:
+        # R39: which channel decides the score (diagnosis only).
+        details["border_channel"] = BORDER_CHANNELS[int(np.argmax(steps))]
     return max(steps) * 100.0 / max(face_width, 1.0)
 
 
@@ -134,10 +141,20 @@ def _tone_evidence(lab_r, lab_o, core, outer):
     return relation_o - relation_r, face_o, lum_o
 
 
-def tone_error(result: np.ndarray, original: np.ndarray, core: np.ndarray, outer: np.ndarray) -> float | None:
+def tone_error(result: np.ndarray, original: np.ndarray, core: np.ndarray, outer: np.ndarray,
+               details: dict | None = None) -> float | None:
     """Change of the face-to-surrounding-skin colour relation (Lab a/b)."""
     evidence = _tone_evidence(_lab(result), _lab(original), core, outer)
-    return float(np.linalg.norm(evidence[0])) if evidence is not None else None
+    if evidence is None:
+        return None
+    if details is not None:
+        # R39: evidence is original relation minus result relation; the
+        # result's face moved by its negative (a: +red/-green, b: +yellow/-blue).
+        shift = -np.asarray(evidence[0], dtype=float)
+        axis = int(np.argmax(np.abs(shift)))
+        if abs(float(shift[axis])) >= 0.5:
+            details["tone_shift"] = TONE_SHIFTS[axis * 2 + (0 if shift[axis] > 0 else 1)]
+    return float(np.linalg.norm(evidence[0]))
 
 
 def face_tone_candidate(original, composite, bounds):
@@ -287,9 +304,10 @@ def naturalness(
     x, y, w, h = cv2.boundingRect(mask)
     upper = np.zeros(mask.shape, bool)
     upper[: y + int(h * UPPER_FACE_SHARE)] = True
+    details: dict[str, str] = {}
     errors = {
-        "border": border_error(result, original, mask, face_width, upper),
-        "tone": tone_error(result, original, core, outer),
+        "border": border_error(result, original, mask, face_width, upper, details),
+        "tone": tone_error(result, original, core, outer, details),
         "grain": grain_error(result, original, core, outer),
         "detail": detail_error(result, original, core),
         "light": light_error(result, original, core & upper, face_width),
@@ -304,6 +322,7 @@ def naturalness(
         "score": round(100.0 * math.exp(log_mean), 1),
         "checks": checks,
         "errors": {name: (None if value is None else round(float(value), 4)) for name, value in errors.items()},
+        "details": details,
     }
 
 

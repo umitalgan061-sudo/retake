@@ -216,6 +216,42 @@ test("Max reports repeated work and a managed worker failure without hiding the 
 });
 
 
+test("R39 explains seam channel, tone shift, neck and eye outcomes", () => {
+  const report = buildDiagnosticReport({ headers: {
+    "x-retake-border-channel": "red-green", "x-retake-tone-shift": "redder",
+    "x-retake-neck-reason": "few-edited-skin-pixels",
+    "x-retake-catchlight-detail": "eye_l:none-in-photo,eye_r:present"
+  } });
+  assert.match(report, /kenar geçişini en çok kırmızı-yeşil renk farkı belirliyor · yüz, çevresindeki tene göre daha kırmızı\/pembe kaldı/);
+  assert.match(report, /Boyun dokunulmadı: çene altında düzenlenen ten yok/);
+  assert.match(report, /Göz ışığı: sol göz: fotoğrafta yansıma yok · sağ göz: yansıma zaten var/);
+  const hostile = buildDiagnosticReport({ headers: {
+    "x-retake-border-channel": "<x>", "x-retake-neck-reason": "C:\\a", "x-retake-catchlight-detail": "eye_l:<b>"
+  } });
+  assert.doesNotMatch(hostile, /Kenar\/ten|Boyun dokunulmadı|Göz ışığı/);
+});
+
+test("R39 input assessment flags risks, never forecasts a score", async () => {
+  const { assessInputDifficulty, estimateYawFromMesh } = await import("../src/quality.js");
+  assert.deepEqual(assessInputDifficulty({ faceWidth: 300, faceHeight: 380, yaw: 5 }).level, "ok");
+  const small = assessInputDifficulty({ faceWidth: 120, faceHeight: 150, yaw: 10 });
+  assert.equal(small.level, "limited");
+  const hard = assessInputDifficulty({ faceWidth: 104, faceHeight: 138, yaw: -32 });
+  assert.equal(hard.level, "hard");
+  assert.deepEqual(hard.reasons, ["small-face", "turned"]);
+  assert.match(hard.text, /yüz küçük \(104 px\), baş yana dönük \(yaklaşık 32°\)/);
+  assert.doesNotMatch(hard.text, /0[,.]\d/, "no score forecast");
+  assert.equal(assessInputDifficulty({ faceWidth: 80, faceHeight: 90 }).level, "hard");
+  assert.equal(assessInputDifficulty({ faceWidth: 400, faceHeight: 400, meshFound: false }).level, "hard");
+  const mesh = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.5 }));
+  mesh[234] = { x: 0.3, y: 0.5 }; mesh[454] = { x: 0.7, y: 0.5 }; mesh[1] = { x: 0.5, y: 0.52 };
+  assert.equal(estimateYawFromMesh(mesh), 0);
+  mesh[1] = { x: 0.6, y: 0.52 };
+  assert.equal(estimateYawFromMesh(mesh), 30);
+  assert.equal(estimateYawFromMesh(mesh.slice(0, 10)), null);
+});
+
+
 test("R38 reports the adaptive step budget with fixed words only", () => {
   const report = buildDiagnosticReport({ headers: {
     "x-retake-step-budget": "refine:probe,flux:full,jury:probe",

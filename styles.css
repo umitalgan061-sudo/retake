@@ -193,6 +193,8 @@ h1 em { color: var(--lime); font-family: Georgia, "Times New Roman", serif; font
 .face-selection-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 10px; }
 .count-label { color: var(--soft); font-size: 9px; }
 .face-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.input-assessment { margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--muted); border-radius: 4px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.input-assessment[data-level="hard"] { border-left-color: #c77700; }
 .face-chip { padding: 8px 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); font-size: 9px; cursor: pointer; }
 .face-chip[aria-pressed="true"] { color: var(--lime); border-color: color-mix(in srgb, var(--lime) 48%, var(--line)); background: color-mix(in srgb, var(--lime) 8%, transparent); }
 .under-canvas-row { min-height: 43px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 5px; }

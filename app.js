@@ -76,7 +76,9 @@ import {
   describeNaturalness,
   parseNaturalness,
   parseSimilarity,
-  similarityScore
+  similarityScore,
+  assessInputDifficulty,
+  estimateYawFromMesh,
 } from "./src/quality.js";
 import {
   fetchCachedReference,
@@ -128,6 +130,7 @@ const elements = {
   faceSelection: $("#faceSelection"),
   faceCount: $("#faceCount"),
   faceChips: $("#faceChips"),
+  inputAssessment: $("#inputAssessment"),
   referencesInput: $("#referencesInput"),
   chooseReferences: $("#chooseReferencesButton"),
   reloadReferences: $("#reloadReferencesButton"),
@@ -691,6 +694,28 @@ function renderFaceChips() {
     button.addEventListener("click", () => selectTargetFace(index));
     elements.faceChips.append(button);
   });
+  renderInputAssessment();
+}
+
+// R39: say before a long job when the selected face limits what any depth can
+// reach (small or turned face). A risk, never a forecast; it blocks nothing.
+function currentInputAssessment() {
+  const face = state.target?.faces?.[state.selectedFaceIndex];
+  const image = state.target?.image;
+  if (!face || !image?.naturalWidth) return null;
+  const width = face.width * image.naturalWidth;
+  const height = face.height * image.naturalHeight;
+  const yaw = face.mesh ? estimateYawFromMesh(face.mesh, image.naturalWidth, image.naturalHeight) : null;
+  return assessInputDifficulty({ faceWidth: width, faceHeight: height, yaw, meshFound: Boolean(face.mesh) });
+}
+
+function renderInputAssessment() {
+  if (!elements.inputAssessment) return;
+  const assessment = currentInputAssessment();
+  const show = Boolean(assessment && assessment.level !== "ok");
+  elements.inputAssessment.hidden = !show;
+  elements.inputAssessment.textContent = show ? assessment.text : "";
+  if (show) elements.inputAssessment.dataset.level = assessment.level;
 }
 
 function clearResult() {
@@ -2763,6 +2788,8 @@ async function runFaceFusionEdit(options = {}) {
         if (expression) scores.diagnostics['browser-expression-change'] = expression;
       }
       if (delivered.sourcePortraitQuality) scores.diagnostics['browser-source-quality'] = describeSourcePortraitQuality(delivered.sourcePortraitQuality);
+      const inputAssessment = currentInputAssessment();
+      if (inputAssessment) scores.diagnostics['browser-input-assessment'] = inputAssessment.level + (inputAssessment.reasons.length ? ": " + inputAssessment.reasons.join(",") : "");
     }
     const qualityComparison = createQualityBaseline(await withComparisonOutput(compareContext, delivered.blob),scores.diagnostics);
     addResult(delivered.blob, resultLabel, {...scores,qualityComparison,faceEdit:delivered.faceEdit,nativeFinish:delivered.nativeFinish,portraitGeometry:delivered.portraitGeometry,sourcePortraitQuality:delivered.sourcePortraitQuality});

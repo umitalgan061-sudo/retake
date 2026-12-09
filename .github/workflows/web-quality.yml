@@ -122,6 +122,7 @@ jobs:
           node --check src/benchmark.js
           node --check worker/index.js
           node --check tools/deploy-worker.mjs
+          node --check tools/firebase_hosting_storage.cjs
           node --check functions/index.js
           node --check functions/lib/nvidia.js
           node --check sw.js

@@ -17,6 +17,9 @@ _FAILURE_LOCK = threading.Lock()
 _retry_after = 0.0
 _last_failure = ""
 _failure_count = 0
+_attempt_count = 0
+_retry_count = 0
+_last_exit_code = 0
 
 class ManagedFluxError(RuntimeError):
     def __init__(self, category):
@@ -50,11 +53,12 @@ def failure_category(stderr, code):
     return "worker-failed"
 
 def record_failure(category, code=0):
-    global _retry_after, _last_failure, _failure_count
+    global _retry_after, _last_failure, _failure_count, _last_exit_code
     with _FAILURE_LOCK:
         _retry_after = time.monotonic() + FAILURE_COOLDOWN_SECONDS
         _last_failure = str(category)
         _failure_count += 1
+        _last_exit_code = int(code)
     try:
         print(f'[NIM] Managed FLUX failed: {category}; code={code}; cooldown={FAILURE_COOLDOWN_SECONDS}s', flush=True)
     except (OSError, UnicodeError):
@@ -72,7 +76,8 @@ def managed_diagnostics():
     with _FAILURE_LOCK:
         remaining=max(0,round(_retry_after-time.monotonic()))
         return {"last_failure":_last_failure,"failure_count":_failure_count,
-                "cooldown_seconds":remaining}
+                "cooldown_seconds":remaining,"attempt_count":_attempt_count,
+                "retry_count":_retry_count,"last_exit_code":_last_exit_code}
 
 
 def proof_path():
@@ -119,6 +124,7 @@ def isolated_env():
     return env
 
 def managed_request(port, path, payload=None, timeout=360):
+    global _attempt_count, _retry_count
     if port != 0:
         raise ValueError("Managed editor is not an HTTP endpoint")
     cfg = managed_config()
@@ -154,6 +160,9 @@ def managed_request(port, path, payload=None, timeout=360):
                     remaining = budget if attempt == 0 else min(120, deadline-time.monotonic())
                     if remaining <= 0:
                         raise subprocess.TimeoutExpired(args, budget)
+                    with _FAILURE_LOCK:
+                        _attempt_count += 1
+                        _retry_count += int(attempt>0)
                     result = subprocess.run(args, input=data, stdout=subprocess.DEVNULL, stderr=errors,
                                             timeout=remaining, check=False, env=isolated_env(), **options)
                     errors.seek(0, os.SEEK_END)

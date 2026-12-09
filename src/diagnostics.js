@@ -117,6 +117,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const fluxFailure = {
     "gpu-memory": "yetersiz GPU belleği", "windows-native-crash": "Windows işlem çökmesi",
     "dependency": "eksik veya yüklenemeyen bağımlılık", "cuda-runtime": "CUDA çalışma hatası",
+    "host-memory": "sistem belleği veya sanal bellek yetersiz", "gpu-capability": "GPU BF16/CUDA desteği yetersiz",
+    "model-files": "model dosyaları eksik veya okunamıyor",
     "timeout": "zaman aşımı", "launch-failed": "işlem başlatılamadı", "invalid-result": "geçersiz çıktı",
     "worker-input": "girdi hazırlığı", "worker-load": "model yükleme",
     "worker-inference": "görsel üretimi", "worker-output": "çıktı kaydı",

@@ -31,7 +31,18 @@
       "package-lock.json",
       "*.md",
       "worker/**",
-      "wrangler.toml"
+      "wrangler.toml",
+      "private-assets/**",
+      "**/__pycache__/**",
+      "**/*.pyc",
+      "**/*.npy",
+      "**/*.npz",
+      "**/*.onnx",
+      "**/*.safetensors",
+      "**/*.log",
+      "**/*.heic",
+      "reference-faces/*.jpg",
+      "reference-faces/*.png"
     ],
     "headers": [
       {

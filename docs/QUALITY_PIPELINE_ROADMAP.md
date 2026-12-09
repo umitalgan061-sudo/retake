@@ -65,3 +65,22 @@ yüzünden başarısız. Motor da elle güncellenmedikçe eski kalıyordu.
   (`X-Retake-Ultra-Unverified`; yalnız sınıf adı/sabit sözcük) ve FLUX'un iş
   başına çalıştırma sayısı/süresi (`X-Retake-FLUX-Time`).
 - Değişmeyenler: kabul kapıları, kimlik bandı, finalist seçimi, jüri kuralları.
+
+## R35 (2026-12-09) — Hosting'e yalnız git'in takip ettiği dosyalar
+
+`firebase.json` depo kökünü (`"public": "."`) bir yasak listesiyle yayınlıyor.
+Bu yüzden iş bilgisayarından yapılan yayın, klasörde duran ve listede olmayan
+her şeyi de yükleyebiliyordu: `.gitignore`'un "özel biyometrik görüntü" dediği
+`/private-assets/`, yerel `reference-faces/*.jpg`, `*.npy` gömmeleri, loglar.
+Firebase, son PC yayınının sürüm başına boyutunu ~122 MB olarak tahmin etti.
+Git'in takip ettiği yayınlanabilir dosyalar ise ~60 MB.
+
+- `tools/hosting_manifest.py`: yayın kümesini temkinli biçimde yeniden üretir
+  (Firebase'den fazlasını sayabilir, azını sayamaz). Git'in takip etmediği tek
+  bir dosya bile varsa yayını reddeder. `update_retake_ultra.ps1` (PC ve
+  otomatik güncelleme) ile GitHub yayın iş akışı Firebase'den önce bunu
+  çalıştırır.
+- `firebase.json` yasak listesine ek olarak: `private-assets/**`,
+  `**/__pycache__/**`, `*.pyc`, `*.npy`, `*.npz`, `*.onnx`, `*.safetensors`,
+  `*.log`, `*.heic`, `reference-faces/*.jpg|png`. Git'in takip ettiği onaylı
+  `reference-faces/*.jpeg` yayında kalır.

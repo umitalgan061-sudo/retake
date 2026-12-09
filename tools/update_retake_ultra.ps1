@@ -133,6 +133,10 @@ function Publish-VerifiedRetakeWeb {
         }
         python tools/validate_assets.py
         if ($LASTEXITCODE -ne 0) { throw "Retake asset validation failed; no Firebase deployment." }
+        # R35: "public" is the repository root; never publish a local file
+        # that git does not track (private reference photos, embeddings, logs).
+        python tools/hosting_manifest.py --root $Root
+        if ($LASTEXITCODE -ne 0) { throw "Untracked local files would be published; no Firebase deployment." }
         Write-Host "Firebase Hosting retake06-ua yayinlaniyor..." -ForegroundColor Cyan
         firebase deploy --only "hosting:retake06" --project "projelerim-8fecd"
         if ($LASTEXITCODE -ne 0) { throw "Firebase yayini basarisiz; web yayini dogrulanmadi." }

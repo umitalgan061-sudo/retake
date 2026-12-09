@@ -187,8 +187,16 @@ class PersonalModelTest(unittest.TestCase):
             folder.mkdir()
             (folder / rr.PERSONAL_WEIGHTS).write_bytes(b"x")
             self.assertIsNone(personal_model(models), "person.json missing")
-            (folder / "person.json").write_text('{"trigger": "rtkperson"}')
+            import hashlib, json
+            info={"trigger":"rtkperson","weights_sha256":hashlib.sha256(b"x").hexdigest(),
+                  "candidate":True,"independent_validation":False}
+            (folder / "person.json").write_text(json.dumps(info))
+            self.assertIsNone(personal_model(models), "unvalidated active folder must not activate")
+            info.update(candidate=False,independent_validation=True)
+            (folder / "person.json").write_text(json.dumps(info))
             self.assertEqual(personal_model(models), folder)
+            (folder / rr.PERSONAL_WEIGHTS).write_bytes(b"changed")
+            self.assertIsNone(personal_model(models))
 
     def test_personal_prompt_names_the_trained_person(self):
         prompt = rr.personal_prompt("rtkperson")

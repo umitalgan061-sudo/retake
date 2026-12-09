@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import gc
 import sys
 import time
 from pathlib import Path
@@ -25,6 +26,8 @@ from retake_realism import (  # noqa: E402
     PERSONAL_PLANS, PERSONAL_WEIGHTS, PLANS, Renderer, lower_face_hybrid, lower_face_texture_hybrid,
     refine_face, validated_identity, face_crop, face_mask, changed_mask, skin_texture_candidate
 )
+
+from personal_lora_policy import selection
 
 CHECKPOINT = "Realistic_Vision_V6.0_NV_B1_inpainting_fp16.safetensors"
 VAE_DIR = "sd-vae-ft-mse"
@@ -45,8 +48,7 @@ def use_system_certificates() -> None:
 
 def personal_model(models_dir: Path) -> Path | None:
     """The person's trained LoRA folder, if tools/train_personal_model.ps1 made one."""
-    folder = models_dir / PERSONAL_DIR
-    return folder if (folder / PERSONAL_WEIGHTS).is_file() and (folder / "person.json").is_file() else None
+    return selection(models_dir)[0]
 
 
 def model_paths(models_dir: Path) -> dict[str, Path]:
@@ -64,7 +66,7 @@ def write_checkpoint(output_dir, outputs, renderer, load_seconds, render_seconds
     checkpoint = output_dir / "checkpoint.json"
     temporary = checkpoint.with_suffix(".tmp")
     temporary.write_text(json.dumps({
-        "ok": True, "device": renderer.device, "personal": renderer.personal,
+        "ok": True, "device": renderer.device, "personal": any(row.get("personal") is True for row in outputs),
         "outputs": outputs, "load_seconds": load_seconds, "render_seconds": render_seconds,
     }), encoding="utf-8")
     temporary.replace(checkpoint)
@@ -104,16 +106,21 @@ def main() -> int:
         if float(face_mask(swapped.shape[:2], changed_mask(swapped, target), bounds, crop).max()) < .5:
             print("RETAKE_REALISM_REPORT=" + json.dumps({"ok": False, "outputs": [], "reason": "no-edit-region"}), flush=True)
             return 1
-    personal = personal_model(args.models_dir)
-    renderer = Renderer(
-        str(paths["checkpoint"]), vae=str(paths["vae"]), faceid_dir=str(paths["faceid"]),
-        personal_dir=str(personal) if personal else None
-    )
-    loaded = time.time()
+    personal, personal_mode = selection(args.models_dir)
+    def load_renderer(folder):
+        return Renderer(str(paths["checkpoint"]), vae=str(paths["vae"]),
+                        faceid_dir=str(paths["faceid"]),
+                        personal_dir=str(folder) if folder else None)
+    def release_gpu():
+        gc.collect()
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
     if args.check:
+        renderer = load_renderer(personal)
         print("RETAKE_REALISM_REPORT=" + json.dumps({
             "ok": True, "device": renderer.device, "personal": renderer.personal,
-            "faceid_embeddings": renderer.identity
+            "personal_mode": personal_mode, "faceid_embeddings": renderer.identity
         }), flush=True)
         return 0
 
@@ -125,68 +132,98 @@ def main() -> int:
             points = None
     outputs = []
     failures = []
-    for index, (identity_scale, strength) in enumerate(PERSONAL_PLANS if renderer.personal else PLANS, start=1):
+    # Preserve a generic baseline before spending two of the three diffusion
+    # slots on the optional LoRA. Both compete under the existing engine
+    # identity and visual gates. No candidate is automatically selected.
+    modes = [(None, PLANS)] if personal is None else [
+        (None, (PLANS[1],)), (personal, PERSONAL_PLANS[:2])]
+    index = 0
+    personal_rendered = False
+    device = "unknown"
+    load_seconds = 0.
+    render_seconds = 0.
+    for folder, plans in modes:
+        load_started = time.time()
+        renderer = None
         try:
-            rendered = refine_face(
-                renderer, swapped, target, bounds, strength,
-                seed=max(0, args.seed_base) + index, identity=identity, identity_scale=identity_scale
-            )
-            if rendered.shape != swapped.shape or rendered.dtype != np.uint8:
-                raise ValueError("Gerçekçilik adayı boyutu/türü geçersiz.")
-            if np.array_equal(rendered, swapped):
-                continue
-            path = args.out_dir / f"realism-{index}.png"
-            if not cv2.imwrite(str(path), rendered):
-                raise OSError("Gerçekçilik sonucu yazılamadı.")
-            outputs.append({"path": str(path), "identity_scale": identity_scale, "strength": strength})
-            # Reuse the same render: no additional diffusion runs. Conservative
-            # blends also help the generic model when the full render drifts.
-            if points is not None:
-                for blend in ((0.35, 1.0) if renderer.personal else (0.20, 0.35, 0.50)):
-                    hybrid = args.out_dir / f"realism-{index}-lower-{int(blend * 100)}.png"
-                    candidate = lower_face_hybrid(swapped, rendered, points, strength=blend)
-                    if np.array_equal(candidate, swapped):
-                        continue
-                    if not cv2.imwrite(str(hybrid), candidate):
-                        raise OSError("Alt yüz gerçekçilik sonucu yazılamadı.")
-                    outputs.append({"path": str(hybrid), "identity_scale": identity_scale,
-                                    "strength": strength, "lower_face_only": True, "blend": blend})
-                texture = lower_face_texture_hybrid(swapped, rendered, points)
-                if not np.array_equal(texture, swapped):
-                    texture_path = args.out_dir / f"realism-{index}-lower-texture.png"
-                    if cv2.imwrite(str(texture_path), texture):
-                        outputs.append({"path": str(texture_path), "identity_scale": identity_scale,
-                                        "strength": strength, "lower_face_only": True, "blend_mode": "texture"})
-                # Recover texture without replacing facial features, geometry,
-                # or broad colour. Reuse the diffusion output at no extra
-                # diffusion inference cost.
-                candidate = skin_texture_candidate(swapped, rendered, target, points)
-                if not np.array_equal(candidate, swapped):
-                    skin_path = args.out_dir / f"realism-{index}-skin-texture.png"
-                    if cv2.imwrite(str(skin_path), candidate):
-                        outputs.append({"path": str(skin_path), "identity_scale": identity_scale,
-                                        "strength": strength, "blend_mode": "skin-texture"})
+            renderer = load_renderer(folder)
         except Exception as error:
-            failures.append({"plan": index, "type": type(error).__name__, "message": str(error)[:300]})
-            print(f"[Gerçekçilik] Aday {index} atlandı: {error}", file=sys.stderr, flush=True)
-        finally:
-            if outputs:
-                try:
-                    write_checkpoint(args.out_dir, outputs, renderer, round(loaded - started, 1),
-                                     round(time.time() - loaded, 1))
-                except OSError:
-                    print("[Gerçekçilik] Ara sonuç kaydı yazılamadı.", file=sys.stderr, flush=True)
+            failures.append({"plan": "load", "personal": bool(folder), "type": type(error).__name__})
+        load_seconds += time.time()-load_started
+        if renderer is None:
+            release_gpu()
+            continue
+        device = renderer.device
+        loaded = time.time()
+        previous_count = len(outputs)
+        for identity_scale, strength in plans:
+            index += 1
+            try:
+                rendered = refine_face(
+                    renderer, swapped, target, bounds, strength,
+                    seed=max(0, args.seed_base) + index, identity=identity, identity_scale=identity_scale
+                )
+                if rendered.shape != swapped.shape or rendered.dtype != np.uint8:
+                    raise ValueError("Gerçekçilik adayı boyutu/türü geçersiz.")
+                if np.array_equal(rendered, swapped):
+                    continue
+                path = args.out_dir / f"realism-{index}.png"
+                if not cv2.imwrite(str(path), rendered):
+                    raise OSError("Gerçekçilik sonucu yazılamadı.")
+                outputs.append({"path": str(path), "identity_scale": identity_scale, "strength": strength, "personal": renderer.personal})
+                # Reuse the same render: no additional diffusion runs. Conservative
+                # blends also help the generic model when the full render drifts.
+                if points is not None:
+                    for blend in ((0.20, 0.35, 0.65) if renderer.personal else (0.20, 0.35, 0.50)):
+                        hybrid = args.out_dir / f"realism-{index}-lower-{int(blend * 100)}.png"
+                        candidate = lower_face_hybrid(swapped, rendered, points, strength=blend)
+                        if np.array_equal(candidate, swapped):
+                            continue
+                        if not cv2.imwrite(str(hybrid), candidate):
+                            raise OSError("Alt yüz gerçekçilik sonucu yazılamadı.")
+                        outputs.append({"path": str(hybrid), "identity_scale": identity_scale,
+                                        "strength": strength, "lower_face_only": True, "blend": blend, "personal": renderer.personal})
+                    texture = lower_face_texture_hybrid(swapped, rendered, points)
+                    if not np.array_equal(texture, swapped):
+                        texture_path = args.out_dir / f"realism-{index}-lower-texture.png"
+                        if cv2.imwrite(str(texture_path), texture):
+                            outputs.append({"path": str(texture_path), "identity_scale": identity_scale,
+                                            "strength": strength, "lower_face_only": True, "blend_mode": "texture", "personal": renderer.personal})
+                    # Recover texture without replacing facial features, geometry,
+                    # or broad colour. Reuse the diffusion output at no extra
+                    # diffusion inference cost.
+                    candidate = skin_texture_candidate(swapped, rendered, target, points)
+                    if not np.array_equal(candidate, swapped):
+                        skin_path = args.out_dir / f"realism-{index}-skin-texture.png"
+                        if cv2.imwrite(str(skin_path), candidate):
+                            outputs.append({"path": str(skin_path), "identity_scale": identity_scale,
+                                            "strength": strength, "blend_mode": "skin-texture", "personal": renderer.personal})
+            except Exception as error:
+                failures.append({"plan": index, "type": type(error).__name__, "message": str(error)[:300]})
+                print(f"[Gerçekçilik] Aday {index} atlandı: {error}", file=sys.stderr, flush=True)
+            finally:
+                if outputs:
+                    try:
+                        write_checkpoint(args.out_dir, outputs, renderer, round(load_seconds, 1),
+                                         round(render_seconds + time.time() - loaded, 1))
+                    except OSError:
+                        print("[Gerçekçilik] Ara sonuç kaydı yazılamadı.", file=sys.stderr, flush=True)
+        render_seconds += time.time()-loaded
+        personal_rendered |= bool(folder) and len(outputs)>previous_count
+        del renderer
+        release_gpu()
     if not outputs:
         print("RETAKE_REALISM_REPORT=" + json.dumps({"ok": False, "outputs": [], "failures": failures}), flush=True)
         return 1
     print("RETAKE_REALISM_REPORT=" + json.dumps({
         "ok": True,
-        "device": renderer.device,
-        "personal": renderer.personal,
+        "device": device,
+        "personal": personal_rendered,
+        "personal_mode": personal_mode,
         "outputs": outputs,
         "failures": failures,
-        "load_seconds": round(loaded - started, 1),
-        "render_seconds": round(time.time() - loaded, 1),
+        "load_seconds": round(load_seconds, 1),
+        "render_seconds": round(render_seconds, 1),
     }), flush=True)
     return 0
 

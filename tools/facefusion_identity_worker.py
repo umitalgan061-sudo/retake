@@ -7,10 +7,16 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from identity_consistency import (
-    analyze_identity_embeddings, identity_centroid, photo_level_similarities, photo_level_summary,
-    similarity_to_centroid
-)
+try:
+    from .identity_consistency import (
+        analyze_identity_embeddings, identity_centroid, photo_level_similarities, photo_level_summary,
+        similarity_to_centroid
+    )
+except ImportError:
+    from identity_consistency import (
+        analyze_identity_embeddings, identity_centroid, photo_level_similarities, photo_level_summary,
+        similarity_to_centroid
+    )
 
 REPORT_PREFIX = "RETAKE_IDENTITY_REPORT="
 READY_PREFIX = "RETAKE_IDENTITY_READY="
@@ -87,14 +93,23 @@ def embed_largest_face(models, image_path: Path, *, require_single: bool = False
         )
     if len(boxes) == 0:
         raise _fail_reference(reference_path, "ArcFace ön kontrolü yüz bulamadı.")
-    if require_single and len(boxes) != 1:
-        raise _fail_reference(reference_path, "Eğitim için tam bir yüz gerekli.")
     if len(scores) != len(boxes) or len(landmarks) != len(boxes):
         raise _fail_reference(
             reference_path,
             f"Algılama alanlarının sayısı eşleşmiyor (boxes={len(boxes)}, "
             f"scores={len(scores)}, landmarks={len(landmarks)})."
         )
+
+    if require_single:
+        # YOLO emits several overlapping boxes per real face. Use the
+        # installed FaceFusion's own NMS before enforcing a single face.
+        from facefusion.face_helper import apply_nms, get_nms_threshold
+        indices = [int(i) for i in apply_nms(boxes, scores, 0.35,
+                                             get_nms_threshold("yolo_face", [0]))]
+        if len(indices) != 1 or not 0 <= indices[0] < len(boxes):
+            raise _fail_reference(reference_path, "Eğitim için tam bir yüz gerekli.")
+    else:
+        indices = range(len(boxes))
 
     def detection_rank(index: int) -> tuple[float, float]:
         box = boxes[index]
@@ -104,7 +119,7 @@ def embed_largest_face(models, image_path: Path, *, require_single: bool = False
         score = float(scores[index]) if scores[index] is not None else 0.0
         return area, score
 
-    selected = max(range(len(boxes)), key=detection_rank)
+    selected = max(indices, key=detection_rank)
     selected_landmarks = landmarks[selected]
     if selected_landmarks is None:
         raise _fail_reference(reference_path, "Seçilen yüz için 5 noktalı landmark None döndü.")

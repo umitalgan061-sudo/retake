@@ -39,6 +39,8 @@ test("version prefixes must be unambiguous hex", () => {
   assert.equal(tool.versionId(tool.matchVersion(versions, "C77198")), "c77198aaaaaaaaaa");
   assert.throws(() => tool.matchVersion(versions, "zz"), /hex/);
   assert.throws(() => tool.matchVersion(versions, "aaaa"), /matched 0/);
+  assert.equal(tool.matchVersion(versions, "live", versions[1].name), versions[1]);
+  assert.throws(() => tool.matchVersion(versions, "aaaa"), /first column/);
 });
 
 test("arguments, diff and sizes", () => {
@@ -83,7 +85,7 @@ test("dry run never deletes; --yes deletes exactly the planned versions", async 
 test("files --minus lists what one release added over another; report marks LIVE and CI/PC", async () => {
   const client = fakeClient();
   const lines = [];
-  await tool.run(["files", "c77198", "--minus", "0615f7"], async () => ({ client, email: "" }), (line) => lines.push(line));
+  await tool.run(["files", "live", "--minus", "0615f7"], async () => ({ client, email: "" }), (line) => lines.push(line));
   assert.deepEqual(lines.slice(1), ["/private-assets/x.jpg", "1 path(s)."]);
   const report = [];
   await tool.run([], async () => ({ client, email: "" }), (line) => report.push(line));

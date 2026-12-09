@@ -75,9 +75,9 @@ her şeyi de yükleyebiliyordu: `.gitignore`'un "özel biyometrik görüntü" de
 Firebase, son PC yayınının sürüm başına boyutunu ~122 MB olarak tahmin etti.
 Git'in takip ettiği yayınlanabilir dosyalar ise ~60 MB.
 
-- `tools/hosting_manifest.py`: yayın kümesini temkinli biçimde yeniden üretir
-  (Firebase'den fazlasını sayabilir, azını sayamaz). Git'in takip etmediği tek
-  bir dosya bile varsa yayını reddeder. `update_retake_ultra.ps1` (PC ve
+- `tools/hosting_manifest.py`: yayın kümesini yeniden üretir ve git'in takip
+  etmediği tek bir dosya bile varsa yayını reddeder. (R35'teki ilk sürüm
+  glob anlamını yanlış kurmuştu, R37'de düzeltildi.) `update_retake_ultra.ps1` (PC ve
   otomatik güncelleme) ile GitHub yayın iş akışı Firebase'den önce bunu
   çalıştırır.
 - `firebase.json` yasak listesine ek olarak: `private-assets/**`,
@@ -98,10 +98,34 @@ ile reddediliyor. Yerin çoğunu retake06-ua'daki 74 sürüm tutuyor.
 
 ```powershell
 node tools\firebase_hosting_storage.cjs                                  # rapor (salt okunur)
-node tools\firebase_hosting_storage.cjs files c77198 --minus 0615f7      # bir sürümde olup diğerinde olmayan yollar
-node tools\firebase_hosting_storage.cjs prune --keep 2 --also-keep 0615f7  # kuru çalışma
-node tools\firebase_hosting_storage.cjs prune --keep 2 --also-keep 0615f7 --yes  # KALICI silme
+node tools\firebase_hosting_storage.cjs files live --minus c3bb5f       # bir sürümde olup diğerinde olmayan yollar
+node tools\firebase_hosting_storage.cjs prune --keep 1 --also-keep c3bb5f  # kuru çalışma
+node tools\firebase_hosting_storage.cjs prune --keep 1 --also-keep c3bb5f --yes  # KALICI silme
 ```
 
 Canlı sürüm asla silinmez. `prune` varsayılan olarak yalnız ne silineceğini
 gösterir; silme yalnız `--yes` ile yapılır. Silinen sürüme geri dönülemez.
+
+Sürüm kimlikleri `report` çıktısının ilk sütunudur. Konsoldaki "Hash" sütunu
+farklı bir değerdir. Canlı sürüm için `live` yazılabilir.
+
+## R37 (2026-12-09) — `.git` klasörü yayından çıkarıldı
+
+Bilgisayardan yapılan yayınlardaki fazla dosyalar (347–710) yerel `.git`
+klasörüydü. `https://retake06-ua.web.app/.git/HEAD` herkese açık yanıt
+veriyordu. Firebase CLI glob v10 kullanır. Bu sürümde bir ignore kalıbı
+yalnız tam eşleştiği yolu dışlar: `**/.*`, `.git` girdisini dışlar, ama
+içindekileri dışlamaz. GitHub CI'ın sığ (shallow) checkout'unda bu fark
+küçük kaldı. Tam klonlu PC'de ise yüzlerce nesne dosyası ve sürüm başına
+~60 MB yüklendi. `.git/config` içinde yalnız kullanıcı adı vardı; jeton ya
+da şifre yoktu.
+
+- `firebase.json`: `**/.*/**` ve `.git/**` eklendi. Gerçek firebase-tools
+  15.34.2 `listFiles` ile yayın kümesi 378'den 207 dosyaya indi; hepsi git'te
+  takip ediliyor.
+- `hosting_manifest.py`: glob v10 anlamını birebir izler (yalnız tam eşleşme;
+  klasör yalnız içeriğinin tamamı dışlanıyorsa budanır). Hangi kural olursa
+  olsun her `.git/` yolu yayını durdurur. Eski `firebase.json` ile 179 dosyayı
+  reddettiği test edildi.
+- Yapılacak: yeni yayından sonra `.git` içeren eski PC sürümlerini
+  `firebase_hosting_storage.cjs prune` ile silmek.

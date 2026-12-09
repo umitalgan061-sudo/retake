@@ -9,11 +9,11 @@ const HEALTH_KEYS = Object.freeze([
   "realism", "personal_model", "personal_model_mode", "personal_model_independently_validated", "cuda", "ultra_learning", "self_test_benchmark",
   "neck_harmonization", "last_job_cleanup", "quality_revision", "regional_edit_evidence",
   "lower_face_texture_evidence", "native_input_recovery", "reference_appearance_tiebreak",
-  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates"
+  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates", "auto_update"
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r33";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r34";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -78,6 +78,29 @@ function safeJson(value) {
   }
 }
 
+const RIM_STAGES = Object.freeze({
+  "applied": "ince koyu kontur temizlendi",
+  "broad-dark-region": "kenardaki koyu alan sakal/gölge gibi geniş bir bölge; kontur sayılmadı",
+  "few-dark-pixels": "belirgin koyu kontur yok",
+  "low-edge-fraction": "koyu kontur oranı düzeltme eşiğinin altında",
+  "reduction-below-25-percent": "temizleme konturu yeterince azaltmadı; uygulanmadı",
+  "identity-rejected": "temizleme kimlik korumasını geçemedi; uygulanmadı",
+  "identity-unmeasured": "temizlenmiş aday ölçülemedi; uygulanmadı",
+  "detail-rejected": "temizleme ayrıntı kapısını geçemedi; uygulanmadı",
+  "visual-rejected": "temizleme görsel kontrolü geçemedi; uygulanmadı",
+  "error": "kontur denetimi hata verdi"
+});
+
+export function describeUnverifiedRounds(value) {
+  const names = {"detail-failed": "ayrıntı kapısı", "unmeasured": "kimlik ölçülemedi", "error": "hata"};
+  const parts = [];
+  for (const item of String(value || "").split(",").slice(0, 8)) {
+    const match = /^([A-Za-z][A-Za-z-]{0,39}):(\d{1,3})$/.exec(item);
+    if (match) parts.push(`${names[match[1]] || match[1]} × ${match[2]}`);
+  }
+  return parts.length ? "Doğrulanamayan arama turları: " + parts.join(" · ") : "";
+}
+
 function healthSummary(health) {
   const summary = {};
   if (!health || typeof health !== "object") return summary;
@@ -136,6 +159,20 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   } else if (fluxRetry === "recovered") {
     lines.push("Yerel FLUX: ilk deneme hata verdi; bu işteki ikinci deneme çalıştı.");
   }
+  const fluxTime = /^launches:(\d{1,3}),seconds:(\d{1,5})$/.exec(headers["x-retake-flux-time"] || "");
+  if (fluxTime && Number(fluxTime[1]) > 0) {
+    lines.push(`Yerel FLUX süresi: ${fluxTime[1]} çalıştırma · ${fluxTime[2]} sn`);
+  }
+  const unverified = describeUnverifiedRounds(headers["x-retake-ultra-unverified"]);
+  if (unverified) lines.push(unverified);
+  const extraStop = {
+    "no-gain": "Ek arama: aynı nedenle art arda iki denemede kazanım olmadı; kalan ek finalistler atlandı.",
+    "time": "Ek arama: başlatma süresi doldu.",
+    "no-plan": "Ek arama: denenmemiş uygun aday kalmadı."
+  }[headers["x-retake-extra-search-stop"]];
+  if (extraStop) lines.push(extraStop);
+  const rim = RIM_STAGES[headers["x-retake-rim-stage"]];
+  if (rim) lines.push(`Yüz konturu: ${rim}.`);
   const worker = /^timeouts:(\d{1,2}),recovered:(\d{1,3}),duplicate-skips:(\d{1,2})$/.exec(
     headers["x-retake-realism-worker"] || "");
   if (worker && worker.slice(1).some(value => Number(value) > 0)) {

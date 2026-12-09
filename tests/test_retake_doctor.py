@@ -432,3 +432,29 @@ class DoctorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoUpdateDoctorTest(unittest.TestCase):
+    def context(self, home, now=10_000.0):
+        return doctor.Context(root=Path(home), home=Path(home), opener=FakeNet({}), run=FakeRun({}),
+                              windows={}, offline=True, now=now)
+
+    def test_not_installed_suggests_the_installer(self):
+        with tempfile.TemporaryDirectory() as home:
+            [check] = doctor.check_auto_update(self.context(home))
+            self.assertEqual(check.status, "info")
+            self.assertIn("install_retake_auto_update.ps1", check.fix)
+
+    def test_rollback_failure_is_a_problem_and_stale_checks_warn(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home) / ".retake"
+            folder.mkdir()
+            state = folder / "auto-update.json"
+            state.write_text(json.dumps({"enabled": True, "last_result": "rollback-failed", "checked_at": 9_400.0}))
+            [check] = doctor.check_auto_update(self.context(home))
+            self.assertEqual(check.status, "fail")
+            self.assertIn("10 dk", check.detail)
+            state.write_text(json.dumps({"enabled": True, "last_result": "up-to-date", "checked_at": 0.0}))
+            [check] = doctor.check_auto_update(self.context(home, now=200_000.0))
+            self.assertEqual(check.status, "warn")
+            self.assertNotIn(home, check.detail + check.title + check.fix)

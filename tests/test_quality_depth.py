@@ -314,11 +314,61 @@ class DeepSearchTest(unittest.TestCase):
             return b"verified", tone_base if variation == 5 else incumbent
 
         _, headers, phases = self.run_search("max", fake_swap)
-        self.assertEqual(headers["X-Retake-Extra-Search-Reasons"], "identity,identity,tone,identity,identity,tone")
+        # R34: a reason that twice produced no measured gain is exhausted;
+        # the next weak dimension gets the remaining extra finalists.
+        self.assertEqual(headers["X-Retake-Extra-Search-Reasons"], "identity,identity,tone,tone,border,border")
+        self.assertEqual(headers["X-Retake-Extra-Search-Stop"], "complete")
         self.assertEqual(headers["X-Retake-Similarity"], "0.8447")
         first_extra = len(ULTRA_VARIATIONS) + ULTRA_DEPTHS["max"].refinements
         self.assertEqual(calls[first_extra + 2], 5)
         self.assertIn(("extra", 3, ULTRA_DEPTHS["max"].extra_finalists), phases)
+
+    def test_r34_fruitless_extra_search_stops_after_two_attempts(self):
+        # Production r32: six reference-appearance extra finalists, no gain.
+        incumbent = {**score(.8925), "X-Retake-Identity-Photo-Level": ".8925",
+                     "X-Retake-Naturalness": "90.8", "X-Retake-Reference-Appearance": "0.2118",
+                     "X-Retake-Naturalness-Checks": "border=81,tone=100,grain=88,detail=98,light=96"}
+        extra = []
+
+        def fake_swap(*args):
+            caches = args[5]
+            if caches.get("visual_refinement") is not None:
+                extra.append(args[3][6]["variation"])
+            return b"verified", incumbent
+
+        _, headers, _ = self.run_search("max", fake_swap)
+        self.assertEqual(headers["X-Retake-Extra-Search-Reasons"], "reference-appearance,reference-appearance")
+        self.assertEqual(headers["X-Retake-Extra-Search-Stop"], "no-gain")
+        self.assertEqual(len(extra), 2)
+
+    def test_r34_unverified_rounds_and_flux_time_are_reported(self):
+        def fake_swap(*args):
+            variation = args[3][6]["variation"]
+            if variation in (1, 2):
+                raise srv.IdentityVerificationError("no verified identity")
+            if variation == 3:
+                return b"x", {**score(.84), "X-Retake-Detail-Gate": "failed:eyes-blur"}
+            return b"verified", score(.84)
+
+        _, headers, _ = self.run_search(None, fake_swap)
+        self.assertEqual(headers["X-Retake-Ultra-Unverified"], "IdentityVerificationError:2,detail-failed:1")
+        self.assertEqual(headers["X-Retake-FLUX-Time"], "launches:0,seconds:0")
+
+    def test_r34_a_measured_gain_resets_the_extra_search_budget(self):
+        from tools.ultra_mode import ExtraSearchBudget, extra_search_reason
+        budget = ExtraSearchBudget()
+        budget.record("identity", False)
+        budget.record("identity", True)
+        budget.record("identity", False)
+        self.assertEqual(budget.exhausted(), frozenset())
+        budget.record("identity", False)
+        self.assertEqual(budget.exhausted(), frozenset({"identity"}))
+        weak = {**score(.80), "X-Retake-Identity-Photo-Level": ".8925", "X-Retake-Naturalness": "80",
+                "X-Retake-Naturalness-Checks": "border=70,tone=60,grain=90,detail=98,light=96"}
+        self.assertEqual(extra_search_reason(weak, "max"), "identity")
+        self.assertEqual(extra_search_reason(weak, "max", exclude=budget.exhausted()), "tone")
+        self.assertEqual(extra_search_reason(weak, "max", exclude={"identity", "tone"}), "border")
+        self.assertEqual(extra_search_reason(weak, "max", exclude={"identity", "tone", "border"}), "")
 
     def test_worker_timeout_does_not_retry_optional_diffusion_for_each_finalist(self):
         attempts = []

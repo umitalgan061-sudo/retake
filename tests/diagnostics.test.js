@@ -216,6 +216,25 @@ test("Max reports repeated work and a managed worker failure without hiding the 
 });
 
 
+test("R34 reports contour decision, fruitless extra search, unverified rounds and FLUX time", () => {
+  const report = buildDiagnosticReport({ headers: {
+    "x-retake-rim-stage": "broad-dark-region",
+    "x-retake-extra-search-stop": "no-gain",
+    "x-retake-ultra-unverified": "IdentityVerificationError:5,detail-failed:2",
+    "x-retake-flux-time": "launches:2,seconds:143"
+  }, health: { auto_update: { enabled: true, last_result: "updated", checked_at: 1, installed: "abcdef123456", rolled_back: 0 } } });
+  assert.match(report, /Yüz konturu: kenardaki koyu alan sakal\/gölge/);
+  assert.match(report, /art arda iki denemede kazanım olmadı/);
+  assert.match(report, /IdentityVerificationError × 5 · ayrıntı kapısı × 2/);
+  assert.match(report, /Yerel FLUX süresi: 2 çalıştırma · 143 sn/);
+  assert.match(report, /auto_update: .*"last_result":"updated"/);
+  const hostile = buildDiagnosticReport({ headers: {
+    "x-retake-rim-stage": "<script>", "x-retake-ultra-unverified": "C:\\Users\\x:3", "x-retake-flux-time": "launches:0,seconds:0"
+  } });
+  assert.doesNotMatch(hostile, /Yüz konturu|Doğrulanamayan|Yerel FLUX süresi/);
+});
+
+
 test("R33 reports the FLUX error class and the single in-job retry", () => {
   const failed = buildDiagnosticReport({ headers: {
     "x-retake-flux-failure": "worker-load", "x-retake-flux-error-class": "RuntimeError", "x-retake-flux-retry": "failed"

@@ -1091,6 +1091,27 @@ class RealismChoiceTest(unittest.TestCase):
             self.assertTrue(reserve(None))
             self.assertEqual(state["duplicate_skips"], 2)
 
+    def test_r34_flux_time_counts_only_real_managed_launches(self):
+        job = {"launches": 0, "seconds": 0.0}
+        srv.note_flux_time(job, False, 0.0)
+        self.assertEqual(job, {"launches": 0, "seconds": 0.0})
+        srv.note_flux_time(job, True, srv.time.monotonic() - 2.0)
+        self.assertEqual(job["launches"], 1)
+        self.assertGreaterEqual(job["seconds"], 2.0)
+        srv.note_flux_time(None, True, 0.0)
+
+    def test_r34_auto_update_summary_is_safe_without_a_state_file(self):
+        with tempfile.TemporaryDirectory() as home, patch.object(srv.Path, "home", return_value=Path(home)):
+            self.assertEqual(srv.auto_update_summary(), {"enabled": False, "last_result": "", "checked_at": None,
+                                                         "installed": "", "rolled_back": 0})
+            folder = Path(home) / ".retake"
+            folder.mkdir()
+            (folder / "auto-update.json").write_text(json.dumps({
+                "enabled": True, "last_result": "rolled-back", "checked_at": 12.4,
+                "installed": "a" * 40, "bad": ["b" * 40, "not-a-sha"], "history": [{"result": "x"}]}))
+            self.assertEqual(srv.auto_update_summary(), {"enabled": True, "last_result": "rolled-back",
+                                                         "checked_at": 12, "installed": "a" * 12, "rolled_back": 1})
+
     def test_realism_input_label_matches_the_reservation_key(self):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "probe.png"

@@ -810,10 +810,56 @@ def _stamp(value: float) -> str:
 
 # ------------------------------------------------------------------ report
 
+AUTO_UPDATE_TEXT = {
+    "up-to-date": ("ok", "Güncel: main ile aynı sürüm çalışıyor."),
+    "updated": ("ok", "Son kontrolde doğrulanmış yeni sürüm kuruldu."),
+    "updated-web-failed": ("warn", "Motor güncellendi, fakat bu bilgisayardan web yayını başarısız oldu."),
+    "ci-pending": ("info", "Yeni sürüm var; GitHub testleri bitince kurulacak."),
+    "ci-failed": ("warn", "Yeni sürüm GitHub testlerinden geçmedi; kurulmadı."),
+    "ci-unknown": ("warn", "GitHub test sonucu okunamadı (ağ/proxy); güncelleme bekletildi."),
+    "busy": ("info", "Motor fotoğraf işliyordu; güncelleme sonraki kontrole kaldı."),
+    "deferred": ("info", "Güncelleme betiği değişiklik yapmadan erteledi; sonraki kontrolde denenecek."),
+    "engine-offline": ("warn", "Motor yanıt vermediği için güncelleme yapılmadı."),
+    "manual-engine": ("warn", "Elle açılmış motor çalışıyor; otomatik güncelleme yalnız gizli motorla çalışır."),
+    "known-bad": ("warn", "main'deki sürüm bu bilgisayarda daha önce geri alındı; yeni düzeltme bekleniyor."),
+    "rolled-back": ("warn", "Yeni sürüm motorda doğrulanamadı; önceki sürüme geri dönüldü."),
+    "rollback-failed": ("fail", "Yeni sürüm doğrulanamadı ve geri dönüş de doğrulanamadı."),
+    "not-main": ("warn", "Klasör main dalında değil; otomatik güncelleme beklemede."),
+    "dirty-worktree": ("warn", "Takip edilen dosyalarda yerel değişiklik var; üzerine yazılmadı."),
+    "not-fast-forward": ("warn", "Yerel geçmiş main'den ayrılmış; otomatik güncelleme yapılmadı."),
+    "fetch-failed": ("warn", "GitHub'dan main alınamadı (ağ/kimlik)."),
+    "locked": ("info", "Önceki güncelleme kontrolü hâlâ sürüyordu."),
+    "error": ("warn", "Güncelleme kontrolü hata verdi."),
+}
+
+
+def check_auto_update(ctx: Context) -> list[Check]:
+    """R34: state of the opt-in verified auto-update (decision words only)."""
+    state = _read_json(ctx.retake_dir / "auto-update.json")
+    fix_install = ".\\tools\\install_retake_auto_update.ps1   (doğrulanmış main sürümlerini motor boştayken kurar)"
+    if state is None or not state.get("enabled"):
+        return [Check("Otomatik güncelleme", "info", "Kurulu değil: yeni sürümler elle güncellenmeli.", fix=fix_install)]
+    result = str(state.get("last_result") or "")
+    status, title = AUTO_UPDATE_TEXT.get(result, ("info", "Henüz kontrol yapılmadı."))
+    checked = state.get("checked_at")
+    detail = ""
+    if isinstance(checked, (int, float)):
+        minutes = max(0, int((ctx.now - checked) // 60))
+        detail = f"Son kontrol {minutes} dk önce."
+        if minutes > 24 * 60:
+            status = "warn" if status in ("ok", "info") else status
+            detail += " Bir günden uzun süredir kontrol yapılmamış (görev durmuş olabilir)."
+    fix = ""
+    if status in ("warn", "fail"):
+        fix = ".\\tools\\install_retake_auto_update.ps1 -Action Status"
+    return [Check("Otomatik güncelleme", status, title, detail=detail, fix=fix)]
+
+
 def collect(ctx: Context) -> list[Check]:
     checks: list[Check] = []
     checks += check_repo(ctx)
     checks += check_background(ctx)
+    checks += check_auto_update(ctx)
     engine_checks, health = check_engine(ctx)
     checks += engine_checks
     checks += check_calibration(ctx, health)

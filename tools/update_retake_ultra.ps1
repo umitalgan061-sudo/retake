@@ -15,16 +15,28 @@
 .EXAMPLE
   .\tools\update_retake_ultra.ps1 -SkipPull -SkipDeploy -Force
   (-Force stops the managed engine even while it is processing a photo.)
+.EXAMPLE
+  .\tools\update_retake_ultra.ps1 -Unattended -TargetCommit <40-hex sha> -SkipDeploy
+  (R34 auto-update: only the managed engine, only a fast-forward to that exact
+  commit of origin/main; -RollbackTo <sha> returns to a previous commit.)
 #>
 param(
     [switch]$SkipPull,
     [switch]$SkipDeploy,
     [switch]$EnablePairing,
     [switch]$Force,
-    [int]$WaitSeconds = 150
+    [int]$WaitSeconds = 150,
+    [string]$TargetCommit = "",
+    [string]$RollbackTo = "",
+    [switch]$Unattended
 )
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+if ($TargetCommit -and $RollbackTo) { throw "Use either -TargetCommit or -RollbackTo, not both." }
+foreach ($commit in @($TargetCommit, $RollbackTo)) {
+    if ($commit -and $commit -notmatch '^[0-9a-f]{40}$') { throw "A commit must be a full 40-character lowercase SHA." }
+}
+if ($Unattended -and $Force) { throw "-Unattended never interrupts a photo; -Force is not allowed." }
 $managedTask = $null
 $managedStopped = $false
 if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
@@ -43,6 +55,9 @@ if ($managedTask) {
         Write-Host "  .\tools\install_retake_autostart.ps1"
         throw "Retake startup task points to a different worktree; no restart or publish was performed."
     }
+}
+if ($Unattended -and -not $managedTask) {
+    throw "Unattended update requires the managed startup task (tools\install_retake_autostart.ps1); nothing was changed."
 }
 if ($managedTask -and $managedTask.State -eq "Running") {
     $headers = @{}
@@ -158,7 +173,24 @@ try {
     if (-not (Test-Path ".git")) {
         throw "Bu dosyayi Retake GitHub deposu icinden calistir: $Root"
     }
-    if (-not $SkipPull) {
+    if ($RollbackTo) {
+        Write-Host "Retake onceki dogrulanmis surume donuyor..." -ForegroundColor Yellow
+        git cat-file -e ($RollbackTo + "^{commit}")
+        if ($LASTEXITCODE -ne 0) { throw "Rollback commit is not available locally." }
+        # --keep refuses to discard local modifications.
+        git reset --keep $RollbackTo
+        if ($LASTEXITCODE -ne 0) { throw "Rollback failed; local changes were not overwritten." }
+    } elseif ($TargetCommit) {
+        Write-Host "Retake dogrulanmis main surumune ilerliyor..." -ForegroundColor Cyan
+        git fetch --quiet origin main
+        if ($LASTEXITCODE -ne 0) { throw "git fetch failed; nothing was changed." }
+        git merge-base --is-ancestor $TargetCommit FETCH_HEAD
+        if ($LASTEXITCODE -ne 0) { throw "Target commit is not part of origin/main; nothing was changed." }
+        git merge-base --is-ancestor HEAD $TargetCommit
+        if ($LASTEXITCODE -ne 0) { throw "Target commit is not a fast-forward; nothing was changed." }
+        git merge --ff-only $TargetCommit
+        if ($LASTEXITCODE -ne 0) { throw "Fast-forward failed; local changes were not overwritten." }
+    } elseif (-not $SkipPull) {
         Write-Host "Retake GitHub main guncellemesi..." -ForegroundColor Cyan
         git pull --ff-only origin main
         if ($LASTEXITCODE -ne 0) {

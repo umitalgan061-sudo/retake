@@ -62,6 +62,40 @@ class FaceRimCleanupTest(unittest.TestCase):
                         "real inner beard detail must not be inpainted")
         self.assertTrue(np.array_equal(cleaned[:, :, 3], edited[:, :, 3]))
 
+    def beard_to_contour(self):
+        source = self.make_source()
+        edited = cv2.cvtColor(source, cv2.COLOR_BGR2BGRA)
+        cv2.ellipse(edited, (135, 150), (80, 102), 0, 0, 360, (181, 181, 181, 255), -1)
+        face = np.zeros(edited.shape[:2], np.uint8)
+        cv2.ellipse(face, (135, 150), (80, 102), 0, 0, 360, 255, -1)
+        beard = face > 0
+        beard[:200, :] = False
+        edited[beard, :3] = (32, 34, 38)
+        return source, edited, beard
+
+    def test_r34_reference_beard_reaching_the_contour_is_not_ink(self):
+        # Production r32: ~14% "dark line" on bearded results; the repair
+        # inpainted >1000 beard pixels and was then rejected by ArcFace.
+        source, edited, beard = self.beard_to_contour()
+        cleaned, report = repair_dark_rim(source, edited, self.bounds)
+        self.assertEqual(report["stage"], "broad_dark_region")
+        self.assertLess(report["dark_line_fraction"], .015)
+        self.assertGreater(report["broad_dark_pixels"], 500)
+        self.assertEqual(report["corrected_pixels"], 0)
+        self.assertTrue(np.array_equal(cleaned, edited))
+
+    def test_r34_ink_above_a_beard_is_still_repaired_without_touching_the_beard(self):
+        source, edited, beard = self.beard_to_contour()
+        cv2.ellipse(edited, (135, 150), (80, 102), 0, 180, 360, (5, 5, 5, 255), 1)
+        beard_pixels = edited[beard].copy()
+        cleaned, report = repair_dark_rim(source, edited, self.bounds)
+        self.assertEqual(report["stage"], "repaired")
+        self.assertGreater(report["corrected_pixels"], 100)
+        inner_beard = cv2.erode(beard.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        self.assertTrue(np.array_equal(cleaned[inner_beard], edited[inner_beard]))
+        self.assertTrue(np.array_equal(cleaned[:, :, 3], edited[:, :, 3]))
+        self.assertEqual(beard_pixels.shape, edited[beard].shape)
+
     def test_short_one_pixel_jaw_ink_trace_is_detected(self):
         # A partial 110-degree outline occupies under 3% of the OLD wide
         # detection band: v21 silently skipped the visibly dark line.

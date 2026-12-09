@@ -37,3 +37,31 @@ Kaynak: `portrait-quality-20261209-r32` Max tanı raporu (24 tur, 71 dk; FLUX `w
 - Geçici FLUX hatası (`worker-load`, `worker-failed`, `host-memory`, `gpu-memory`, `windows-native-crash`) artık işin geri kalanını kapatmaz: 120 sn bekleme bittikten sonra aynı iş içinde tek bir ek deneme yapılır (`X-Retake-FLUX-Retry`: `attempted` / `failed` / `recovered`). Bağımlılık, model dosyası, üretim, çıktı ve zaman aşımı hataları yeniden denenmez. Kabul kapıları değişmedi.
 - Her aday, gerçekçilik girdisinin kısa özetini (`X-Retake-Realism-Input`, piksel+geometri+kimlik SHA-256'sının ilk 16 hanesi) taşır. `finalist_specs` aynı girdiye en çok 2 finalist ayırır (gerçekçilik işçisinin tohum sınırı); üçüncü yerine sıradaki farklı aday seçilir. Seçim sırası ve kimlik bandı aynıdır.
 - Değişmeyenler: önizleme/teslim alfası zaten önceden karıştırılmış RGB taşır (`binary` yalnız taşıma sınırıdır, sert kenar nedeni değildir); kontur temizliği her işte denenir, `off` yalnız kabul edilmediğini gösterir; aykırı referans (`Identity-Outliers` sıra numarası) zaten `trusted-24` ile dışarıda kalır. Ağız açıklığı/ifade koruması ve ince ayar erken durdurma gerçek GPU A/B ölçümü olmadan eklenmedi.
+
+## R34 (2026-12-09) — doğrulanmış teslim mimarisi, sakal/kontur ayrımı, Ultra bütçesi
+
+Kaynak: iki r32 Max tanı raporu (71 dk ve 60 dk). İkinci rapordaki site
+sürümü r31'di: GitHub web yayını 8 Aralık'tan beri Firebase gizli anahtarı
+yüzünden başarısız. Motor da elle güncellenmedikçe eski kalıyordu.
+
+- **Teslim:** isteğe bağlı doğrulanmış otomatik güncelleme
+  (`tools/retake_auto_update.py`, `tools/install_retake_auto_update.ps1`,
+  ayrıntı `docs/AUTO_UPDATE.md`). Koşullar: `main`, fast-forward, tam SHA'da
+  yeşil "Web quality", motor boşta. Sürüm doğrulanamazsa geri alınır.
+  `update_retake_ultra.ps1` artık `-Unattended -TargetCommit/-RollbackTo`
+  kabul eder. Durum `/health.auto_update`, tanı raporu ve doctor'da görünür.
+- **Kontur:** `repair_dark_rim` ince mürekkep çizgisini geniş koyu bölgeden
+  (yüz kenarına ulaşan referans sakalı/bıyık/çene gölgesi) ayırır.
+  Kalınlık, yalnız kenar bandında değil tüm değişen yüzde ölçülür. Sentetik
+  sakalda eski dedektör %15,4 "kontur" buldu ve 1124 sakal pikselini
+  boyuyordu (üretimde iki işte %13,6 / %13,9, temizlik hep `off`).
+  `X-Retake-Rim-Stage` hangi kapının reddettiğini söyler
+  (`broad-dark-region`, `identity-rejected` …).
+- **Ultra bütçesi:** aynı ek arama nedeni art arda 2 denemede kazanç (kazanan
+  ya da zirve değişimi) getirmezse o neden işin geri kalanında kapanır, sıradaki
+  zayıf boyuta geçilir; hiç kalmazsa `X-Retake-Extra-Search-Stop: no-gain`.
+  Kimlik aynı kuralla 2 sonuçsuz denemeden sonra görsel boyutlara yer açar.
+- **Teşhis:** doğrulanamayan arama turlarının nedeni
+  (`X-Retake-Ultra-Unverified`; yalnız sınıf adı/sabit sözcük) ve FLUX'un iş
+  başına çalıştırma sayısı/süresi (`X-Retake-FLUX-Time`).
+- Değişmeyenler: kabul kapıları, kimlik bandı, finalist seçimi, jüri kuralları.

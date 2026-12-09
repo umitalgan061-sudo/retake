@@ -463,31 +463,60 @@ def max_realism_converged(headers, peak, attempts, stale_attempts):
             and min(checks.values())>=85 and natural is not None and natural>=92
             and detail is not None and detail>=.85 and appearance is not None and appearance>=.80)
 
-def extra_search_reason(headers, depth_name, *, visual_first=False):
-    """Aspirations schedule work; they never override candidate acceptance."""
+def extra_search_reason(headers, depth_name, *, visual_first=False, exclude=frozenset()):
+    """Aspirations schedule work; they never override candidate acceptance.
+
+    R34: ``exclude`` holds reasons whose extra searches already produced no
+    measured gain in this job (ExtraSearchBudget); the next weak dimension
+    is tried instead of repeating the same fruitless search.
+    """
     if verified_candidate_score(headers) is None:
         return ""
-    identity = "identity" if needs_extra_finalist(headers) else ""
+    identity = "identity" if needs_extra_finalist(headers) and "identity" not in exclude else ""
     if depth_name not in ("deep", "max") or (identity and not visual_first):
         return identity
     # Treat missing evidence as unknown, not an artificial quality deficit.
     natural = naturalness_from_headers(headers)
     checks = naturalness_checks(headers)
+
+    def weakest_open():
+        ordered = sorted(checks.items(), key=lambda item: item[1])
+        return next((name for name, value in ordered if value < 80 and name not in exclude), "")
     if natural is not None and natural < 85 and checks:
-        weakest = min(checks, key=checks.get)
-        if checks[weakest] < 80:
+        weakest = weakest_open()
+        if weakest:
             return weakest
     appearance = reference_appearance_from_headers(headers)
-    if appearance is not None and appearance < .75:
+    if appearance is not None and appearance < .75 and "reference-appearance" not in exclude:
         return "reference-appearance"
     # A high aggregate can hide low grain. Preserve the established lower
     # face priority and use the measured weakest component for max mode.
     if depth_name == "max" and natural is not None and checks:
         # Any genuinely weak measured component can hide in a high aggregate.
-        weakest = min(checks, key=checks.get)
-        if checks[weakest] < 80:
+        weakest = weakest_open()
+        if weakest:
             return weakest
     return identity
+
+
+class ExtraSearchBudget:
+    """R34: stop repeating an extra-search reason that keeps yielding nothing.
+
+    Production r32: six "reference-appearance" and four "identity" extra
+    finalists in a row changed neither the winner nor the peak. After
+    ``patience`` consecutive attempts without a measured gain a reason is
+    exhausted for the rest of the job; any gain resets its count.
+    """
+
+    def __init__(self, patience: int = 2):
+        self.patience = max(1, int(patience))
+        self.stale: dict[str, int] = {}
+
+    def record(self, reason: str, improved: bool) -> None:
+        self.stale[reason] = 0 if improved else self.stale.get(reason, 0) + 1
+
+    def exhausted(self) -> frozenset:
+        return frozenset(reason for reason, count in self.stale.items() if count >= self.patience)
 
 
 def visual_refinement_base(records, incumbent, peak, winner, reason):

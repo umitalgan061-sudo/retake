@@ -211,7 +211,7 @@ test("Max reports repeated work and a managed worker failure without hiding the 
   } });
   assert.match(report, /kimlik hedefi × 5 · renk tonu/);
   assert.match(report, /planlanan varyasyonlar tamamlandı/);
-  assert.match(report, /görsel üretimi; bu işte yeniden denenmedi/);
+  assert.match(report, /görsel üretimi; son başarısızlık kategorisi/);
   assert.match(report, /arama hedefinin altında kaldı/);
 });
 

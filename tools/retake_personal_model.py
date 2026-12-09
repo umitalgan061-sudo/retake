@@ -101,6 +101,12 @@ def plan(device: str, memory_gb: float | None, image_count: int, steps: int | No
     return {
         "resolution": 512,
         "steps": total,
+        "optimizer_updates": updates,
+        "seed": seed,
+        "rank": LORA_RANK,
+        "learning_rate": LEARNING_RATE,
+        "base_checkpoint": BASE_CHECKPOINT,
+        "training_pool_size": len(photos),
         # Under ~10 GB, trade speed for memory.
         "checkpointing": memory_gb is None or memory_gb < 10,
         "fp16": True,
@@ -140,6 +146,12 @@ def train(
         raise SystemExit("CUDA gerekli. CPU denemesi için --allow-cpu kullan.")
     memory_gb = torch.cuda.get_device_properties(0).total_memory / 2 ** 30 if device == "cuda" else None
     settings = plan(device, memory_gb, len(photos), steps)
+    if device == "cuda":
+        free_gb = torch.cuda.mem_get_info()[0] / 2**30
+        if free_gb < 10:
+            settings["checkpointing"] = True
+        if free_gb < 5:
+            raise RuntimeError("GPU free memory below 5 GiB; close other GPU jobs before training")
     if resolution:
         settings["resolution"] = int(resolution)
     print(f"Kişisel model eğitimi: {device}"
@@ -156,11 +168,23 @@ def train(
     torch.manual_seed(seed)
 
     weight_dtype = torch.float16 if settings["fp16"] else torch.float32
-    pipe = StableDiffusionPipeline.from_single_file(str(base), torch_dtype=torch.float32)
+    # Windows cache symlink permission is not required for a local directory.
+    # Download only configuration/tokenizer assets, never personal images.
+    from huggingface_hub import snapshot_download
+    config = models_dir / "sd15-training-config"
+    snapshot_download(repo_id="stable-diffusion-v1-5/stable-diffusion-v1-5",
+                      local_dir=str(config), allow_patterns=["*.json","*.txt"],
+                      max_workers=1)
+    kwargs = {"config": str(config), "local_files_only": True,
+              "torch_dtype": torch.float32, "safety_checker": None,
+              "feature_extractor": None}
     vae_dir = models_dir / "sd-vae-ft-mse"
     if vae_dir.is_dir():
         from diffusers import AutoencoderKL
-        pipe.vae = AutoencoderKL.from_pretrained(str(vae_dir), torch_dtype=torch.float32)
+        kwargs["vae"] = AutoencoderKL.from_pretrained(str(vae_dir), torch_dtype=torch.float32,
+                                                     local_files_only=True)
+    # This pipeline is used solely for latent/UNet training, not public inference.
+    pipe = StableDiffusionPipeline.from_single_file(str(base), **kwargs)
     unet, vae, text_encoder, tokenizer = pipe.unet, pipe.vae, pipe.text_encoder, pipe.tokenizer
     scheduler = DDPMScheduler.from_config(pipe.scheduler.config)
     for module in (unet, vae, text_encoder):
@@ -201,8 +225,13 @@ def train(
     unet.train()
     started = time.time()
     running = None
+    order = []
+    updates = 0
     for step in range(total):
-        latent = random.choice(latents).to(device)
+        if not order:
+            order = list(range(len(latents)))
+            random.shuffle(order)
+        latent = latents[order.pop()].to(device)
         noise = torch.randn_like(latent)
         timestep = torch.randint(0, scheduler.config.num_train_timesteps, (1,), device=device).long()
         noisy = scheduler.add_noise(latent, noise, timestep)
@@ -217,12 +246,16 @@ def train(
             scaler.scale(loss).backward()
             scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(parameters, 1.0)
+            old_scale = scaler.get_scale()
             scaler.step(optimizer)
             scaler.update()
+            if scaler.get_scale() < old_scale:
+                continue  # overflow skipped the actual optimizer step
         else:
             loss.backward()
             torch.nn.utils.clip_grad_norm_(parameters, 1.0)
             optimizer.step()
+        updates += 1
         schedule.step()
         running = loss.item() if running is None else running * 0.95 + loss.item() * 0.05
         if step % max(1, total // 20) == 0 or step == total - 1:
@@ -231,9 +264,13 @@ def train(
 
     # Never overwrite an active model with an unvalidated training run.
     # Candidate directories are deliberately ignored by the inference worker.
+    if updates < max(1, math.ceil(total*.95)):
+        raise RuntimeError("Too many skipped optimizer updates; candidate not saved")
     out_dir = Path(tempfile.mkdtemp(prefix="personal-lora-candidate-", dir=models_dir))
     unet = unet.to("cpu", dtype=torch.float32)
     layers = convert_state_dict_to_diffusers(get_peft_model_state_dict(unet))
+    if not layers or not all(torch.isfinite(t).all().item() for t in layers.values()):
+        raise RuntimeError("Invalid trained weights; candidate not saved")
     StableDiffusionPipeline.save_lora_weights(out_dir, unet_lora_layers=layers, weight_name=WEIGHTS_NAME,
                                               safe_serialization=True)
     (out_dir / "person.json").write_text(json.dumps({

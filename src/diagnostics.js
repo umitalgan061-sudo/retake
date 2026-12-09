@@ -150,7 +150,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
     const label = {personal:"kişisel LoRA",generic:"genel model",none:"yok",unknown:"bilinmiyor"};
     lines.push("Seçilen gerçekçilik katkısı: " + label[source]);
     const counts = ["x-retake-lora-generated","x-retake-generic-generated","x-retake-lora-visual-passed","x-retake-lora-ranked"].map(k=>headers[k]);
-    if(counts.every(v=>typeof v==="string" && /^\\d{1,5}$/.test(v))) {
+    if(counts.every(v=>typeof v==="string" && /^\d{1,5}$/.test(v))) {
       lines.push(`LoRA adayları: ${counts[0]} · genel: ${counts[1]} · görsel kontrolden geçen LoRA: ${counts[2]} · birleştirme sıralamasındaki LoRA: ${counts[3]}`);
     }
   }

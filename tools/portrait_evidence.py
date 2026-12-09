@@ -145,15 +145,34 @@ def reference_evidence(original, edited, bounds, landmarks=None, references=(), 
     # in this invocation. Cache only descriptors, never candidate measurements.
     pose = pose_signature(landmarks, target_box)
     cache_key = (edge, pose)
-    rows = reference_cache.get(cache_key) if reference_cache is not None else None
-    if rows is None:
+    cached = reference_cache.get(cache_key) if reference_cache is not None else None
+    if cached is None:
         rows = reference_region_rows(references, edge, pose)
+        # A distant target or a small, pose-matched reference may not have
+        # 96 native pixels. Reduce ALL comparison crops together, never
+        # upscale a reference or admit an opposite pose to fabricate evidence.
+        actual_edge = edge
+        if len(rows) < 2:
+            sizes = []
+            for image, points in references:
+                if image is None:
+                    continue
+                box = mesh_bounds(points, image.shape)
+                if box and comparable_pose(pose, pose_signature(points, box)):
+                    sizes.append(int(min(box["width"], box["height"])))
+            if len(sizes) >= 2:
+                smaller = min(edge, sorted(sizes, reverse=True)[1])
+                if 40 <= smaller < edge:
+                    actual_edge = smaller
+                    rows = reference_region_rows(references, actual_edge, pose)
+        cached = (actual_edge, rows)
         if reference_cache is not None:
             if len(reference_cache) >= 4:
                 reference_cache.clear()
-            reference_cache[cache_key] = rows
+            reference_cache[cache_key] = cached
+    actual_edge, rows = cached
     if len(rows)<2: return evidence,None
-    measured=describe_regions(_normalized_gray(edited,target_box,edge))
+    measured=describe_regions(_normalized_gray(edited,target_box,actual_edge))
     return evidence, robust_reference_fit(measured, rows)
 
 

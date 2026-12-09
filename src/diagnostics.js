@@ -13,7 +13,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261208-r30";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r31";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -117,6 +117,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const fluxFailure = {
     "gpu-memory": "yetersiz GPU belleği", "windows-native-crash": "Windows işlem çökmesi",
     "dependency": "eksik veya yüklenemeyen bağımlılık", "cuda-runtime": "CUDA çalışma hatası",
+    "host-memory": "sistem belleği veya sanal bellek yetersiz", "gpu-capability": "GPU BF16/CUDA desteği yetersiz",
+    "model-files": "model dosyaları eksik veya okunamıyor",
     "timeout": "zaman aşımı", "launch-failed": "işlem başlatılamadı", "invalid-result": "geçersiz çıktı",
     "worker-input": "girdi hazırlığı", "worker-load": "model yükleme",
     "worker-inference": "görsel üretimi", "worker-output": "çıktı kaydı",

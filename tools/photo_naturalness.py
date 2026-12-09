@@ -64,6 +64,16 @@ def changed_mask(result: np.ndarray, original: np.ndarray) -> np.ndarray:
     return region | (1 - flood)
 
 
+def face_change_mask(result, original, region):
+    """One visible-pixel measurement mask for scoring and correction."""
+    x, y, w, h = region
+    limit = np.zeros(result.shape[:2], np.uint8)
+    cv2.rectangle(limit, (int(x - .35*w), int(y - .45*h)),
+                  (int(x + 1.35*w), int(y + 1.3*h)), 1, -1)
+    return changed_mask(cv2.GaussianBlur(result, (0, 0), 1.5),
+                        cv2.GaussianBlur(original, (0, 0), 1.5)) & limit
+
+
 def _rings(mask: np.ndarray, face_width: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(face core, inner band, outer ring) boolean masks."""
     k = max(3, int(face_width * 0.04)) | 1
@@ -148,8 +158,13 @@ def face_tone_candidate(original, composite, bounds):
     matte = patch[:, :, 3].astype(np.float32) / 255
     visible = np.where(matte[:, :, None] > 0, patch[:, :, :3], source)
     lab_o, lab_r = _lab(source), _lab(visible)
-    core, _, outer = _rings((matte > .5).astype(np.uint8), w)
-    evidence = _tone_evidence(lab_r, lab_o, core, outer)
+    # Alpha is transport extent, NOT the changed-pixel region. Use the same
+    # visible pixels and mask as final_naturalness, including its outer ring.
+    full_visible = np.where(composite[:, :, 3:4] > 0, composite[:, :, :3], original)
+    measured_mask = face_change_mask(full_visible, original, (x, y, w, h))
+    full_core, _, full_outer = _rings(measured_mask, w)
+    evidence = _tone_evidence(_lab(full_visible), _lab(original), full_core, full_outer)
+    core = full_core[y0:y1, x0:x1]
     if evidence is None:
         return None
     drift, chroma, luma = evidence
@@ -160,7 +175,10 @@ def face_tone_candidate(original, composite, bounds):
     similar = np.linalg.norm(lab_o[:, :, 1:] - chroma, axis=2)
     brightness = np.maximum(np.abs(lab_o[:, :, 0]-luma), np.abs(lab_r[:, :, 0]-luma))
     upper = np.clip((y + .70*h - np.arange(y0,y1)) / (.14*h), 0, 1)[:,None]
-    weight = (matte * upper * np.clip((20-similar)/10,0,1)
+    # A smooth interior fade avoids adding a new hard color seam.
+    distance = cv2.distanceTransform((matte > 0).astype(np.uint8), cv2.DIST_L2, 5)
+    interior = np.clip(distance / max(2., .045*w), 0, 1)
+    weight = (interior * core * upper * np.clip((20-similar)/10,0,1)
               * np.clip((45-brightness)/20,0,1))
     shift = np.clip(.75 * drift, -5, 5)
     corrected = lab_r.copy()
@@ -251,11 +269,7 @@ def naturalness(
             # Only the face's neighbourhood counts: a re-saved photo differs
             # by a few levels everywhere.
             x, y, w, h = region
-            limit = np.zeros(result.shape[:2], np.uint8)
-            cv2.rectangle(limit, (int(x - 0.35 * w), int(y - 0.45 * h)), (int(x + 1.35 * w), int(y + 1.3 * h)), 1, -1)
-            blurred_r = cv2.GaussianBlur(result, (0, 0), 1.5)
-            blurred_o = cv2.GaussianBlur(original, (0, 0), 1.5)
-            changed = changed_mask(blurred_r, blurred_o) & limit
+            changed = face_change_mask(result, original, region)
             if face_width is None:
                 face_width = float(w)
         mask = changed if changed is not None else changed_mask(result, original)

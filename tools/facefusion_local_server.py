@@ -21,6 +21,7 @@ from typing import Any
 
 try:
     from .fine_features import open_mouth_candidate
+    from .finishing_search import finishing_variants, select_measured_finish
     from .photo_naturalness import face_tone_candidate
     from .native_texture_finish import native_texture_candidate
     from .managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics
@@ -55,6 +56,7 @@ try:
     )
 except ImportError:
     from fine_features import open_mouth_candidate
+    from finishing_search import finishing_variants, select_measured_finish
     from photo_naturalness import face_tone_candidate
     from native_texture_finish import native_texture_candidate
     from managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics
@@ -166,7 +168,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261208-r30"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r31"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -2568,32 +2570,47 @@ def process_swap(
                     texture_status[region]="error"
                     print(f"[Retake] Native texture skipped: {type(error).__name__}",flush=True)
 
+        # Shared local proposal tournament: compare immutable strengths on
+        # the actual delivered pixels, then batch the surviving ArcFace probes.
+        def measured_finish(base, proposal, label, gain, minimum_gain):
+            candidates = []
+            status = "insufficient-evidence"
+            for strength, pixels in finishing_variants(base, proposal):
+                path = temp_dir / f"r31-{label}-{round(strength*100)}.png"
+                if not cv2.imwrite(str(path), pixels):
+                    raise OSError("finishing candidate write failed")
+                status = "visual-rejected"
+                if (not check_detail_gate(target_path,path,metadata["faceBounds"])[0]
+                        or not finishing_visual_ok(path)):
+                    continue
+                improvement = gain(path,strength)
+                if improvement is not None and improvement >= minimum_gain:
+                    candidates.append((path,strength,improvement))
+            if not candidates:
+                return None,status
+            values = score_visible([row[0] for row in candidates])
+            winner = select_measured_finish([(*row,value) for row,value in zip(candidates,values)],
+                                            finish_floor,result_similarity,minimum_gain=minimum_gain)
+            return winner, "applied" if winner else "identity-rejected"
+
         tone_status = "not-attempted"
         tone_before = visual_current.get("checks", {}).get("tone")
         if centroid and metadata.get("qualityDepth") == "max" and tone_before is not None and tone_before < 82:
             try:
-                tone_path = temp_dir / "retake-skin-tone.png"
-                pixels = face_tone_candidate(cv2.imread(str(target_path)),
-                                             cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED),
-                                             metadata["faceBounds"])
-                tone_status = "insufficient-evidence"
-                if pixels is not None:
-                    if not cv2.imwrite(str(tone_path), pixels):
-                        raise OSError("tone candidate write failed")
-                    tone_status = "visual-rejected"
-                    if (check_detail_gate(target_path, tone_path, metadata["faceBounds"])[0]
-                            and finishing_visual_ok(tone_path)):
-                        tone_after = finishing_measurements[tone_path][0]["checks"].get("tone")
-                        if tone_after is not None and tone_after >= tone_before + 3:
-                            value = score_visible([tone_path])[0]
-                            tone_status = "identity-rejected"
-                            if value is not None and value >= max(finish_floor, result_similarity - .002):
-                                shutil.copyfile(tone_path, final_output)
-                                advance_visual(tone_path)
-                                result_similarity = value
-                                verified_probe = visible_probes.get(tone_path)
-                                finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
-                                tone_status = "applied"
+                base = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
+                pixels = face_tone_candidate(cv2.imread(str(target_path)), base, metadata["faceBounds"])
+                def tone_gain(path, _strength):
+                    after = finishing_measurements[path][0].get("checks",{}).get("tone")
+                    return None if after is None else after-tone_before
+                winner,tone_status = measured_finish(base,pixels,"tone",tone_gain,2.)
+                if winner:
+                    path,strength,_,value = winner
+                    shutil.copyfile(path,final_output)
+                    advance_visual(path)
+                    result_similarity = value
+                    verified_probe = visible_probes.get(path)
+                    finish_floor = advance_finishing_floor(finish_floor,value,reference_level,before_similarity)
+                    print(f"[Retake] Ten tonu doğrulanmış güç: {strength:.2f}",flush=True)
             except Exception as error:
                 tone_status = "error"
                 print(f"[Retake] Ten tonu adayı atlandı: {type(error).__name__}", flush=True)
@@ -2606,21 +2623,18 @@ def process_swap(
                 pixels, mouth_status = open_mouth_candidate(
                     source, baseline, metadata["targetLandmarks"], metadata["faceBounds"]["width"])
                 if pixels is not None:
-                    mouth_path = temp_dir / "retake-open-mouth.png"
-                    if not cv2.imwrite(str(mouth_path), pixels):
-                        raise OSError("mouth candidate write failed")
-                    mouth_status = "visual-rejected"
-                    if (check_detail_gate(target_path, mouth_path, metadata["faceBounds"])[0]
-                            and finishing_visual_ok(mouth_path)):
-                        value = score_visible([mouth_path])[0]
-                        mouth_status = "identity-rejected"
-                        if value is not None and value >= max(finish_floor, result_similarity - .002):
-                            shutil.copyfile(mouth_path, final_output)
-                            advance_visual(mouth_path)
-                            result_similarity = value
-                            verified_probe = visible_probes.get(mouth_path)
-                            finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
-                            mouth_status = "applied"
+                    # Each proposal is a bounded fraction of the verified
+                    # source-interior restoration, not a new face or mesh.
+                    winner,mouth_status = measured_finish(baseline,pixels,"mouth",
+                                                         lambda _path,strength:strength,.35)
+                    if winner:
+                        path,strength,_,value = winner
+                        shutil.copyfile(path,final_output)
+                        advance_visual(path)
+                        result_similarity = value
+                        verified_probe = visible_probes.get(path)
+                        finish_floor = advance_finishing_floor(finish_floor,value,reference_level,before_similarity)
+                        print(f"[Retake] Ağız içi doğrulanmış güç: {strength:.2f}",flush=True)
             except Exception as error:
                 mouth_status = "error"
                 print(f"[Retake] Ağız açıklığı adayı atlandı: {type(error).__name__}", flush=True)

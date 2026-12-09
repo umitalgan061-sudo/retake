@@ -258,3 +258,21 @@ class PoseMatchedEvidenceTest(unittest.TestCase):
         self.assertIsNotNone(reference_evidence(source, source, bounds, right, refs, reference_cache=cache)[1])
         self.assertIsNone(reference_evidence(source, source, bounds, left, refs, reference_cache=cache)[1])
         self.assertEqual(len(cache), 2)
+
+
+class R31ReferenceResolutionTest(unittest.TestCase):
+    def test_two_smaller_pose_matched_references_use_common_native_resolution(self):
+        rng=np.random.default_rng(31)
+        source=rng.integers(90,180,(160,160,3),dtype=np.uint8)
+        small=cv2.resize(source,(112,112),interpolation=cv2.INTER_AREA)
+        points=mesh()
+        small_points=points*.7
+        cache={}
+        bounds=dict(x=20,y=20,width=100,height=110)
+        _,fit=reference_evidence(source,source,bounds,points,
+                                 [(small,small_points),(small.copy(),small_points.copy())],
+                                 reference_cache=cache)
+        self.assertIsNotNone(fit)
+        edge,rows=next(iter(cache.values()))
+        self.assertEqual(edge,70)
+        self.assertEqual(len(rows),2)

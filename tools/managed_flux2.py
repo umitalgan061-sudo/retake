@@ -28,6 +28,12 @@ def failure_category(stderr, code):
     text = stderr.lower()
     if any(x in text for x in (b'out of memory', b'cuda_error_out_of_memory', b'insufficient available gpu memory')):
         return 'gpu-memory'
+    if any(x in text for x in (b'winerror 1455', b'paging file is too small', b'cannot allocate memory', b'memoryerror')):
+        return 'host-memory'
+    if b'bf16 support' in text or b'bf16 not supported' in text:
+        return 'gpu-capability'
+    if any(x in text for x in (b'no such file', b'localentrynotfounderror', b'not a valid model', b'safetensorerror')):
+        return 'model-files'
     if code & 0xffffffff == 0xc0000409:
         return 'windows-native-crash'
     if any(x in text for x in (b'modulenotfounderror', b'importerror', b'dll load failed')):
@@ -137,21 +143,35 @@ def managed_request(port, path, payload=None, timeout=360):
         # model allocations are gone before the next FaceFusion CUDA call.
         # Keep worker stderr private: read only a bounded tail, log a fixed
         # category and numeric exit code, never paths, prompts or image data.
-        try:
-            with tempfile.TemporaryFile() as errors:
-                result = subprocess.run(args, input=data, stdout=subprocess.DEVNULL, stderr=errors,
-                                        timeout=min(360, timeout), check=False, env=isolated_env(), **options)
-                errors.seek(0, os.SEEK_END)
-                errors.seek(max(0, errors.tell() - 16384))
-                detail = errors.read()
-        except subprocess.TimeoutExpired:
-            record_failure("timeout")
-            raise ManagedFluxError("timeout") from None
-        except OSError:
-            record_failure("launch-failed")
-            raise ManagedFluxError("launch-failed") from None
-        if result.returncode:
-            category=failure_category(detail, result.returncode)
+        budget = min(360, timeout)
+        deadline = time.monotonic() + budget
+        # A generic load failure can be transient (the same model may pass
+        # a standalone probe). One clean subprocess retry is permitted,
+        # never for OOM, dependency, inference, invalid output or timeout.
+        for attempt in range(2):
+            try:
+                with tempfile.TemporaryFile() as errors:
+                    remaining = budget if attempt == 0 else min(120, deadline-time.monotonic())
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(args, budget)
+                    result = subprocess.run(args, input=data, stdout=subprocess.DEVNULL, stderr=errors,
+                                            timeout=remaining, check=False, env=isolated_env(), **options)
+                    errors.seek(0, os.SEEK_END)
+                    errors.seek(max(0, errors.tell() - 16384))
+                    detail = errors.read()
+            except subprocess.TimeoutExpired:
+                record_failure("timeout")
+                raise ManagedFluxError("timeout") from None
+            except OSError:
+                record_failure("launch-failed")
+                raise ManagedFluxError("launch-failed") from None
+            if not result.returncode:
+                break
+            category = failure_category(detail, result.returncode)
+            if attempt == 0 and category == "worker-load" and deadline-time.monotonic() >= 60:
+                output.unlink(missing_ok=True)
+                print("[NIM] FLUX load failed; one bounded fresh-process retry.",flush=True)
+                continue
             record_failure(category, result.returncode)
             raise ManagedFluxError(category)
         try:

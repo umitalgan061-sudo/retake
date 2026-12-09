@@ -168,7 +168,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r31"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r32"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -4065,6 +4065,11 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
 
         editors = configured_editors() if getattr(self.server, "dynamic_editors", False) else getattr(self.server, "nim_editors", {}) or {}
         local_portrait = PortraitEdit.for_job({}, editors)
+        try:
+            from .personal_lora_policy import selection
+        except ImportError:
+            from personal_lora_policy import selection
+        personal_path, personal_mode = selection(self.server.realism["models"]) if getattr(self.server,"realism",None) else (None,"off")
         self._send_json(200, {
             "ok": script.is_file(),
             "direct_portrait": True,
@@ -4149,11 +4154,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "providers": providers,
             "cuda": "CUDAExecutionProvider" in providers,
             "realism": bool(getattr(self.server, "realism", None)),
-            "personal_model": bool(
-                getattr(self.server, "realism", None)
-                and (self.server.realism["models"] / "personal-lora" / "pytorch_lora_weights.safetensors").is_file()
-                and (self.server.realism["models"] / "personal-lora" / "person.json").is_file()
-            ),
+            "personal_model": personal_path is not None,
+            "personal_model_mode": personal_mode,
+            "personal_model_independently_validated": personal_mode == "validated",
             "provider_error": provider_error,
             "error": None if script.is_file() else f"FaceFusion dosyası bulunamadı: {script}"
         })

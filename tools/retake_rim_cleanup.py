@@ -87,14 +87,31 @@ def repair_dark_rim(
     scoring_edge = narrow_ring & edge
     orig_gray = cv2.cvtColor(original, cv2.COLOR_BGR2GRAY).astype(np.int16)
     out_gray = cv2.cvtColor(result, cv2.COLOR_BGR2GRAY).astype(np.int16)
-    new_dark = edge & ((orig_gray - out_gray) > 10) & (out_gray < 145)
+    darker = ((orig_gray - out_gray) > 10) & (out_gray < 145) & (alpha > 0)
+    # R34: an ink outline is THIN. A reference beard, moustache or jaw
+    # shadow that reaches the face contour is a broad dark region; within
+    # the narrow contour band it looked identical to ink (production: ~14%
+    # "dark line" on every bearded result, and the "repair" inpainted beard
+    # pixels until ArcFace rejected it). Measure thickness on the whole
+    # changed face, not only inside the band, and exclude broad regions.
+    thickness = int(np.clip(round(width * 0.05), 7, 11)) | 1
+    broad = cv2.morphologyEx(
+        darker.astype(np.uint8), cv2.MORPH_OPEN,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (thickness, thickness))
+    )
+    broad = cv2.dilate(broad, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0
+    band_dark = edge & darker
+    new_dark = band_dark & ~broad
     count, edge_count = int(new_dark.sum()), int(scoring_edge.sum())
     fraction = int((new_dark & scoring_edge).sum()) / max(1, edge_count)
     statistics["dark_line_pixels"] = float(count)
+    statistics["broad_dark_pixels"] = float(int((band_dark & broad).sum()))
     statistics["edge_pixels"] = float(edge_count)
     statistics["dark_line_fraction"] = round(fraction, 5)
     if count < max(24, int(width * 0.10)):
-        statistics["stage"] = "few_dark_pixels"
+        # Distinguish "nothing dark" from "dark, but a beard/shadow region".
+        statistics["stage"] = ("broad_dark_region" if statistics["broad_dark_pixels"] >= max(24, int(width * 0.10))
+                               else "few_dark_pixels")
         return edited, statistics
     if fraction < 0.015:
         statistics["stage"] = "low_edge_fraction"

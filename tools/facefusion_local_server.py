@@ -6,6 +6,7 @@ import os
 import hmac
 import json
 import math
+import re
 import secrets
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ try:
     from .native_texture_finish import native_texture_candidate
     from .managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
+    from .retake_auto_update import public_summary as auto_update_public, read_state as read_auto_update_state, state_path as auto_update_state_path
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
@@ -51,7 +53,7 @@ try:
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
         identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
-        RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
+        RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 except ImportError:
@@ -61,6 +63,7 @@ except ImportError:
     from native_texture_finish import native_texture_candidate
     from managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
+    from retake_auto_update import public_summary as auto_update_public, read_state as read_auto_update_state, state_path as auto_update_state_path
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
@@ -86,7 +89,7 @@ except ImportError:
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
         identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
-        RefinePlanner, with_refinement, normalize_refinement, finalist_specs, REALISM_SEED_BASE,
+        RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
     )
 
@@ -168,7 +171,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r33"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r34"
 IDENTITY_VERIFIER_MODEL = "arcface_w600k_r50"
 FACE_ENHANCER_MODEL = "gfpgan_1.4"
 # FaceFusion renders a full-strength enhancer output; Retake applies the
@@ -499,6 +502,21 @@ def validate_reference_count(reference_count: int) -> None:
 # v25: one ArcFace worker with loaded models per job (see identity_scorer).
 # None (tests, RETAKE_PERSISTENT_ARCFACE=off) means a process per measurement.
 IDENTITY_SCORER: "PersistentIdentityScorer | None" = None
+
+
+def note_flux_time(flux_job: dict | None, launched: bool, started: float) -> None:
+    """R34: FLUX wall time per job (it was invisible in the Ultra timing)."""
+    if launched and isinstance(flux_job, dict):
+        flux_job["launches"] = int(flux_job.get("launches", 0)) + 1
+        flux_job["seconds"] = float(flux_job.get("seconds", 0.0)) + max(0.0, time.monotonic() - started)
+
+
+def auto_update_summary() -> dict[str, Any]:
+    """R34: verified auto-update state for /health (no paths, tokens or logs)."""
+    try:
+        return auto_update_public(read_auto_update_state(auto_update_state_path()))
+    except Exception:
+        return {"enabled": False, "last_result": "", "checked_at": None, "installed": "", "rolled_back": 0}
 
 
 def release_identity_scorer() -> None:
@@ -2409,8 +2427,12 @@ def process_swap(
                     # the scorer before model load; scoring restarts lazily.
                     if model == MANAGED_FLUX and port == 0:
                         release_identity_scorer()
-                    path = candidate_from_editor(model, port, final_output, portrait_refs, metadata["faceBounds"], temp_dir / f"nim-{index}.png",
+                    editor_started = time.monotonic()
+                    try:
+                        path = candidate_from_editor(model, port, final_output, portrait_refs, metadata["faceBounds"], temp_dir / f"nim-{index}.png",
                                                  **({"extra_strengths": (.025, .05, .10, .20, .50), "texture_strengths": (.25,.50)} if model == flux_model else {}))
+                    finally:
+                        note_flux_time(flux_job, model == flux_model and port == 0, editor_started)
                     if model == flux_model and port == 0 and flux_job is not None:
                         note_flux_success(flux_job)
                     alternatives = [(path, .35, "rgb")]
@@ -2506,7 +2528,11 @@ def process_swap(
                 flux_launch = portrait.provider == MANAGED_FLUX and portrait.status == "not-attempted"
                 if flux_launch:
                     release_identity_scorer()
-                portrait.prepare(portrait_original, portrait_refs, metadata["faceBounds"])
+                portrait_started = time.monotonic()
+                try:
+                    portrait.prepare(portrait_original, portrait_refs, metadata["faceBounds"])
+                finally:
+                    note_flux_time(flux_job, flux_launch, portrait_started)
                 if flux_launch and portrait.proposal is not None and flux_job is not None:
                     note_flux_success(flux_job)
                 if portrait.proposal is not None:
@@ -2723,6 +2749,7 @@ def process_swap(
         # gate. Attempt a narrow, local cleanup on the existing face matte,
         # then keep it only if ArcFace still verifies the same identity.
         rim_cleaned = False
+        rim_decision = "not-examined"
         rim_stats: dict[str, Any] | None = None
         rim_candidate = temp_dir / "retake-rim-clean.png"
         try:
@@ -2740,9 +2767,21 @@ def process_swap(
                 f"azalma=%{rim_stats.get('dark_line_reduction', 0) * 100:.1f}.",
                 flush=True
             )
+            rim_decision = str(rim_stats.get("stage") or "not_examined").replace("_", "-")
             if rim_stats.get("corrected_pixels", 0) > 0 and centroid:
                 corrected_score = score_visible([rim_candidate])[0]
-                if corrected_score is not None and corrected_score >= max(result_similarity - 0.004,finish_floor) and check_detail_gate(target_path, rim_candidate, metadata["faceBounds"])[0] and finishing_visual_ok(rim_candidate):
+                # R34: report which guard declined the repair, not just "off".
+                if corrected_score is None:
+                    rim_decision = "identity-unmeasured"
+                elif corrected_score < max(result_similarity - 0.004, finish_floor):
+                    rim_decision = "identity-rejected"
+                elif not check_detail_gate(target_path, rim_candidate, metadata["faceBounds"])[0]:
+                    rim_decision = "detail-rejected"
+                elif not finishing_visual_ok(rim_candidate):
+                    rim_decision = "visual-rejected"
+                else:
+                    rim_decision = "applied"
+                if rim_decision == "applied":
                     shutil.copyfile(rim_candidate, final_output)
                     result_similarity = corrected_score
                     finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
@@ -2758,6 +2797,7 @@ def process_swap(
                 else:
                     print("[Retake] Kontur adayı kimliği koruyamadı; atlandı.", flush=True)
         except Exception as error:
+            rim_decision = "error"
             print(f"[Retake] Kontur düzeltmesi atlandı: {error}", flush=True)
 
         # A dark rim repair does not address every low-frequency colour step.
@@ -2928,6 +2968,7 @@ def process_swap(
             "X-Retake-Lower-Texture": format_evidence(portrait_evidence),
             "X-Retake-Reference-Appearance": "" if reference_appearance is None else f"{reference_appearance:.4f}",
             "X-Retake-Rim-Cleanup": "on" if rim_cleaned else "off",
+            "X-Retake-Rim-Stage": rim_decision,
             "X-Retake-Fine-Features": fine_decision,
             # The delivered pixels' finest-feature naturalness (0..1), for Ultra ties.
             "X-Retake-Fine-Quality": (
@@ -3139,7 +3180,7 @@ def run_ultra_search(
     judge_seconds = 0.0
     hold_seconds = 0.0
     score_cache = IdentityScoreCache()
-    flux_job = {"failure": "", "error_class": "", "retry": ""}
+    flux_job = {"failure": "", "error_class": "", "retry": "", "launches": 0, "seconds": 0.0}
     realism_job = {"timeouts": 0, "recovered": 0, "disabled": "", "seeds": {}, "duplicate_skips": 0}
     caches = {**(caches or {}), "identity_scores": score_cache,
               "managed_flux_job": flux_job, "realism_job": realism_job}
@@ -3277,6 +3318,12 @@ def run_ultra_search(
     local_attempted = set()
     stale_rounds = 0
     search_stop = "grid-complete"
+    unverified: dict[str, int] = {}
+
+    def count_unverified(reason: str) -> None:
+        # Class names and fixed words only: never an exception message.
+        key = reason if re.fullmatch(r"[A-Za-z][A-Za-z-]{0,39}", reason or "") else "error"
+        unverified[key] = unverified.get(key, 0) + 1
     for index, variation in enumerate(schedule):
         if not should_continue_ultra(completed, clock() - started, budget_seconds=depth.search_seconds):
             search_stop = "search-budget"
@@ -3303,12 +3350,15 @@ def run_ultra_search(
         except Exception as error:
             timing["search"].append(clock() - round_started)
             errors.append(error)
+            count_unverified(type(error).__name__)
             print(f"[Ultra] Aday atlandı: {error}", flush=True)
             # The best already verified result remains usable.
             continue
         timing["search"].append(clock() - round_started)
         identity = verified_candidate_score(headers)
         if identity is None:
+            count_unverified("detail-failed" if headers.get("X-Retake-Detail-Gate") not in (None, *DETAIL_GATE_OK)
+                             else "unmeasured")
             print('[Ultra] Adayın kimlik ölçümü geçersiz; doğrulanmış tur sayılmadı.', flush=True)
             continue
         completed += 1
@@ -3494,11 +3544,21 @@ def run_ultra_search(
     extra_attempts = 0
     extra_specs = set()
     extra_reasons = []
+    extra_budget = ExtraSearchBudget()
+    extra_stop = "not-needed"
     if extra_search_reason(best_headers, depth.name):
+        extra_stop = "complete"
         for _ in range(depth.extra_finalists):
             visual_turn = depth.name == "max" and extra_reasons[-2:] == ["identity", "identity"]
-            reason = extra_search_reason(best_headers, depth.name, visual_first=visual_turn)
-            if not reason or clock() - extra_started >= depth.extra_start_seconds:
+            exhausted = extra_budget.exhausted()
+            reason = extra_search_reason(best_headers, depth.name, visual_first=visual_turn, exclude=exhausted)
+            if not reason:
+                if exhausted and extra_search_reason(best_headers, depth.name, visual_first=visual_turn):
+                    extra_stop = "no-gain"
+                    print("[Ultra] Ek arama: aynı nedenle art arda kazanım yok; kalan ek finalistler atlandı.", flush=True)
+                break
+            if clock() - extra_started >= depth.extra_start_seconds:
+                extra_stop = "time"
                 break
             preferred_base = (visual_refinement_base(records, best_headers, peak_identity, best_spec[0], reason)
                               if visual_turn and reason != "identity" else None)
@@ -3506,6 +3566,7 @@ def run_ultra_search(
                                    editor_attempted, schedule, skip_flux_once or reason != "identity",
                                    extra_editor_available(), local_attempted, preferred_base=preferred_base)
             if plan is None:
+                extra_stop = "no-plan"
                 break
             spec,local_only=plan
             variation,params=spec
@@ -3521,6 +3582,7 @@ def run_ultra_search(
             skip_flux_once = False
             extra_caches = {**(caches or {}), "realism": None, "portrait_edit": None,
                             "visual_refinement": reason != "identity"}
+            before_extra = (best_spec, peak_identity)
             if local_only:
                 extra_caches["nim_editors"] = None
                 print("[Ultra] New local grid/refinement candidate; editor skipped.", flush=True)
@@ -3569,6 +3631,8 @@ def run_ultra_search(
                     finalists = retain_judge_finalists(finalists, (candidate_image, candidate_headers, ULTRA_VARIATIONS.index(variation) + 1), peak_identity)
             except Exception as error:
                 print(f"[Ultra] Ek finalist atlandı: {type(error).__name__}", flush=True)
+            finally:
+                extra_budget.record(reason, best_spec != before_extra[0] or peak_identity > before_extra[1] + .001)
     judge_result = judge_headers("off" if judge is None else "not-consented")
     jury_retry_attempts = 0
     jury_runoff = 'not-attempted'
@@ -3735,6 +3799,9 @@ def run_ultra_search(
         "X-Retake-FLUX-Failure": flux_job["failure"],
         "X-Retake-FLUX-Error-Class": flux_job["error_class"],
         "X-Retake-FLUX-Retry": flux_job["retry"],
+        "X-Retake-FLUX-Time": f"launches:{flux_job['launches']},seconds:{round(flux_job['seconds'])}",
+        "X-Retake-Ultra-Unverified": ",".join(f"{name}:{count}" for name, count in sorted(unverified.items())),
+        "X-Retake-Extra-Search-Stop": extra_stop,
         "X-Retake-Ultra": "on",
         "X-Retake-Ultra-Rounds": str(completed),
         "X-Retake-Ultra-Attempted": str(attempted),
@@ -4031,7 +4098,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
             "X-Retake-Identity-Source, X-Retake-Texture-Source, "
             "X-Retake-Quality-Revision, X-Retake-Identity-Pixel-Scope, X-Retake-Finishing-Floor, X-Retake-Ultra, X-Retake-Ultra-Rounds, X-Retake-Ultra-Attempted, X-Retake-Ultra-Peak-Identity, X-Retake-Ultra-Winner, X-Retake-Ultra-Elapsed, "
-            "X-Retake-Detail-Score, X-Retake-Detail-Regions, X-Retake-Regional-Edit, X-Retake-Input-Preparation, X-Retake-Lower-Texture, X-Retake-Reference-Appearance, X-Retake-Neck-Status, X-Retake-Neck-Pixels, X-Retake-Neck-Evidence, X-Retake-Rim-Cleanup, X-Retake-Rim-Fraction, X-Retake-Upper-Seam, X-Retake-Upper-Seam-Border-Gain, "
+            "X-Retake-Detail-Score, X-Retake-Detail-Regions, X-Retake-Regional-Edit, X-Retake-Input-Preparation, X-Retake-Lower-Texture, X-Retake-Reference-Appearance, X-Retake-Neck-Status, X-Retake-Neck-Pixels, X-Retake-Neck-Evidence, X-Retake-Rim-Cleanup, X-Retake-Rim-Stage, X-Retake-Rim-Fraction, X-Retake-Upper-Seam, X-Retake-Upper-Seam-Border-Gain, "
             "X-Retake-Lower-Face-Transfer, X-Retake-Jaw-Focused, X-Retake-Complete-Identity, "
             "X-Retake-Ultra-Realism-Policy, X-Retake-Face-Changed-Ratio, X-Retake-Face-Mean-Delta, X-Retake-NIM-Editor, "
             "X-Retake-Naturalness, X-Retake-Naturalness-Checks, X-Retake-Identity-Model, X-Retake-Shape-Twin, "
@@ -4043,7 +4110,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")
@@ -4143,6 +4210,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "nim_editors_configured": list(editors),
             "managed_flux2": editors.get("retake-local/flux2-klein-4b") == 0,
             "managed_flux2_diagnostics": managed_diagnostics(),
+            "auto_update": auto_update_summary(),
             "identity_model": IDENTITY_MODEL,
             "identity_models": list(IDENTITY_MODELS),
             "identity_verifier": IDENTITY_VERIFIER_MODEL,

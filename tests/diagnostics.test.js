@@ -238,3 +238,19 @@ test("R30 reports weak components and does not invent reference appearance", asy
   assert.match(report,/referans görünüm uyumu ölçülemedi/);
   assert.doesNotMatch(summarizeQualityEvidence({"x-retake-naturalness-checks":"tone=40,tone=90"}),/ten tonu/);
 });
+
+
+test("R33 reports actual FLUX retry and selected realism provenance", () => {
+  const report = buildDiagnosticReport({headers: {
+    "x-retake-realism-source":"generic",
+    "x-retake-lora-generated":"12",
+    "x-retake-generic-generated":"6",
+    "x-retake-lora-visual-passed":"8",
+    "x-retake-lora-ranked":"2",
+    "x-retake-flux-attempts":"2",
+    "x-retake-flux-retries":"1"
+  }});
+  assert.match(report,/Seçilen gerçekçilik katkısı: genel model/);
+  assert.match(report,/LoRA adayları: 12 · genel: 6 · görsel kontrolden geçen LoRA: 8/);
+  assert.match(report,/2 başlatma · 1 yeniden deneme/);
+});

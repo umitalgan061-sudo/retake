@@ -48,7 +48,12 @@ def fetch_asset(name):
         if len(data)>MAX_BYTES: raise ValueError("response too large")
         return data
 
-def verify(root=ROOT,fetch=fetch_asset,attempts=2):
+# R38: right after a release the CDN can still serve the previous bytes of
+# just-changed files for a few seconds (r38: 2 of 157 files, correct when
+# fetched a minute later). Re-check only the mismatches, with backoff.
+SETTLE_DELAYS=(5,15,30,60)
+
+def verify(root=ROOT,fetch=fetch_asset,attempts=2,settle_delays=SETTLE_DELAYS,sleep=time.sleep):
     expected=release_assets(root)
     def check(item):
         name,digest=item
@@ -59,6 +64,11 @@ def verify(root=ROOT,fetch=fetch_asset,attempts=2):
         return name
     with ThreadPoolExecutor(max_workers=4) as pool:
         failed=[name for name in pool.map(check,expected.items()) if name is not None]
+    for delay in settle_delays:
+        if not failed:break
+        sleep(delay)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            failed=[name for name in pool.map(check,[(name,expected[name]) for name in failed]) if name is not None]
     return {"verified":not failed,"expectedFiles":len(expected),"matchedFiles":len(expected)-len(failed),
             "mismatchCount":len(failed),"failedCategories":sorted({name.split("/")[0] for name in failed})}
 

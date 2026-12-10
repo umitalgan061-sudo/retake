@@ -14,7 +14,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261210-r42";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261210-r43";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -210,6 +210,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const inputIdentity = describeInputIdentity(headers["x-retake-input-identity"], headers["x-retake-similarity-before"],
     headers["x-retake-identity-photo-level"]);
   if (inputIdentity) lines.push(inputIdentity);
+  const nextStep = recommendNextStep(headers, health);
+  if (nextStep) lines.push(nextStep);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -307,6 +309,34 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   return lines.join("\n");
 }
 
+
+const HARD_INPUT = /\b(small-face|turned|profile)\b/;
+
+/**
+ * R43: what to do next. Face swapping keeps the input's head, so on a small or
+ * turned face it stops short of the person; redrawing the head (the free local
+ * "Kişiyi baştan çiz" mode) is the next step. Returns "" when nothing applies.
+ */
+export function recommendNextStep(headers = {}, health = null) {
+  if (headers["x-retake-edit-mode"] === "generative") return "";
+  const providers = health?.generative?.providers;
+  const local = providers && typeof providers === "object" && Object.hasOwn(providers, "local");
+  const anyProvider = providers && typeof providers === "object" && Object.keys(providers).length > 0;
+  if (!anyProvider) return "";
+  const mode = local ? "“Kişiyi baştan çiz” → “Bu bilgisayar (ücretsiz)”, 4 aday, “Sonra Retake ile yüz kimliğini pekiştir” açık, derinlik Standart"
+    : "“Kişiyi baştan çiz”";
+  const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
+  const short = headers["x-retake-identity-sufficient"] === "no" || (relative !== null && relative < 97);
+  const hard = HARD_INPUT.test(String(headers["browser-input-assessment"] || ""));
+  const naturalness = Number(headers["x-retake-naturalness"]);
+  const unnatural = Number.isFinite(naturalness) && naturalness < 85;
+  if (!short && !unnatural) return "";
+  const why = hard ? "giriş yüzü küçük veya dönük; yüz değiştirme girişteki kafayı koruduğu için burada sınırına ulaştı"
+    : unnatural ? "yüz değiştirme görsel doğallıkta sınırına ulaştı"
+    : "yüz değiştirme kimlik hedefine ulaşamadı";
+  const score = relative !== null ? ` (%${relative})` : "";
+  return `Önerilen sonraki adım: ${mode}. Neden: ${why}${score}; kafa bölgesini referanslardan yeniden çizmek bu sınırı aşar.`;
+}
 
 function revisionOrder(revision) {
   const match = /(\d{8})-r(\d+)$/.exec(revision || "");

@@ -706,6 +706,7 @@ h1 em { display: inline-block; color: var(--ink); font-family: var(--font-serif)
 .retake-autopilot .benchmark-table-wrap { display: none !important; }
 
 /* R41: regenerate panel */
+.generative-panel.is-recommended { border-color: var(--lime); box-shadow: 0 0 0 2px color-mix(in srgb, var(--lime) 35%, transparent); }
 .generative-panel .generative-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .generative-panel .generative-options label { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; color: var(--muted); }
 .generative-panel select, .generative-instruction { min-height: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--glass); color: inherit; font: inherit; font-size: 12px; padding: 4px 8px; }

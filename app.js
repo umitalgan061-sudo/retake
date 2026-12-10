@@ -52,7 +52,7 @@ import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE
 } from "./src/generative.js";
-import { describePortraitEdit, buildDiagnosticReport, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
+import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
 import {
   bestResultIndex,
@@ -358,9 +358,14 @@ function updateGenerativeAvailability(enabled, hasTarget) {
     : "";
   elements.generativeSize.disabled = provider !== "gemini";
   elements.generativeButton.disabled = !enabled || !provider;
+  // R43: when the current face-swap result hit the swapper's limit, say so here.
+  const advice = state.result && !state.result.generative
+    ? recommendNextStep(state.result.diagnostics || {}, { generative: info }) : "";
+  elements.generativeRow.classList.toggle("is-recommended", Boolean(advice) && providers.length > 0);
   elements.generativeNote.textContent = !providers.length
     ? "Ücretsiz yeniden çizim için bu bilgisayarda yerel FLUX.2 Klein gerekli (tools\\setup_retake_flux2.ps1). İstersen ücretli Gemini de eklenebilir (tools\\setup_retake_gemini.ps1)."
-    : !hasTarget ? "Önce hedef fotoğrafı ve yüzü seç." : "";
+    : !hasTarget ? "Önce hedef fotoğrafı ve yüzü seç."
+    : advice ? advice.replace(/^Önerilen sonraki adım: /, "Önerilen: ") : "";
 }
 
 function updateSwapAvailability() {

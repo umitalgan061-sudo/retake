@@ -303,3 +303,17 @@ olan tek üretici FLUX.2 Klein 4B.
   yakın adayı hedef yapar ve normal Retake işini başlatır.
 - Rapor: `X-Retake-Generative-Region: head`, ücret yok. Doktor yerel sağlayıcıyı
   da sayar. Kalite sürümü r42.
+
+## R43 — Say when face swapping has hit its limit (10 Dec 2026)
+
+The tennis-court Max reports (r39 result, viewed again on the r42 site) ended at
+0.8398 against a 0.8925 photo level (%94): a 104×138 px face turned −32°. Face
+swapping keeps the input's head, so this is where it stops; the free local head
+redraw from R42 is the next step, but nothing pointed there.
+
+- `recommendNextStep(headers, health)` (src/diagnostics.js): when a non-generative
+  result misses the identity target, is below %97 relative identity, or has
+  naturalness under 85, and a regeneration provider exists, the report gains an
+  "Önerilen sonraki adım" line naming the free local mode and the settings to use.
+- The "Kişiyi baştan çiz" panel is highlighted and shows the same advice for such a result.
+- Revision `portrait-quality-20261210-r43`; shell cache `retake-shell-v50`.

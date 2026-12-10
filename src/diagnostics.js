@@ -1,7 +1,7 @@
 // Diagnostics report (v26): one text the person can paste into a chat so the
 // engine can be tuned for their PC. It holds measurements only — never an
 // image, a file name, a folder path, a token or a pairing code.
-import { describeSeamAndTone, describeInputIdentity } from "./quality.js";
+import { describeSeamAndTone, describeInputIdentity, describeGenerative, relativeIdentity } from "./quality.js";
 
 const HEALTH_KEYS = Object.freeze([
   "engine", "version", "model", "ultra_rounds", "ultra_min_seconds", "quality_depths",
@@ -10,11 +10,11 @@ const HEALTH_KEYS = Object.freeze([
   "realism", "personal_model", "personal_model_mode", "personal_model_independently_validated", "cuda", "ultra_learning", "self_test_benchmark",
   "neck_harmonization", "last_job_cleanup", "quality_revision", "regional_edit_evidence",
   "lower_face_texture_evidence", "native_input_recovery", "reference_appearance_tiebreak",
-  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates", "auto_update", "step_budget", "input_identity_awareness"
+  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates", "auto_update", "step_budget", "input_identity_awareness", "generative"
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261210-r40";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261210-r41";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -210,6 +210,13 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const inputIdentity = describeInputIdentity(headers["x-retake-input-identity"], headers["x-retake-similarity-before"],
     headers["x-retake-identity-photo-level"]);
   if (inputIdentity) lines.push(inputIdentity);
+  const generativeLine = describeGenerative(headers);
+  if (generativeLine) lines.push(generativeLine);
+  const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
+  if (relative !== null) {
+    lines.push(`Kimlik kendi fotoğraflarına göre: %${relative} (%100 = kişinin kendi fotoğraflarının ortak kimliğe tipik benzerliği; ` +
+      "farklı fotoğraflar arasında kosinüs 0,99'a ulaşılmaz).");
+  }
   const fluxFailure = {
     "gpu-memory": "yetersiz GPU belleği", "windows-native-crash": "Windows işlem çökmesi",
     "dependency": "eksik veya yüklenemeyen bağımlılık", "cuda-runtime": "CUDA çalışma hatası",

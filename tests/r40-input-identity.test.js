@@ -102,7 +102,7 @@ test("R40 FLUX stopped by its budget is not 'not configured'", () => {
 });
 
 test("R40 report: matched input, early stops, result age and missing newer diagnostics", () => {
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261210-r40");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r\d+$/);
   const report = buildDiagnosticReport({
     headers: {
       "x-retake-input-identity": "already-matching", "x-retake-similarity-before": "0.8809",

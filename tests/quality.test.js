@@ -50,7 +50,11 @@ test("the result is compared with the person's own photos", async () => {
   assert.equal(referenceComparison(0.76, 0.766), "fotoğraflarınla aynı düzeyde (77)");
   assert.equal(referenceComparison(0.62, 0.766), "fotoğraflarının düzeyi 77");
   assert.equal(referenceComparison(0.62, null), "");
-  assert.equal(describeSimilarity(0.80, 0.05, 0.766), "Kimlik benzerliği 80,0 · Çok güçlü · fotoğraflarınla aynı düzeyde (77) · orijinal 5");
+  // R41: with the person's photo level the score is relative to it (capped at 100).
+  assert.equal(describeSimilarity(0.80, 0.05, 0.766), "Kimlik: kendi fotoğraflarına göre %100 (kosinüs 80,0; fotoğraflarının düzeyi 76,6) · Çok güçlü · orijinal 5");
+  assert.equal(describeSimilarity(0.8865, 0.8809, 0.8925), "Kimlik: kendi fotoğraflarına göre %99 (kosinüs 88,6; fotoğraflarının düzeyi 89,3) · Çok güçlü · orijinal 88");
+  assert.match(describeSimilarity(0.84, 0.0618, "0.8925"), /^Kimlik: kendi fotoğraflarına göre %94 /);
+  assert.equal(describeSimilarity(0.80, 0.05, 0.2), "Kimlik benzerliği 80,0 · Çok güçlü · fotoğraflarınla aynı düzeyde (20) · orijinal 5", "an implausible level is not a scale");
   assert.equal(describeSimilarity(0.80, null), "Kimlik benzerliği 80,0 · Çok güçlü");
 });
 

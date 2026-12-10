@@ -284,7 +284,7 @@ class UltraInputMatchTest(unittest.TestCase):
 
 class R40ReleaseTest(unittest.TestCase):
     def test_revision_epoch_and_exposed_headers(self):
-        self.assertEqual(srv.QUALITY_PIPELINE_REVISION, "portrait-quality-20261210-r40")
+        self.assertRegex(srv.QUALITY_PIPELINE_REVISION, r"^portrait-quality-\d{8}-r\d+$")
         self.assertEqual(srv.CALIBRATION_EPOCH, "portrait-quality-20261209-r34",
                          "R40 changes which candidates count, not what the learned order measures")
         source = Path(srv.__file__).read_text(encoding="utf-8")

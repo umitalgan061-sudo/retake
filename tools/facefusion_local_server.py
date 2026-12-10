@@ -29,6 +29,7 @@ try:
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from .retake_auto_update import public_summary as auto_update_public, read_state as read_auto_update_state, state_path as auto_update_state_path
     from .ultra_step_budget import InJobPatience, StepHistory, StepPlan, REFINE_NEAR_MISS
+    from . import generative_portrait as generative
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
@@ -68,6 +69,7 @@ except ImportError:
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
     from retake_auto_update import public_summary as auto_update_public, read_state as read_auto_update_state, state_path as auto_update_state_path
     from ultra_step_budget import InJobPatience, StepHistory, StepPlan, REFINE_NEAR_MISS
+    import generative_portrait as generative
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
@@ -177,7 +179,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261210-r40"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261210-r41"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -795,6 +797,73 @@ def parse_multipart(
         appearance_files[0][0],
         metadata
     )
+
+
+def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]:
+    """R41 /api/generate: the scene photo, the 25 reference crops (identity
+    verifier) and 2-8 full reference photos (identity source for the model)."""
+    headers = (f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n").encode("utf-8")
+    message = BytesParser(policy=policy.default).parsebytes(headers + body)
+    if not message.is_multipart():
+        raise ValueError("İstek multipart/form-data biçiminde olmalı.")
+    targets: list[bytes] = []
+    references: list[bytes] = []
+    sources: list[bytes] = []
+    metadata: Any = None
+    for part in message.iter_parts():
+        if part.get_content_disposition() != "form-data":
+            continue
+        name = part.get_param("name", header="content-disposition")
+        payload = part.get_payload(decode=True) or b""
+        if name == "metadata":
+            try:
+                metadata = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise ValueError("Üretim metadata JSON olarak okunamadı.") from error
+            continue
+        if name not in {"target", "reference", "generative_reference"}:
+            continue
+        image_extension(part.get_content_type(), payload)
+        if not payload or len(payload) > MAX_FILE_BYTES:
+            raise ValueError("Her görsel boş olmamalı ve 25 MB sınırını aşmamalı.")
+        {"target": targets, "reference": references, "generative_reference": sources}[name].append(payload)
+    if len(targets) != 1:
+        raise ValueError("Tam olarak bir sahne fotoğrafı gönderilmelidir.")
+    validate_reference_count(len(references))
+    if not generative.MIN_REFERENCES <= len(sources) <= generative.MAX_REFERENCES:
+        raise ValueError(f"{generative.MIN_REFERENCES}–{generative.MAX_REFERENCES} tam referans fotoğrafı gerekli.")
+    if not isinstance(metadata, dict):
+        raise ValueError("Üretim metadata alanı eksik.")
+    if metadata.get("consent") is not True:
+        raise ValueError("Fotoğrafların sağlayıcıya gönderilmesi için bu işe özel onay gerekli.")
+    provider = metadata.get("provider")
+    if provider not in generative.PROVIDERS:
+        raise ValueError("Üretim sağlayıcısı geçersiz.")
+    candidates = metadata.get("candidates", generative.DEFAULT_CANDIDATES)
+    if type(candidates) is not int or not 1 <= candidates <= generative.MAX_CANDIDATES:
+        raise ValueError(f"Aday sayısı 1–{generative.MAX_CANDIDATES} olmalı.")
+    size = metadata.get("imageSize", generative.DEFAULT_IMAGE_SIZE)
+    if size not in generative.IMAGE_SIZES:
+        raise ValueError("Görsel boyutu geçersiz.")
+    instruction = metadata.get("instruction", "")
+    if not isinstance(instruction, str) or len(instruction) > 2 * generative.MAX_INSTRUCTION:
+        raise ValueError("Ek istek metni geçersiz.")
+
+    def number(value: Any, minimum: float) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < minimum:
+            raise ValueError("Yüz konumu veya fotoğraf boyutu geçersiz.")
+        return float(value)
+    size_info = metadata.get("targetSize")
+    bounds = metadata.get("faceBounds")
+    if not isinstance(size_info, dict) or not isinstance(bounds, dict):
+        raise ValueError("Yüz konumu veya fotoğraf boyutu eksik.")
+    target_size = {"width": number(size_info.get("width"), 64), "height": number(size_info.get("height"), 64)}
+    face = {key: number(bounds.get(key), 0 if key in ("x", "y") else 4) for key in ("x", "y", "width", "height")}
+    if face["x"] + face["width"] > target_size["width"] + 1 or face["y"] + face["height"] > target_size["height"] + 1:
+        raise ValueError("Yüz konumu fotoğrafın dışında.")
+    return {"target": targets[0], "references": references, "generative_references": sources,
+            "provider": provider, "candidates": candidates, "imageSize": size,
+            "instruction": generative.clean_instruction(instruction), "faceBounds": face, "targetSize": target_size}
 
 
 def tail(text: str, limit: int = 4500) -> str:
@@ -4127,6 +4196,85 @@ def cleanup_after_job(server: Any) -> dict[str, Any]:
     return stats
 
 
+GENERATIVE_ERROR_TEXT = {
+    "auth": "Sağlayıcı API anahtarı geçersiz veya yetkisiz. Kurulum betiğiyle anahtarı yeniden kaydet.",
+    "quota": "Sağlayıcı kotası veya hız sınırı doldu (ücretli faturalandırma açık mı?). Biraz sonra yeniden dene.",
+    "bad-request": "Sağlayıcı isteği kabul etmedi; model adı veya görseller uygun olmayabilir.",
+    "server": "Sağlayıcı geçici bir hata verdi. Biraz sonra yeniden dene.",
+    "timeout": "Sağlayıcı zamanında yanıt vermedi.",
+    "network": "Sağlayıcıya bağlanılamadı; internet bağlantısını kontrol et.",
+    "safety": "Sağlayıcı bu isteği güvenlik filtresi nedeniyle reddetti.",
+    "no-image": "Sağlayıcı görsel döndürmedi.",
+    "invalid-image": "Sağlayıcının döndürdüğü görsel okunamadı.",
+    "too-large": "Gönderilen veya dönen görsel çok büyük.",
+    "error": "Yeniden üretim başarısız oldu.",
+}
+
+
+def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]) -> None:
+    """R41: worker thread for /api/generate (owns INFERENCE_LOCK)."""
+    def progress(step: int, text: str) -> None:
+        job["step"] = min(step, job["total"] - 1)
+        job["stage"] = "Yeniden üretim · " + text
+        job["stage_started"] = None
+
+    terminal_status = "error"
+    try:
+        job["status"] = "running"
+        config = generative.provider_config(request["provider"])
+        if config is None:
+            raise generative.GenerativeError("auth", "Sağlayıcı anahtarı bu bilgisayarda yok.")
+        identity_cache = getattr(server, "identity_cache", None)
+        facefusion_dir = server.facefusion_dir
+
+        def verify(paths: list[Path]) -> dict[str, Any]:
+            key = references_digest(request["references"], f"{IDENTITY_VERIFIER_MODEL}:{IDENTITY_REPORT_VERSION}")
+            report = identity_cache.get(key) if identity_cache else None
+            if report is None:
+                report = verify_reference_identity(facefusion_dir, paths)
+                if identity_cache:
+                    identity_cache.put(key, report)
+            return report
+
+        def measure(centroid: list[float], paths: list[Path]) -> list[float | None]:
+            return score_identity(facefusion_dir, centroid, paths)
+
+        with tempfile.TemporaryDirectory(prefix="retake-generative-") as temp_name:
+            outcome = generative.generate_and_verify(
+                request, config=config, temp_dir=Path(temp_name), verify_references=verify,
+                score=measure, progress=progress)
+        headers = dict(outcome.headers)
+        headers["X-Retake-Identity-Sufficient"] = (
+            "unknown" if identity_sufficiency(headers) is None else "yes" if is_identity_sufficient(headers) else "no")
+        headers["X-Retake-Quality-Revision"] = QUALITY_PIPELINE_REVISION
+        headers["X-Retake-Identity-Model"] = IDENTITY_VERIFIER_MODEL
+        headers["X-Retake-Finished-At"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        job["result"] = outcome.image
+        job["headers"] = headers
+        job["candidates"] = outcome.candidates
+        job["step"] = job["total"]
+        job["stage"] = "Yeniden üretim · en yakın aday seçildi"
+        terminal_status = "done"
+        store = getattr(server, "result_store", None)
+        if store is not None and not store.save(job):
+            print("[Retake] Yeniden üretim sonucu yerel olarak saklanamadı; bellek sonucu korunuyor.", flush=True)
+    except generative.GenerativeError as error:
+        job["http_status"], job["error"] = 502, GENERATIVE_ERROR_TEXT.get(error.kind, GENERATIVE_ERROR_TEXT["error"])
+        print(f"[Retake] Yeniden üretim başarısız: {error.kind}", flush=True)
+    except Exception as error:  # reported to the client through the job
+        job["http_status"], job["error"] = _swap_error(error)
+    finally:
+        request = None
+        try:
+            job["stage"] = "Yeniden üretim · kaynaklar temizleniyor" if terminal_status != "done" else job["stage"]
+            cleanup_after_job(server)
+        finally:
+            job["finished"] = time.time()
+            job["status"] = terminal_status
+            INFERENCE_LOCK.release()
+        prune_jobs()
+
+
 def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     """Worker thread: long swaps must not depend on one open HTTP response
     (HTTPS tunnels cut responses that take longer than ~100 seconds)."""
@@ -4280,7 +4428,20 @@ def estimate_remaining(job: dict[str, Any], timings: StageTimings | None) -> flo
     return max(minimum_remaining, estimate)
 
 
-def create_job(realism: bool = False, depth: str = ULTRA_DEFAULT_DEPTH, direct: bool = False) -> dict[str, Any]:
+def create_job(realism: bool = False, depth: str = ULTRA_DEFAULT_DEPTH, direct: bool = False,
+               generative_candidates: int = 0) -> dict[str, Any]:
+    if generative_candidates:
+        # R41: identity check, one step per candidate, then measuring.
+        job: dict[str, Any] = {
+            "id": secrets.token_urlsafe(16), "status": "queued", "step": 0, "depth": "generative",
+            "search_budget_seconds": 0, "stage": "Yeniden üretim · hazırlanıyor", "created": time.time(),
+            "direct_portrait": True, "generative": True, "minimum_remaining_seconds": 0,
+            "total": generative_candidates + 3, "round": 1, "skipped": set()
+        }
+        with JOBS_LOCK:
+            JOBS[job["id"]] = job
+        prune_jobs()
+        return job
     settings = ultra_depth(depth)
     rounds = 1 if direct else len(ULTRA_VARIATIONS)
     job: dict[str, Any] = {
@@ -4378,7 +4539,10 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
-            "X-Retake-Input-Identity, X-Retake-Finished-At"
+            "X-Retake-Input-Identity, X-Retake-Finished-At, "
+            "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
+            "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "
+            "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")
@@ -4483,6 +4647,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             # R40: inputs that already show the person keep small edits and
             # end the search early instead of failing the change gate.
             "input_identity_awareness": True,
+            # R41: regeneration providers usable on this computer (no secrets).
+            "generative": generative.summary(),
             "identity_model": IDENTITY_MODEL,
             "identity_models": list(IDENTITY_MODELS),
             "identity_verifier": IDENTITY_VERIFIER_MODEL,
@@ -4543,6 +4709,24 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             store = getattr(self.server, "result_store", None)
             if store is not None:
                 job = store.load(job_id)
+        candidate = re.fullmatch(r"candidate/([1-9])", action)
+        if candidate is not None:
+            # R41: the other verified candidates of a regeneration job (memory only).
+            rows = job.get("candidates") if job is not None and job.get("status") == "done" else None
+            index = int(candidate.group(1)) - 1
+            if not rows or index >= len(rows):
+                self._send_json(404, {"ok": False, "error": "Aday bulunamadı veya süresi doldu."})
+                return
+            image, value = rows[index]
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(image)))
+            self.send_header("X-Retake-Similarity", "" if value is None else f"{value:.4f}")
+            self.send_header("X-Retake-Generative-Rank", str(index + 1))
+            self._cors_headers()
+            self.end_headers()
+            self.wfile.write(image)
+            return
         if job is None or action not in {"", "result"}:
             self._send_json(404, {"ok": False, "error": "İş bulunamadı veya süresi doldu."})
             return
@@ -4554,6 +4738,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 "total": job.get("total", len(JOB_STAGES)),
                 "round": job.get("round", 1),
                 "ultra": not job.get("direct_portrait"),
+                "generative": bool(job.get("generative")),
                 "depth": job.get("depth", ULTRA_DEFAULT_DEPTH),
                 "phase": job.get("phase", "search"),
                 "minimum_remaining_seconds": (
@@ -4618,6 +4803,48 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         finally:
             INFERENCE_LOCK.release()
 
+    def _generate(self) -> None:
+        """R41: start a regeneration job (same origin, host and pairing checks as face-swap)."""
+        if not INFERENCE_LOCK.acquire(blocking=False):
+            self._send_json(409, {"ok": False, "error": "Retake şu anda başka bir fotoğrafı işliyor."})
+            return
+        started = False
+        try:
+            length_header = self.headers.get("Content-Length")
+            if not length_header or not length_header.isdigit():
+                self._send_json(411, {"ok": False, "error": "Content-Length gerekli."})
+                return
+            content_length = int(length_header)
+            if content_length <= 0 or content_length > MAX_REQUEST_BYTES:
+                self._send_json(413, {"ok": False, "error": "İstek boyutu izin verilen sınırı aşıyor."})
+                return
+            content_type = self.headers.get("Content-Type", "")
+            if not content_type.lower().startswith("multipart/form-data;"):
+                self._send_json(415, {"ok": False, "error": "multipart/form-data gerekli."})
+                return
+            request = parse_generative_multipart(content_type, self.rfile.read(content_length))
+            if generative.provider_config(request["provider"]) is None:
+                self._send_json(503, {"ok": False, "error": "Bu sağlayıcının API anahtarı motor bilgisayarında kayıtlı değil."})
+                return
+            if not (self.facefusion_dir / "facefusion.py").is_file():
+                self._send_json(503, {"ok": False, "error": "FaceFusion kurulumu bulunamadı. Kurulum betiğini çalıştır."})
+                return
+            job = create_job(generative_candidates=request["candidates"])
+            threading.Thread(target=run_generative_job, args=(job, self.server, request), daemon=True,
+                             name=f"retake-generate-{job['id'][:6]}").start()
+            started = True  # the worker thread now owns INFERENCE_LOCK
+            self._send_json(202, {"ok": True, "job_id": job["id"], "total": job["total"], "ultra": False,
+                                  "generative": True})
+        except ValueError as error:
+            self._send_json(400, {"ok": False, "error": str(error)})
+        except (BrokenPipeError, ConnectionResetError):
+            print("İstemci bağlantıyı kapattı.", flush=True)
+        except Exception as error:
+            self._send_json(500, {"ok": False, "error": f"Yeniden üretim isteği işlenemedi: {error}"})
+        finally:
+            if not started:
+                INFERENCE_LOCK.release()
+
     def do_POST(self) -> None:
         if not self._host_allowed() or not self._origin_allowed(required=True):
             self._send_json(403, {"ok": False, "error": "Bu web kaynağından gelen isteğe izin verilmiyor."})
@@ -4630,6 +4857,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/head-view":
             self._head_view()
+            return
+        if self.path == "/api/generate":
+            self._generate()
             return
         if self.path != "/api/face-swap":
             self._send_json(404, {"ok": False, "error": "Uç nokta bulunamadı."})

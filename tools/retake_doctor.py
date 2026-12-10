@@ -855,6 +855,26 @@ def check_auto_update(ctx: Context) -> list[Check]:
     return [Check("Otomatik güncelleme", status, title, detail=detail, fix=fix)]
 
 
+def check_generative(ctx: Context, health: dict | None) -> list[Check]:
+    """R41: whether "Yeniden üret" has a provider key here (names only, never values)."""
+    try:
+        from . import generative_portrait as generative
+    except ImportError:
+        import generative_portrait as generative
+    files = [ctx.root / name for name in generative.ENV_FILES]
+    configured = generative.available_providers(ctx.env, files)
+    fix = ".\\tools\\setup_retake_gemini.ps1   (Gemini API anahtarını .env dosyasına kaydeder; ücretli)"
+    if not configured:
+        return [Check("Yeniden üretim", "info",
+                      "Gemini/OpenAI anahtarı yok: 'Yeniden üret' paneli kapalı (yüz değiştirme normal çalışır).", fix=fix)]
+    names = ", ".join({"gemini": "Gemini", "openai": "OpenAI"}[name] for name in configured)
+    seen = sorted(((health or {}).get("generative") or {}).get("providers") or {}) if isinstance(health, dict) else []
+    if health is not None and not seen:
+        return [Check("Yeniden üretim", "warn", f"Anahtar bulundu ({names}) ama çalışan motor yeniden üretimi bildirmiyor.",
+                      fix=".\\tools\\update_retake_ultra.ps1   (motoru r41 veya üstüne güncelle)")]
+    return [Check("Yeniden üretim", "ok", f"Yeniden üretim hazır: {names} (anahtar değeri okunmadı, yazılmadı).")]
+
+
 def collect(ctx: Context) -> list[Check]:
     checks: list[Check] = []
     checks += check_repo(ctx)
@@ -868,6 +888,7 @@ def collect(ctx: Context) -> list[Check]:
     checks += check_disk(ctx)
     checks += check_packages(ctx)
     checks += check_jury(ctx, health)
+    checks += check_generative(ctx, health)
     checks += check_site(ctx)
     checks += check_events(ctx)
     for check in checks:

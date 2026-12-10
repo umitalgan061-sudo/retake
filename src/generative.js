@@ -1,0 +1,67 @@
+// R41: browser helpers for "Yeniden üret" (regenerate the person with a
+// multi-reference image model; the engine measures every candidate against
+// the 25 references and returns the closest). Pure functions, tested in Node.
+
+export const SCENE_MAX_EDGE = 2048;
+export const REFERENCE_MAX_EDGE = 1536;
+export const MAX_GENERATIVE_REFERENCES = 8;
+export const MIN_GENERATIVE_REFERENCES = 2;
+
+/**
+ * Which full reference photos go to the image model: the poses closest to the
+ * target first (a model copies what it sees), then the best-weighted rest, so
+ * a frontal or a turned target both get matching views. The photo that is the
+ * target itself is never sent as its own reference.
+ */
+export function chooseGenerativeReferences(poseDistances, weights, count = MAX_GENERATIVE_REFERENCES, exclude = -1) {
+  const total = Math.max(Array.isArray(weights) ? weights.length : 0, Array.isArray(poseDistances) ? poseDistances.length : 0);
+  const limit = Math.max(0, Math.min(MAX_GENERATIVE_REFERENCES, Math.floor(Number(count) || 0)));
+  const distance = (index) => {
+    const value = Array.isArray(poseDistances) ? poseDistances[index] : null;
+    return Number.isFinite(value) && value >= 0 ? value : Infinity;
+  };
+  const weight = (index) => {
+    const value = Array.isArray(weights) ? weights[index] : null;
+    return Number.isFinite(value) ? value : 0;
+  };
+  return Array.from({ length: total }, (_, index) => index)
+    .filter((index) => index !== exclude)
+    .sort((a, b) => distance(a) - distance(b) || weight(b) - weight(a) || a - b)
+    .slice(0, limit);
+}
+
+/** Pixel bounds of a detected face (normalized 0..1) in a scaled copy of the photo. */
+export function generativeFaceBounds(face, naturalWidth, naturalHeight, scale = 1) {
+  const values = [face?.x, face?.y, face?.width, face?.height, naturalWidth, naturalHeight, scale];
+  if (!values.every(Number.isFinite) || !(scale > 0) || !(face.width > 0) || !(face.height > 0)) return null;
+  const round = (value) => Math.round(value * 100) / 100;
+  const width = naturalWidth * scale;
+  const height = naturalHeight * scale;
+  const x = Math.max(0, face.x * width);
+  const y = Math.max(0, face.y * height);
+  return {
+    x: round(x), y: round(y),
+    width: round(Math.min(face.width * width, width - x)),
+    height: round(Math.min(face.height * height, height - y))
+  };
+}
+
+/** Size of a copy whose longest edge is at most `maxEdge` (never enlarged). */
+export function fitWithin(width, height, maxEdge) {
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scale };
+}
+
+/** Cost line for the panel and the consent dialog (list price, estimate only). */
+export function describeGenerativeCost(provider, info, count, size) {
+  const candidates = Math.max(1, Math.floor(Number(count) || 1));
+  const price = provider === "gemini" ? Number(info?.price_usd?.[size]) : NaN;
+  if (Number.isFinite(price) && price > 0) {
+    const total = (price * candidates).toFixed(2).replace(".", ",");
+    return `Tahmini ücret: ${candidates} × ${price.toFixed(3).replace(".", ",")} $ = ${total} $ (liste fiyatı; Gemini görüntü modellerinin ücretsiz API kotası yok). Her aday ayrı bir istektir.`;
+  }
+  if (provider === "openai") {
+    return `${candidates} aday OpenAI hesabına ayrı ayrı faturalanır; motor bu sağlayıcı için ücret tahmini yapmaz.`;
+  }
+  return `${candidates} aday ayrı ayrı faturalanır.`;
+}

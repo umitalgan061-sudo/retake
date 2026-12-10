@@ -188,6 +188,7 @@ def managed_request(port, path, payload=None, timeout=360):
     with _FAILURE_LOCK:
         if time.monotonic() < _retry_after:
             raise ManagedFluxError("cooldown")
+    data_seeds = payload.get("seeds")
     data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     if len(data) > MAX_BODY:
         raise ValueError("Managed edit exceeds input limit")
@@ -202,7 +203,9 @@ def managed_request(port, path, payload=None, timeout=360):
         # model allocations are gone before the next FaceFusion CUDA call.
         # Keep worker stderr private: read only a bounded tail, log a fixed
         # category and numeric exit code, never paths, prompts or image data.
-        budget = min(360, timeout)
+        # R42: a seed batch loads the model once; allow time per extra seed.
+        extra = max(0, len(payload.get("seeds") or [0]) - 1)
+        budget = min(360 + 120 * extra, timeout)
         deadline = time.monotonic() + budget
         # A generic load failure can be transient (the same model may pass
         # a standalone probe). One clean subprocess retry is permitted,
@@ -238,11 +241,11 @@ def managed_request(port, path, payload=None, timeout=360):
             if not output.is_file() or not 0 < output.stat().st_size <= MAX_RESPONSE:
                 raise ValueError("missing or oversized result")
             payload = json.loads(output.read_text(encoding="utf-8"))
+            expected = len(data_seeds) if data_seeds else 1
             rows = payload.get("data") if isinstance(payload, dict) else None
-            if (not isinstance(rows, list) or len(rows) != 1
-                    or not isinstance(rows[0], dict)
-                    or not isinstance(rows[0].get("b64_json"), str)
-                    or not rows[0]["b64_json"].strip()):
+            if (not isinstance(rows, list) or len(rows) != expected
+                    or any(not isinstance(row, dict) or not isinstance(row.get("b64_json"), str)
+                           or not row["b64_json"].strip() for row in rows)):
                 raise ValueError("invalid result")
         except (OSError, ValueError):
             record_failure("invalid-result")

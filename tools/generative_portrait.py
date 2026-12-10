@@ -35,7 +35,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-PROVIDERS = ("gemini", "openai")
+# R42: "local" = FLUX.2 klein 4B already installed on this computer: free,
+# nothing leaves the PC. It redraws the head region (hair, ears, face, neck)
+# and the result is composited back into the untouched photo.
+PROVIDERS = ("local", "gemini", "openai")
+LOCAL_MODEL = "flux2-klein-4b"
+LOCAL_REGION_EDGE = 1024
 GEMINI_HOST = "generativelanguage.googleapis.com"
 GEMINI_DEFAULT_MODEL = "gemini-3.1-flash-image"
 OPENAI_HOST = "api.openai.com"
@@ -166,10 +171,23 @@ class ProviderConfig:
     key: str
 
 
+def local_available() -> bool:
+    try:
+        from .managed_flux2 import managed_config
+    except ImportError:
+        from managed_flux2 import managed_config
+    try:
+        return managed_config() is not None
+    except Exception:
+        return False
+
+
 def provider_config(provider: str, env: Mapping[str, str] | None = None,
                     env_files: list[Path] | None = None) -> ProviderConfig | None:
     if provider not in PROVIDERS:
         return None
+    if provider == "local":
+        return ProviderConfig("local", LOCAL_MODEL, "") if local_available() else None
     key = setting(KEY_NAMES[provider], env, env_files)
     if not key or len(key) < 8 or any(ch.isspace() for ch in key):
         return None
@@ -185,6 +203,8 @@ def available_providers(env: Mapping[str, str] | None = None, env_files: list[Pa
 
 
 def price_per_image(provider: str, model: str, size: str) -> float | None:
+    if provider == "local":
+        return 0.0
     if provider == "openai":
         return None
     return (PRICES_USD.get((provider, model)) or {}).get(size)
@@ -200,6 +220,7 @@ def summary(env: Mapping[str, str] | None = None, env_files: list[Path] | None =
         providers[name] = {
             "model": config.model,
             "price_usd": {size: price_per_image(name, config.model, size) for size in IMAGE_SIZES},
+            "free": name == "local",
         }
     return {"providers": providers, "max_candidates": MAX_CANDIDATES, "default_candidates": DEFAULT_CANDIDATES,
             "max_references": MAX_REFERENCES, "image_sizes": list(IMAGE_SIZES)}
@@ -409,6 +430,130 @@ def generate_openai(config: ProviderConfig, scene_jpeg: bytes, reference_jpegs: 
     return openai_image(payload)
 
 
+LOCAL_PROMPT = (
+    "Image 1 is a crop of a real photograph. The other images show one real person. Redraw the head of the "
+    "person in Image 1 as exactly this person: face shape, eyes, eyebrows, nose, lips, cheeks, jaw, chin, "
+    "beard and moustache, ears, hairline, hair and neck must match the reference images. Keep the clothing, "
+    "background, framing, head position, light direction and colours of Image 1. Natural expression. "
+    "Photorealistic camera photo with real skin texture, same sharpness and noise as Image 1, no retouching, "
+    "no text."
+)
+
+
+def head_region(width: int, height: int, bounds: Mapping[str, float]) -> tuple[int, int, int, int]:
+    """Box (left, top, right, bottom), possibly outside the photo, around the
+    head: hair above, ears beside, neck below the detected face."""
+    x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    cx, cy = x + w / 2, y + h / 2 + 0.12 * h
+    half_w, half_h = 1.15 * max(w, 0.8 * h), 1.30 * h
+    return (round(cx - half_w), round(cy - half_h), round(cx + half_w), round(cy + half_h))
+
+
+def crop_padded(image, box):
+    """Crop with edge-replicated padding (the model needs the whole head box)."""
+    import numpy as np
+    left, top, right, bottom = box
+    array = np.asarray(image)
+    height, width = array.shape[:2]
+    pad = ((max(0, -top), max(0, bottom - height)), (max(0, -left), max(0, right - width)), (0, 0))
+    padded = np.pad(array, pad, mode="edge")
+    return padded[top + pad[0][0]:bottom + pad[0][0], left + pad[1][0]:right + pad[1][0]]
+
+
+def head_mask(size: tuple[int, int], feather: float = 0.10):
+    """Soft ellipse over head and neck inside the region (1 inside, 0 at the frame)."""
+    import numpy as np
+    width, height = size
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    nx = (xx + 0.5 - width / 2) / (width * 0.47)
+    ny = (yy + 0.5 - height * 0.50) / (height * 0.49)
+    distance = np.sqrt(nx * nx + ny * ny)
+    return np.clip((1.0 - distance) / feather, 0.0, 1.0)
+
+
+def composite_region(scene, region_out, box):
+    """Paste the redrawn head into the untouched photo with a soft mask and a
+    colour correction measured on the region's frame (scenery around the head)."""
+    import numpy as np
+    from PIL import Image
+    left, top, right, bottom = box
+    width, height = right - left, bottom - top
+    patch = np.asarray(region_out.convert("RGB").resize((width, height), Image.LANCZOS)).astype(np.float32)
+    original = crop_padded(scene, box).astype(np.float32)
+    mask = head_mask((width, height))
+    frame = mask < 0.02
+    if np.count_nonzero(frame) >= 64:
+        shift = np.median(original[frame] - patch[frame], axis=0)
+        patch = patch + np.clip(shift, -18, 18)
+    blended = original * (1 - mask[:, :, None]) + patch * mask[:, :, None]
+    result = np.asarray(scene).copy()
+    full_h, full_w = result.shape[:2]
+    x0, y0, x1, y1 = max(0, left), max(0, top), min(full_w, right), min(full_h, bottom)
+    result[y0:y1, x0:x1] = np.clip(np.rint(blended[y0 - top:y1 - top, x0 - left:x1 - left]), 0, 255).astype(np.uint8)
+    return Image.fromarray(result)
+
+
+def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mapping[str, float], count: int,
+                   prompt: str, request: Callable[..., Any] | None = None, limit: int | None = None) -> list[bytes]:
+    """One FLUX.2 klein load on this computer, `count` seeds; returns full-photo PNGs."""
+    from PIL import Image
+    if request is None or limit is None:
+        try:
+            from .managed_flux2 import managed_request, managed_portrait_limit, MODEL
+        except ImportError:
+            from managed_flux2 import managed_request, managed_portrait_limit, MODEL
+        request = request or (lambda payload, timeout: managed_request(0, "/v1/images/edits", payload, timeout=timeout))
+        limit = limit or managed_portrait_limit()
+        model = MODEL
+    else:
+        model = "retake-local/flux2-klein-4b"
+    with Image.open(io.BytesIO(scene_jpeg)) as opened:
+        scene = opened.convert("RGB")
+    box = head_region(scene.width, scene.height, bounds)
+    region = Image.fromarray(crop_padded(scene, box))
+    scale = min(1.0, LOCAL_REGION_EDGE / max(region.size))
+    sent = region.resize((max(16, round(region.width * scale)), max(16, round(region.height * scale))), Image.LANCZOS) \
+        if scale < 1 else region
+
+    def data_url(image_or_bytes, kind="png"):
+        if isinstance(image_or_bytes, bytes):
+            raw = image_or_bytes
+        else:
+            buffer = io.BytesIO()
+            image_or_bytes.save(buffer, "PNG")
+            raw = buffer.getvalue()
+        return f"data:image/{kind};base64," + base64.b64encode(raw).decode("ascii")
+    references = []
+    for raw in reference_pngs[:max(1, limit)]:
+        with Image.open(io.BytesIO(raw)) as opened:
+            references.append(data_url(opened.convert("RGB")))
+    seeds = [1009 + 7919 * index for index in range(count)]
+    payload = {"model": model, "prompt": prompt[:2000], "n": 1, "response_format": "b64_json",
+               "image": [data_url(sent), *references], "seeds": seeds}
+    try:
+        response = request(payload, 360 + 120 * (count - 1))
+    except Exception as error:
+        category = getattr(error, "category", "")
+        kind = {"gpu-memory": "server", "host-memory": "server", "timeout": "timeout",
+                "cooldown": "quota"}.get(category, "error")
+        raise GenerativeError(kind, "Yerel FLUX çalıştırılamadı.") from error
+    rows = response.get("data") if isinstance(response, dict) else None
+    if not isinstance(rows, list) or len(rows) != count:
+        raise GenerativeError("no-image", "Yerel FLUX görsel döndürmedi.")
+    outputs = []
+    for row in rows:
+        try:
+            raw = base64.b64decode(row["b64_json"], validate=True)
+            with Image.open(io.BytesIO(raw)) as opened:
+                composite = composite_region(scene, opened, box)
+        except Exception as error:
+            raise GenerativeError("invalid-image", "Yerel FLUX çıktısı okunamadı.") from error
+        buffer = io.BytesIO()
+        composite.save(buffer, "PNG")
+        outputs.append(buffer.getvalue())
+    return outputs
+
+
 def decode_generated(raw: bytes) -> tuple[bytes, tuple[int, int]]:
     """Validate a generated image and return it as PNG with its size."""
     from PIL import Image
@@ -484,6 +629,8 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
                         score: Callable[[list[float], list[Path]], list[float | None]],
                         progress: Callable[[int, str], None] = lambda *_: None,
                         call: Callable[[bytes, list[bytes], str, str, str], bytes] | None = None,
+                        local_call: Callable[..., list[bytes]] | None = None,
+                        release_gpu: Callable[[], None] = lambda: None,
                         workers: int = 3) -> GenerativeResult:
     from concurrent.futures import ThreadPoolExecutor
 
@@ -523,6 +670,9 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
     before = score(centroid, [probe])[0] if probe is not None else None
 
     prompt = build_prompt(request.get("instruction", ""))
+    if config.provider == "local":
+        extra = clean_instruction(request.get("instruction", ""))
+        prompt = LOCAL_PROMPT + (f" Also: {extra}" if extra else "")
     aspect = nearest_aspect(scene_w, scene_h)
     if call is None:
         def call(scene: bytes, refs: list[bytes], text: str, ratio: str, image_size: str) -> bytes:
@@ -536,18 +686,28 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
 
     def one(_index: int) -> bytes:
         return call(scene_jpeg, references, prompt, aspect, size)
-    with ThreadPoolExecutor(max_workers=max(1, min(workers, count))) as pool:
-        futures = [pool.submit(one, index) for index in range(count)]
-        for future in futures:
-            try:
-                png, _ = decode_generated(future.result())
-                images.append(png)
-            except GenerativeError as error:
-                errors.append(error.kind)
-            except Exception:  # a provider bug must not hide the other candidates
-                errors.append("error")
-            finished += 1
-            progress(1 + finished, f"{config.provider} · aday {finished}/{count} tamamlandı")
+    if config.provider == "local":
+        if len(bounds) != 4:
+            raise ValueError("Yerel yeniden üretim için yüz konumu gerekli.")
+        # Reference crops as sent (PNG/JPEG); one model load for every seed.
+        local = local_call or generate_local
+        release_gpu()  # the ArcFace scorer must not hold VRAM FLUX needs
+        for png in local(scene_jpeg, list(request["generative_references"]), bounds, count, prompt):
+            images.append(decode_generated(png)[0])
+        progress(1 + count, f"yerel · {count} aday tamamlandı")
+    else:
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, count))) as pool:
+            futures = [pool.submit(one, index) for index in range(count)]
+            for future in futures:
+                try:
+                    png, _ = decode_generated(future.result())
+                    images.append(png)
+                except GenerativeError as error:
+                    errors.append(error.kind)
+                except Exception:  # a provider bug must not hide the other candidates
+                    errors.append("error")
+                finished += 1
+                progress(1 + finished, f"{config.provider} · aday {finished}/{count} tamamlandı")
     if not images:
         kinds = sorted(set(errors)) or ["no-image"]
         raise GenerativeError(kinds[0], "Hiçbir aday üretilemedi.")
@@ -576,10 +736,12 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         "X-Retake-Generative-Scores": format_scores([scores[index] for index in order]),
         "X-Retake-Generative-Errors": format_errors(errors),
         "X-Retake-Generative-References": str(len(references)),
-        "X-Retake-Generative-Size": size if config.provider == "gemini" else openai_size(scene_w, scene_h),
+        "X-Retake-Generative-Size": (size if config.provider == "gemini" else "head-region"
+                                     if config.provider == "local" else openai_size(scene_w, scene_h)),
         "X-Retake-Generative-Aspect": aspect if config.provider == "gemini" else "",
+        "X-Retake-Generative-Region": "head" if config.provider == "local" else "full",
         "X-Retake-Generative-Instruction": "on" if clean_instruction(request.get("instruction", "")) else "off",
-        "X-Retake-Generative-Cost": "" if price is None else f"{price * len(images):.3f}",
+        "X-Retake-Generative-Cost": "" if not price else f"{price * len(images):.3f}",
         "X-Retake-Similarity": "" if scores[best] is None else f"{scores[best]:.4f}",
         "X-Retake-Similarity-Before": "" if before is None else f"{before:.4f}",
         "X-Retake-Identity-Photo-Level": "" if level is None else str(level),

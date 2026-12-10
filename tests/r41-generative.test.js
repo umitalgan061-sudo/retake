@@ -76,11 +76,27 @@ test("R41 report explains the relative score and the regeneration", () => {
 test("R41 page has the regenerate panel and the shell caches its module", async () => {
   const [html, sw, app] = await Promise.all([readFile("index.html", "utf8"), readFile("sw.js", "utf8"), readFile("app.js", "utf8")]);
   for (const id of ["generativeRow", "generativeProvider", "generativeCandidates", "generativeSize", "generativeInstruction",
-    "generativeCost", "generativeButton", "generativeNote", "useResultAsTargetButton"]) {
+    "generativeCost", "generativeButton", "generativeNote", "useResultAsTargetButton", "generativePolish"]) {
     assert.match(html, new RegExp(`id="${id}"`), id);
     assert.match(app, new RegExp(`\\$\\("#${id}"\\)`), id);
   }
   assert.match(sw, /"\.\/src\/generative\.js"/);
   assert.match(app, /"\/api\/generate"/);
   assert.match(app, /consent: true/);
+});
+
+test("R42 free local provider: first in the list, no upload, no cost, polish chain", async () => {
+  const { PROVIDER_ORDER, PROVIDER_LABELS, MAX_LOCAL_REFERENCES } = await import("../src/generative.js");
+  assert.deepEqual([...PROVIDER_ORDER], ["local", "gemini", "openai"]);
+  assert.equal(PROVIDER_LABELS.local, "Bu bilgisayar (ücretsiz)");
+  assert.equal(MAX_LOCAL_REFERENCES, 4);
+  assert.match(describeGenerativeCost("local", { price_usd: { "2K": 0 }, free: true }, 4, "2K"),
+    /^Ücretsiz: bu bilgisayarın ekran kartında çalışır, fotoğraflar bilgisayardan çıkmaz/);
+  const line = describeGenerative({ ...HEADERS, "x-retake-generative-provider": "local", "x-retake-generative-model": "flux2-klein-4b",
+    "x-retake-generative-cost": "", "x-retake-generative-errors": "" });
+  assert.match(line, /^Yeniden üretim: bu bilgisayar \(flux2-klein-4b\)/);
+  assert.match(line, /kafa bölgesi yeniden çizildi · ücretsiz$/);
+  const app = await readFile("app.js", "utf8");
+  assert.match(app, /if \(polishBlob\) await polishRegenerated\(polishBlob\);/);
+  assert.match(app, /runFaceFusionEdit\(\{ automatic: true \}\)/);
 });

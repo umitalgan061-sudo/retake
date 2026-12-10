@@ -49,8 +49,8 @@ import {
   depthLabel, depthMinutes, describeDepthDuration, normalizeDepth, requestedDepth
 } from "./src/depth.js";
 import {
-  chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds,
-  MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE
+  chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
+  MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -153,6 +153,7 @@ const elements = {
   generativeSize: $("#generativeSize"),
   generativeInstruction: $("#generativeInstruction"),
   generativeCost: $("#generativeCost"),
+  generativePolish: $("#generativePolish"),
   generativeButton: $("#generativeButton"),
   generativeNote: $("#generativeNote"),
   useResultAsTargetButton: $("#useResultAsTargetButton"),
@@ -337,8 +338,8 @@ function updateGenerativeAvailability(enabled, hasTarget) {
   const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
   elements.generativeRow.hidden = !info;
   if (!info) return;
-  const providers = Object.keys(info.providers).filter((name) => ["gemini", "openai"].includes(name));
-  const labels = { gemini: "Gemini", openai: "OpenAI" };
+  const providers = PROVIDER_ORDER.filter((name) => Object.hasOwn(info.providers, name));
+  const labels = PROVIDER_LABELS;
   const current = elements.generativeProvider.value;
   if (elements.generativeProvider.options.length !== providers.length
       || providers.some((name, index) => elements.generativeProvider.options[index]?.value !== name)) {
@@ -355,10 +356,10 @@ function updateGenerativeAvailability(enabled, hasTarget) {
   elements.generativeCost.textContent = provider
     ? describeGenerativeCost(provider, info.providers[provider], count, elements.generativeSize.value)
     : "";
-  elements.generativeSize.disabled = provider === "openai";
+  elements.generativeSize.disabled = provider !== "gemini";
   elements.generativeButton.disabled = !enabled || !provider;
   elements.generativeNote.textContent = !providers.length
-    ? "Yeniden üretim için motor bilgisayarında bir Gemini API anahtarı gerekli: Retake klasöründe tools\\setup_retake_gemini.ps1 betiğini çalıştır. Gemini görüntü modellerinin ücretsiz API kotası yok."
+    ? "Ücretsiz yeniden çizim için bu bilgisayarda yerel FLUX.2 Klein gerekli (tools\\setup_retake_flux2.ps1). İstersen ücretli Gemini de eklenebilir (tools\\setup_retake_gemini.ps1)."
     : !hasTarget ? "Önce hedef fotoğrafı ve yüzü seç." : "";
 }
 
@@ -2607,19 +2608,24 @@ async function runGenerativeEdit() {
   const candidates = Number(elements.generativeCandidates.value);
   const imageSize = elements.generativeSize.value;
   const instruction = elements.generativeInstruction.value.replace(/\s+/g, " ").trim().slice(0, 300);
+  const local = provider === "local";
+  const polish = elements.generativePolish.checked;
   const companyName = provider === "gemini" ? "Google (Gemini API)" : "OpenAI";
   const consent = await showAppDialog({
-    title: "Fotoğraf yeniden üretilsin mi?",
-    message: `Motor, hedef fotoğrafı (en çok ${SCENE_MAX_EDGE} px) ve referans bankasından poza en uygun en fazla ${MAX_GENERATIVE_REFERENCES} fotoğrafı (en çok ${REFERENCE_MAX_EDGE} px) ${companyName} sunucularına gönderir ve ${candidates} aday üretir. ` +
-      "Kafa, saç, kulak, boyun ve yüz referans fotoğraflarından yeniden çizilir; sahne, kıyafet ve poz korunur. " +
-      "Her aday bu bilgisayarda 25 referansla ölçülür ve kişiye en yakını seçilir; diğer adaylar da görünümler arasına eklenir. " +
+    title: "Kişi baştan çizilsin mi?",
+    message: (local
+      ? `Bilgisayarındaki FLUX.2 Klein, seçilen yüzün çevresindeki kafa bölgesini (saç, kulaklar, yüz, boyun) poza en yakın ${MAX_LOCAL_REFERENCES} referans kırpımına bakarak ${candidates} kez yeniden çizer ve fotoğrafa geri yerleştirir. Fotoğraflar bilgisayardan çıkmaz. `
+      : `Motor, hedef fotoğrafı (en çok ${SCENE_MAX_EDGE} px) ve referans bankasından poza en uygun en fazla ${MAX_GENERATIVE_REFERENCES} fotoğrafı (en çok ${REFERENCE_MAX_EDGE} px) ${companyName} sunucularına gönderir ve ${candidates} aday üretir. Kafa, saç, kulak, boyun ve yüz yeniden çizilir; sahne, kıyafet ve poz korunur. `) +
+      "Her aday 25 referansla ölçülür ve kişiye en yakını seçilir; diğer adaylar da görünümler arasına eklenir. " +
+      (polish ? "Ardından en yakın aday hedef fotoğraf olur ve Retake yüz kimliğini seçili kalite derinliğinde pekiştirir. " : "") +
       describeGenerativeCost(provider, info.providers[provider], candidates, imageSize),
-    confirmLabel: provider === "gemini" ? "Gemini ile üret" : "OpenAI ile üret"
+    confirmLabel: local ? "Bilgisayarımda çiz" : provider === "gemini" ? "Gemini ile üret" : "OpenAI ile üret"
   });
   if (!consent || state.isSwapping) return;
   const targetSnapshot = state.target;
   const faceIndex = state.selectedFaceIndex;
   const jobEngine = { ...state.engine };
+  let polishBlob = null;
   state.isSwapping = true;
   updateSwapAvailability();
   elements.outputTitle.textContent = "Yeniden üretim";
@@ -2637,8 +2643,9 @@ async function runGenerativeEdit() {
     const faceBounds = generativeFaceBounds(targetSnapshot.faces[faceIndex], natural.width, natural.height, scene.scale);
     if (!faceBounds) throw new Error("Seçilen yüzün konumu ölçülemedi.");
     const readyReferences = state.references.filter((reference) => reference.status === "ready" && reference.image && reference.blob);
-    const chosen = chooseGenerativeReferences(inputs.poseDistances, inputs.referenceWeights, MAX_GENERATIVE_REFERENCES, inputs.exactReferenceIndex)
-      .filter((index) => readyReferences[index]?.image?.naturalWidth > 0);
+    const chosen = chooseGenerativeReferences(inputs.poseDistances, inputs.referenceWeights,
+      local ? MAX_LOCAL_REFERENCES : MAX_GENERATIVE_REFERENCES, inputs.exactReferenceIndex)
+      .filter((index) => local ? inputs.referenceBlobs[index] instanceof Blob : readyReferences[index]?.image?.naturalWidth > 0);
     if (chosen.length < MIN_GENERATIVE_REFERENCES) throw new Error("Yeniden üretim için yeterli referans fotoğrafı yok.");
     const form = new FormData();
     form.append("target", await drawToJpeg(targetSnapshot.image, scene.width, scene.height), "retake-scene.jpg");
@@ -2646,6 +2653,11 @@ async function runGenerativeEdit() {
       form.append("reference", blob, `retake-reference-${String(index + 1).padStart(2, "0")}.png`);
     });
     for (const [order, index] of chosen.entries()) {
+      if (local) {
+        // The aligned head crops of the identity profile: the local model sees faces, not full scenes.
+        form.append("generative_reference", inputs.referenceBlobs[index], `retake-source-${order + 1}.png`);
+        continue;
+      }
       const image = readyReferences[index].image;
       const fitted = fitWithin(image.naturalWidth, image.naturalHeight, REFERENCE_MAX_EDGE);
       form.append("generative_reference", await drawToJpeg(image, fitted.width, fitted.height), `retake-source-${order + 1}.jpg`);
@@ -2710,6 +2722,7 @@ async function runGenerativeEdit() {
     }
     const similarity = parseSimilarity(headers.get("X-Retake-Similarity"));
     addResult(downloaded.blob, "Yeniden üretim · kişiye en yakın aday", { ...base, similarity, diagnostics });
+    if (polish) polishBlob = downloaded.blob;
     showToast("Yeniden üretim hazır · " + (describeSimilarity(similarity, before, level) || "kimlik ölçülemedi") + ".");
     setRuntimeStatus("Yeniden üretim tamamlandı · sonuç hazır");
   } catch (error) {
@@ -2732,6 +2745,19 @@ async function runGenerativeEdit() {
     state.isSwapping = false;
     updateSwapAvailability();
   }
+  if (polishBlob) await polishRegenerated(polishBlob);
+}
+
+// R42: the redrawn head brings hair, ears, neck and light; Retake's identity
+// pass then makes the face the person's own. The chain is the person's choice.
+async function polishRegenerated(blob) {
+  await setTargetPhoto(new File([blob], "retake-yeniden-cizim-" + Date.now() + ".png", { type: "image/png" }));
+  if (!state.target || !Number.isInteger(state.selectedFaceIndex)) {
+    showToast("Yeniden çizilen fotoğrafta yüz bulunamadı; kimlik pekiştirme atlandı.");
+    return;
+  }
+  showToast("Yeniden çizilen fotoğraf hedef oldu · Retake yüz kimliğini pekiştiriyor.");
+  await runFaceFusionEdit({ automatic: true });
 }
 
 async function runFaceFusionEdit(options = {}) {

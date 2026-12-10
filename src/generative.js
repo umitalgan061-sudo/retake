@@ -6,6 +6,10 @@ export const SCENE_MAX_EDGE = 2048;
 export const REFERENCE_MAX_EDGE = 1536;
 export const MAX_GENERATIVE_REFERENCES = 8;
 export const MIN_GENERATIVE_REFERENCES = 2;
+// The local FLUX.2 klein sees at most four reference crops (one target + four).
+export const MAX_LOCAL_REFERENCES = 4;
+export const PROVIDER_ORDER = Object.freeze(["local", "gemini", "openai"]);
+export const PROVIDER_LABELS = Object.freeze({ local: "Bu bilgisayar (ücretsiz)", gemini: "Gemini", openai: "OpenAI" });
 
 /**
  * Which full reference photos go to the image model: the poses closest to the
@@ -55,6 +59,9 @@ export function fitWithin(width, height, maxEdge) {
 /** Cost line for the panel and the consent dialog (list price, estimate only). */
 export function describeGenerativeCost(provider, info, count, size) {
   const candidates = Math.max(1, Math.floor(Number(count) || 1));
+  if (provider === "local") {
+    return `Ücretsiz: bu bilgisayarın ekran kartında çalışır, fotoğraflar bilgisayardan çıkmaz. Model bir kez yüklenir; ${candidates} aday birkaç dakika sürebilir.`;
+  }
   const price = provider === "gemini" ? Number(info?.price_usd?.[size]) : NaN;
   if (Number.isFinite(price) && price > 0) {
     const total = (price * candidates).toFixed(2).replace(".", ",");

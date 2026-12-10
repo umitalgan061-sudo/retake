@@ -866,8 +866,9 @@ def check_generative(ctx: Context, health: dict | None) -> list[Check]:
     fix = ".\\tools\\setup_retake_gemini.ps1   (Gemini API anahtarını .env dosyasına kaydeder; ücretli)"
     if not configured:
         return [Check("Yeniden üretim", "info",
-                      "Gemini/OpenAI anahtarı yok: 'Yeniden üret' paneli kapalı (yüz değiştirme normal çalışır).", fix=fix)]
-    names = ", ".join({"gemini": "Gemini", "openai": "OpenAI"}[name] for name in configured)
+                      "Yeniden çizim için ne yerel FLUX.2 Klein ne de Gemini/OpenAI anahtarı var (yüz değiştirme normal çalışır).", fix=fix)]
+    names = ", ".join({"local": "yerel FLUX.2 Klein (ücretsiz)", "gemini": "Gemini", "openai": "OpenAI"}[name]
+                      for name in configured)
     seen = sorted(((health or {}).get("generative") or {}).get("providers") or {}) if isinstance(health, dict) else []
     if health is not None and not seen:
         return [Check("Yeniden üretim", "warn", f"Anahtar bulundu ({names}) ama çalışan motor yeniden üretimi bildirmiyor.",

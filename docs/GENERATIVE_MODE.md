@@ -1,4 +1,20 @@
-# Yeniden üret (R41)
+# Kişiyi baştan çiz (R41–R42)
+
+**Ücretsiz yol (R42, varsayılan):** Bu bilgisayarda zaten kurulu olan FLUX.2 Klein
+4B, seçilen yüzün çevresindeki kafa bölgesini (saç, kulaklar, yüz, boyun) poza
+en yakın 4 referans kırpımına bakarak yeniden çizer. Çizim fotoğrafa yumuşak bir
+maskeyle geri yerleştirilir; renk farkı bölgenin çerçevesinden ölçülüp düzeltilir.
+Fotoğraflar bilgisayardan çıkmaz, ücret yoktur, yeni model indirilmez. Model bir
+kez yüklenir ve tüm adaylar farklı tohumlarla aynı yüklemede üretilir. Her aday
+25 referansla ölçülür. "Sonra Retake ile yüz kimliğini pekiştir" açıksa en yakın
+aday otomatik olarak hedef olur ve normal Retake işi yüz kimliğini oturtur:
+kafa, saç, kulak ve boyun çizimden, yüz kimliği Retake'ten gelir.
+
+Sınır: FLUX.2 Klein 4B küçük (4 milyar parametre, 4 adım) ve yerelde 512 px
+ile çalışır; Gemini kadar ayrıntılı değildir. Kimliği bu yüzden Retake'in kimlik
+geçişi pekiştirir.
+
+## Ücretli seçenek (R41)
 
 Yüz değiştirme (Ultra) hedef fotoğraftaki yüzün yalnız iç kısmını değiştirir.
 Kafa şekli, saç çizgisi, kulaklar, boyun, ışık ve cilt hedef fotoğrafta kalır.

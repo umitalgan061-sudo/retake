@@ -44,8 +44,22 @@ def decode_image(value):
         return image.convert("RGB")
 
 
+MAX_SEEDS = 6
+
+
+def parse_seeds(payload):
+    """R42: one model load, several seeds (regeneration candidates)."""
+    seeds = payload.get("seeds") if isinstance(payload, dict) else None
+    if seeds is None:
+        return [42]
+    if (not isinstance(seeds, list) or not 1 <= len(seeds) <= MAX_SEEDS
+            or any(type(seed) is not int or not 0 <= seed < 2 ** 32 for seed in seeds)):
+        raise ValueError("invalid seeds")
+    return seeds
+
+
 def parse_edit(payload):
-    if not isinstance(payload, dict) or set(payload) - {"model", "prompt", "image", "n", "response_format"}:
+    if not isinstance(payload, dict) or set(payload) - {"model", "prompt", "image", "n", "response_format", "seeds"}:
         raise ValueError("invalid edit payload")
     if payload.get("model") != MODEL_ALIAS or payload.get("n") != 1 or payload.get("response_format") != "b64_json":
         raise ValueError("unsupported model or response format")
@@ -255,20 +269,25 @@ def main():
             raw = sys.stdin.buffer.read(MAX_BODY + 1)
             if len(raw) > MAX_BODY:
                 raise ValueError("body limit")
-            prompt, images = parse_edit(json.loads(raw))
+            request = json.loads(raw)
+            prompt, images = parse_edit(request)
+            seeds = parse_seeds(request)
             stage = "load"
             print("RETAKE_FLUX_STAGE=load", file=sys.stderr, flush=True)
             pipe, torch, _ = load_local_pipeline(args.model_dir, args.offload)
             stage = "inference"
             print("RETAKE_FLUX_STAGE=inference", file=sys.stderr, flush=True)
-            output = edit_image(pipe, torch, prompt, images, args.max_edge)
+            outputs = [edit_image(pipe, torch, prompt, images, args.max_edge, seed=seed) for seed in seeds]
             # Surface asynchronous CUDA errors before publishing the output.
             torch.cuda.synchronize()
             stage = "output"
             print("RETAKE_FLUX_STAGE=output", file=sys.stderr, flush=True)
-            buffer = io.BytesIO()
-            output.save(buffer, format="PNG")
-            response = {"data": [{"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")}]}
+            rows = []
+            for output in outputs:
+                buffer = io.BytesIO()
+                output.save(buffer, format="PNG")
+                rows.append({"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")})
+            response = {"data": rows}
             args.one_shot_output.write_text(json.dumps(response), encoding="utf-8")
         except Exception as error:
             # Class name only (e.g. RuntimeError): never message, path or prompt.

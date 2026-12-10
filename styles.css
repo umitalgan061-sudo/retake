@@ -712,3 +712,5 @@ h1 em { display: inline-block; color: var(--ink); font-family: var(--font-serif)
 .generative-instruction { display: block; width: 100%; box-sizing: border-box; margin: 2px 0 6px; }
 .generative-button { width: 100%; margin-top: 4px; }
 #useResultAsTargetButton { width: 100%; margin-top: 8px; }
+.generative-polish { display: flex; gap: 8px; align-items: center; font-size: 11px; margin: 2px 0 6px; }
+.generative-polish input { width: 16px; height: 16px; accent-color: var(--lime); }

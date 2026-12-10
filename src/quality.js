@@ -537,7 +537,8 @@ const GENERATIVE_ERRORS = Object.freeze({
 /** R41: one line about a regeneration job, from its diagnostic headers (fixed words only). */
 export function describeGenerative(headers) {
   if (!headers || headers["x-retake-edit-mode"] !== "generative") return "";
-  const provider = { gemini: "Gemini", openai: "OpenAI" }[headers["x-retake-generative-provider"]];
+  const provider = { local: "bu bilgisayar", gemini: "Gemini", openai: "OpenAI" }[headers["x-retake-generative-provider"]];
+  const local = headers["x-retake-generative-provider"] === "local";
   if (!provider) return "";
   const model = /^[a-z0-9][a-z0-9.-]{2,63}$/.test(headers["x-retake-generative-model"] || "") ? headers["x-retake-generative-model"] : "";
   const requested = Number.parseInt(headers["x-retake-generative-requested"] || "", 10);
@@ -556,7 +557,7 @@ export function describeGenerative(headers) {
     Number.isInteger(requested) && Number.isInteger(delivered) ? `${requested} adaydan ${delivered} tanesi üretildi` : "",
     scores.length ? "adayların kosinüsü " + scores.join(" · ") + " (en yüksek seçildi)" : "",
     errors.length ? "üretilemeyen: " + errors.join(", ") : "",
-    cost ? "ücret " + cost : ""
+    local ? "kafa bölgesi yeniden çizildi · ücretsiz" : cost ? "ücret " + cost : ""
   ].filter(Boolean).join(" · ");
 }
 

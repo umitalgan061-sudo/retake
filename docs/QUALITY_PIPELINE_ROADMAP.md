@@ -284,3 +284,22 @@ yapıştırılmış görünüyor.
 - **Neden NVIDIA değil:** build.nvidia.com'daki görüntü düzenleme deneme uç
   noktaları yalnız hazır örnek görselleri kabul ediyor.
 - Kalite sürümü r41. Ultra işleri ve `CALIBRATION_EPOCH` değişmedi.
+
+## R42 (2026-12-10) — ücretsiz yeniden çizim: yerel FLUX.2 Klein + Retake kimliği
+
+Ümit ücretsiz kullanım istiyor. Ücretsiz NVIDIA uç noktaları kişinin
+fotoğraflarını kabul etmiyor; iş bilgisayarına yeni model indirilmiyor. Kurulu
+olan tek üretici FLUX.2 Klein 4B.
+
+- **`local` sağlayıcısı** (varsayılan, listede ilk): kafa bölgesi (yüz kutusunun
+  çevresi; saç, kulaklar, boyun) yeniden çizilir ve fotoğrafa geri yerleştirilir.
+  Kenar çerçevesinden ölçülen renk kayması ±18 ile düzeltilir. Bölge dışındaki
+  pikseller değişmez.
+- **Tek yükleme, çok tohum:** `local_flux2_editor` tek seferlik modda `seeds`
+  listesi (1–6) kabul eder; model bir kez yüklenir. Yönetici zaman sınırı her
+  ek tohum için 120 sn uzar.
+- **VRAM:** FLUX başlamadan kalıcı ArcFace ölçücüsü kapatılır.
+- **Zincir:** "Sonra Retake ile yüz kimliğini pekiştir" (varsayılan açık) en
+  yakın adayı hedef yapar ve normal Retake işini başlatır.
+- Rapor: `X-Retake-Generative-Region: head`, ücret yok. Doktor yerel sağlayıcıyı
+  da sayar. Kalite sürümü r42.

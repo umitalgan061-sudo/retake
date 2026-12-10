@@ -179,7 +179,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261210-r41"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261210-r42"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4211,6 +4211,16 @@ GENERATIVE_ERROR_TEXT = {
 }
 
 
+LOCAL_GENERATIVE_ERROR_TEXT = {
+    "server": "Yerel FLUX için ekran kartı veya sistem belleği yetmedi. Diğer programları kapatıp daha az adayla yeniden dene.",
+    "timeout": "Yerel FLUX zamanında bitmedi. Daha az adayla yeniden dene.",
+    "quota": "Yerel FLUX az önce hata verdi ve kısa bir bekleme süresinde. İki dakika sonra yeniden dene.",
+    "error": "Yerel FLUX çalıştırılamadı; kurulumu tools\\setup_retake_flux2.ps1 ile kontrol et.",
+    "no-image": "Yerel FLUX görsel döndürmedi.",
+    "invalid-image": "Yerel FLUX çıktısı okunamadı.",
+}
+
+
 def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]) -> None:
     """R41: worker thread for /api/generate (owns INFERENCE_LOCK)."""
     def progress(step: int, text: str) -> None:
@@ -4223,7 +4233,8 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         job["status"] = "running"
         config = generative.provider_config(request["provider"])
         if config is None:
-            raise generative.GenerativeError("auth", "Sağlayıcı anahtarı bu bilgisayarda yok.")
+            raise generative.GenerativeError("auth" if request["provider"] != "local" else "error",
+                                             "Sağlayıcı bu bilgisayarda hazır değil.")
         identity_cache = getattr(server, "identity_cache", None)
         facefusion_dir = server.facefusion_dir
 
@@ -4242,7 +4253,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         with tempfile.TemporaryDirectory(prefix="retake-generative-") as temp_name:
             outcome = generative.generate_and_verify(
                 request, config=config, temp_dir=Path(temp_name), verify_references=verify,
-                score=measure, progress=progress)
+                score=measure, progress=progress, release_gpu=release_identity_scorer)
         headers = dict(outcome.headers)
         headers["X-Retake-Identity-Sufficient"] = (
             "unknown" if identity_sufficiency(headers) is None else "yes" if is_identity_sufficient(headers) else "no")
@@ -4259,7 +4270,8 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         if store is not None and not store.save(job):
             print("[Retake] Yeniden üretim sonucu yerel olarak saklanamadı; bellek sonucu korunuyor.", flush=True)
     except generative.GenerativeError as error:
-        job["http_status"], job["error"] = 502, GENERATIVE_ERROR_TEXT.get(error.kind, GENERATIVE_ERROR_TEXT["error"])
+        text = (LOCAL_GENERATIVE_ERROR_TEXT.get(error.kind) if request and request.get("provider") == "local" else None)
+        job["http_status"], job["error"] = 502, text or GENERATIVE_ERROR_TEXT.get(error.kind, GENERATIVE_ERROR_TEXT["error"])
         print(f"[Retake] Yeniden üretim başarısız: {error.kind}", flush=True)
     except Exception as error:  # reported to the client through the job
         job["http_status"], job["error"] = _swap_error(error)
@@ -4542,7 +4554,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "
-            "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank"
+            "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
+            "X-Retake-Generative-Region"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")
@@ -4824,7 +4837,10 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 return
             request = parse_generative_multipart(content_type, self.rfile.read(content_length))
             if generative.provider_config(request["provider"]) is None:
-                self._send_json(503, {"ok": False, "error": "Bu sağlayıcının API anahtarı motor bilgisayarında kayıtlı değil."})
+                self._send_json(503, {"ok": False, "error": (
+                    "Bu bilgisayarda yerel FLUX.2 Klein kurulu değil (tools\\setup_retake_flux2.ps1)."
+                    if request["provider"] == "local" else
+                    "Bu sağlayıcının API anahtarı motor bilgisayarında kayıtlı değil.")})
                 return
             if not (self.facefusion_dir / "facefusion.py").is_file():
                 self._send_json(503, {"ok": False, "error": "FaceFusion kurulumu bulunamadı. Kurulum betiğini çalıştır."})

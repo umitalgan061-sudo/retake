@@ -168,13 +168,14 @@
               <p id="directPortraitNote" class="disabled-note" aria-live="polite"></p>
             </div>
             <fieldset id="generativeRow" class="quality-depth generative-panel" hidden>
-              <legend><strong>Yeniden üret (Gemini benzeri)</strong><small>Kafa, saç, kulak, boyun ve yüz, referans fotoğraflarından baştan çizilir; sahne, kıyafet ve poz korunur. Her aday 25 referansla ölçülür, kişiye en yakını seçilir.</small></legend>
+              <legend><strong>Kişiyi baştan çiz</strong><small>Kafa, saç, kulak, boyun ve yüz referans fotoğraflarından yeniden çizilir; sahne ve kıyafet korunur. Her aday 25 referansla ölçülür, kişiye en yakını seçilir.</small></legend>
               <div class="generative-options">
                 <label>Sağlayıcı<select id="generativeProvider" aria-label="Yeniden üretim sağlayıcısı"></select></label>
                 <label>Aday<select id="generativeCandidates" aria-label="Aday sayısı"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option></select></label>
                 <label>Çözünürlük<select id="generativeSize" aria-label="Çözünürlük"><option value="1K">1K</option><option value="2K" selected>2K</option></select></label>
               </div>
               <input id="generativeInstruction" class="generative-instruction" type="text" maxlength="300" autocomplete="off" placeholder="İsteğe bağlı: ör. hafif gülümsesin, kameraya baksın" aria-label="İsteğe bağlı ek istek">
+              <label class="generative-polish" for="generativePolish"><input id="generativePolish" type="checkbox" checked> Sonra Retake ile yüz kimliğini pekiştir (önerilir)</label>
               <p id="generativeCost" class="quality-depth-note" aria-live="polite"></p>
               <button id="generativeButton" class="download-button generative-button" type="button" aria-describedby="generativeNote" disabled>Yeniden üret</button>
               <p id="generativeNote" class="disabled-note" aria-live="polite"></p>

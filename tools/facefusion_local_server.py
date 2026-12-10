@@ -37,7 +37,7 @@ try:
         MAX_CANDIDATES as JUDGE_MAX_CANDIDATES, build_judge, face_crop_jpeg, judge_headers,
         judge_status, judge_transport, judged_winner
     )
-    from .facefusion_quality import PIXEL_BOOST_FALLBACKS, is_near_noop, measure_final_face_edit
+    from .facefusion_quality import PIXEL_BOOST_FALLBACKS, is_near_noop, measure_final_face_edit, edit_acceptable
     from .retake_cache import IdentityReportCache, PassCache, StageTimings, references_digest, IdentityScoreCache
     from .identity_scorer import PersistentIdentityScorer
     from .identity_selection import plan_identity_source_sets, select_texture_reference, choose_identity_pool, strict_self_test_pools
@@ -55,7 +55,9 @@ try:
         identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
-        REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
+        REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
+        input_identity_status, input_matched_mode, input_matched_search_stop, input_matched_realism_converged,
+        input_matched_identity_met
     )
 except ImportError:
     from fine_features import open_mouth_candidate
@@ -74,7 +76,7 @@ except ImportError:
         MAX_CANDIDATES as JUDGE_MAX_CANDIDATES, build_judge, face_crop_jpeg, judge_headers,
         judge_status, judge_transport, judged_winner
     )
-    from facefusion_quality import PIXEL_BOOST_FALLBACKS, is_near_noop, measure_final_face_edit
+    from facefusion_quality import PIXEL_BOOST_FALLBACKS, is_near_noop, measure_final_face_edit, edit_acceptable
     from retake_cache import IdentityReportCache, PassCache, StageTimings, references_digest, IdentityScoreCache
     from identity_scorer import PersistentIdentityScorer
     from identity_selection import plan_identity_source_sets, select_texture_reference, choose_identity_pool, strict_self_test_pools
@@ -92,7 +94,9 @@ except ImportError:
         identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
-        REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers
+        REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
+        input_identity_status, input_matched_mode, input_matched_search_stop, input_matched_realism_converged,
+        input_matched_identity_met
     )
 
 MAX_REFERENCES = 25
@@ -173,7 +177,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261209-r39"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261210-r40"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -242,7 +246,18 @@ class IdentityConflictError(IdentityVerificationError):
 
 
 class NoOpSwapError(RuntimeError):
-    pass
+    """A candidate whose face did not change enough to be delivered.
+
+    R40: `reason` is a fixed word for the diagnostics header, never a message:
+    "unchanged" (the swap altered nothing: detection or model problem) or
+    "small-change" (a real swap below the meaningful-change gate, typical
+    when the input already looks like the person).
+    """
+    REASONS = ("unchanged", "small-change")
+
+    def __init__(self, message: str = "", reason: str = "unchanged"):
+        super().__init__(message)
+        self.reason = reason if reason in self.REASONS else "unchanged"
 
 
 FACE_OCCLUDER_MODEL = "xseg_1"
@@ -529,10 +544,33 @@ def format_eye_outcomes(value: Any) -> str:
                     if isinstance(eye, str) and re.fullmatch(r"[a-z_]{1,16}", eye) and outcome in EYE_OUTCOMES)
 
 
+FLUX_IDLE_STATUSES = ("worker-error", "not-attempted", "not-configured", "budget-stopped")
+
+
+def withheld_flux_status(available: bool, withheld: bool, budget_spent: bool) -> str:
+    """Initial FLUX status of one candidate before any edit is tried (R40)."""
+    if available:
+        return "not-attempted"
+    if withheld:
+        return "budget-stopped" if budget_spent else "not-attempted"
+    return "not-configured"
+
+
+def final_flux_status(outcome: str, flux_job: dict) -> str:
+    """Job-level FLUX status: never "not-configured" for a FLUX that ran."""
+    status = "worker-error" if flux_job.get("failure") and outcome != "accepted" else outcome
+    if status in ("not-configured", "not-attempted"):
+        if flux_job.get("stop") == "no-gain":
+            return "budget-stopped"
+        if int(flux_job.get("edits", 0) or 0) > 0:
+            return "finalist-not-selected"
+    return status
+
+
 def note_flux_outcome(flux_job: dict | None, status: str) -> None:
     """R38: count FLUX edits that passed the gates; worker errors are the
     retry mechanism's business, not evidence about usefulness."""
-    if not isinstance(flux_job, dict) or status in ("worker-error", "not-attempted", "not-configured"):
+    if not isinstance(flux_job, dict) or status in FLUX_IDLE_STATUSES:
         return
     flux_job["edits"] = int(flux_job.get("edits", 0)) + 1
     if status in FLUX_USEFUL_STATUSES:
@@ -1770,6 +1808,45 @@ def process_swap(
             measure = lambda probes: score_identity(facefusion_dir, centroid, probes)
             return score_cache.score(centroid, paths, measure) if score_cache is not None else measure(paths)
 
+        # R40: does the untouched input already look like the person? Measured
+        # once per job (all phases share the dict) on the same visible crop as
+        # the later "before" score, so the job-local score cache reuses it.
+        input_state = caches.get("input_identity")
+        if not isinstance(input_state, dict):
+            input_state = {}
+        if "status" not in input_state:
+            early_before = None
+            if centroid:
+                try:
+                    early_before = measure_identity([prepare_visible_identity_probe(target_path, target_path, temp_dir)])[0]
+                except (ValueError, OSError, cv2.error) as error:
+                    print(f"[Retake] Giriş kimliği önceden ölçülemedi: {type(error).__name__}", flush=True)
+            input_state["before"] = early_before
+            input_state["status"] = input_identity_status(early_before, identity_report.get("photo_level_similarity"))
+            if input_state["status"] == "already-matching":
+                print(
+                    f"[Retake] Giriş yüzü referans kişiye zaten fotoğraf düzeyinde benziyor (ArcFace {early_before:.3f}); "
+                    "küçük ama gerçek düzenlemeler kabul edilecek.",
+                    flush=True
+                )
+        input_matched = input_matched_mode(input_state, metadata)
+        small_change_rejections = 0
+
+        def noop_text(text: str) -> str:
+            if not input_matched:
+                return text
+            return text + " Giriş yüzü referans kişiye zaten fotoğraf düzeyinde benziyor; değiştirilecek kimlik farkı kalmamış olabilir."
+
+        def edit_ok(path) -> bool:
+            # Strict "meaningful change" gate, or a visible small edit when the
+            # input already shows the person. Rejections are counted so a
+            # resulting NoOpSwapError says which gate fired.
+            nonlocal small_change_rejections
+            accepted = edit_acceptable(measure_final_face_edit(target_path, path, metadata["faceBounds"]), input_matched)
+            if not accepted:
+                small_change_rejections += 1
+            return accepted
+
         identity_source_paths = weighted_identity_paths
         identity_source = identity_output
         identity_pool = "all-25"
@@ -1950,7 +2027,7 @@ def process_swap(
                         target_path, identity_source, appearance_output, path, metadata["faceBounds"],
                         detail_transfer_strength, metadata["targetSize"], shading, transplant, harmonize, report, beard
                     )
-                    if not measure_final_face_edit(target_path, path, metadata["faceBounds"])["meaningful"]:
+                    if not edit_ok(path):
                         continue
                 except NoOpSwapError:
                     # An unchanged neural pass must not prevent the independent
@@ -1978,13 +2055,14 @@ def process_swap(
                 except Exception as error:
                     print(f"Gerçek referans dokusu adayı atlandı: {error}", flush=True)
                     continue
-                if not measure_final_face_edit(target_path, path, metadata["faceBounds"])["meaningful"]:
+                if not edit_ok(path):
                     continue
                 texture_blends.add(path)
                 blends.append((path, float(report.get("border", 0.0)), report.get("naturalness")))
                 labels.append(f"gerçek referans dokusu {harmonize:g}")
         if not blends:
-            raise NoOpSwapError('Yapay zekâ ve gerçek referans adaylarının hiçbirinde yeterli yüz içi değişim oluşmadı.')
+            raise NoOpSwapError(noop_text('Yapay zekâ ve gerçek referans adaylarının hiçbirinde yeterli yüz içi değişim oluşmadı.'),
+                                reason="small-change" if small_change_rejections else "unchanged")
         chosen_blend = choose_composite(facefusion_dir, centroid, blends, labels, measure=measure_identity)
         used_real_face = chosen_blend in transplanted
         used_lower_face = transplanted.get(chosen_blend) == "lower"
@@ -2175,7 +2253,7 @@ def process_swap(
         gate_failures: dict[int, str] = {}
         for idx, (_, candidate_path) in enumerate(rescue_candidates):
             try:
-                if not measure_final_face_edit(target_path, candidate_path, metadata['faceBounds'])['meaningful']:
+                if not edit_ok(candidate_path):
                     scores[idx] = None
                     continue
                 accepted_detail, detail_reason = check_detail_gate(target_path, candidate_path, metadata["faceBounds"])[:2]
@@ -2294,7 +2372,8 @@ def process_swap(
             used_full_face = True
             used_real_face = True
         if all(value is None for value in candidate_scores):
-            raise NoOpSwapError('Hiçbir aday kimlik, anlamlı değişim ve bölgesel fotoğraf ayrıntısı kontrollerinin tamamını geçemedi.')
+            raise NoOpSwapError(noop_text('Hiçbir aday kimlik, anlamlı değişim ve bölgesel fotoğraf ayrıntısı kontrollerinin tamamını geçemedi.'),
+                                reason="small-change" if small_change_rejections else "unchanged")
         if final_score is None and best_score < -0.99:
             raise IdentityVerificationError(
                 "Üretilen yüz ArcFace ile doğrulanamadı. Kimlik kontrolü olmadan güvenilir sonuç gösterilmiyor."
@@ -2418,7 +2497,7 @@ def process_swap(
                 if (merged_score is not None
                         and merged_score>=finish_floor
                         and check_detail_gate(target_path,merged_render,metadata["faceBounds"])[0]
-                        and measure_final_face_edit(target_path,merged_render,metadata["faceBounds"])["meaningful"]
+                        and edit_acceptable(measure_final_face_edit(target_path,merged_render,metadata["faceBounds"]),input_matched)
                         and finishing_visual_ok(merged_render)):
                     shutil.copyfile(merged_render,final_output)
                     print(f"Fotoğraf gerçekçiliği doğrulandı: {result_similarity:.3f} → {merged_score:.3f}.",flush=True)
@@ -2448,13 +2527,17 @@ def process_swap(
         flux_job = caches.get("managed_flux_job")
         flux_budget_spent = (flux_job is not None and flux_job.get("patience", 0) > 0
                              and flux_job.get("fruitless", 0) >= flux_job["patience"])
+        flux_withheld = False
         if flux_job is not None and nim_editors.get(flux_model) == 0 and (flux_budget_spent or not claim_flux_attempt(flux_job)):
             if flux_budget_spent and not flux_job.get("stop"):
                 flux_job["stop"] = "no-gain"
                 print(f"[NIM] FLUX: {flux_job['fruitless']} çalıştırma üst üste kazanım yok; bu işte durduruldu.", flush=True)
             nim_editors = {model: port for model, port in nim_editors.items() if model != flux_model}
+            flux_withheld = True
         flux_launched_here = flux_job is not None and nim_editors.get(flux_model) == 0
-        flux_status = "not-attempted" if flux_model in nim_editors else "not-configured"
+        # R40: a configured FLUX that this job stopped is not "not-configured"
+        # (a production report said so after 3 launches in the same job).
+        flux_status = withheld_flux_status(flux_model in nim_editors, flux_withheld, flux_budget_spent)
         flux_delta = None
         flux_detail_delta = None
         flux_strength = None
@@ -2506,7 +2589,7 @@ def process_swap(
                             continue
                         seen_payloads.add(fingerprint)
                         acceptable, reason = check_render_file(final_output, candidate, metadata["faceBounds"])
-                        if not acceptable or not check_detail_gate(target_path, candidate, metadata["faceBounds"])[0] or not measure_final_face_edit(target_path, candidate, metadata["faceBounds"])["meaningful"]:
+                        if not acceptable or not check_detail_gate(target_path, candidate, metadata["faceBounds"])[0] or not edit_acceptable(measure_final_face_edit(target_path, candidate, metadata["faceBounds"]), input_matched):
                             continue
                         if base_appearance is not None:
                             try:
@@ -2602,7 +2685,7 @@ def process_swap(
                             raise OSError("Portre adayı kaydedilemedi.")
                         if (check_render_file(final_output, candidate, bounds)[0]
                                 and check_detail_gate(target_path, candidate, bounds)[0]
-                                and measure_final_face_edit(target_path, candidate, bounds)["meaningful"]
+                                and edit_acceptable(measure_final_face_edit(target_path, candidate, bounds), input_matched)
                                 and finishing_visual_ok(candidate)):
                             candidates.append((candidate, strength))
                     # Batch ArcFace on immutable alternatives, all made from
@@ -2956,8 +3039,9 @@ def process_swap(
         # internal matte, not display opacity: browser canvas premultiplication
         # loses RGB precision at tiny alpha, causing colored contour lines.
         edit = measure_final_face_edit(target_path, final_output, metadata['faceBounds'])
-        if not edit['meaningful']:
-            raise NoOpSwapError('Son kompozisyonda anlamlı yüz içi değişim kalmadı; sonuç reddedildi.')
+        if not edit_acceptable(edit, input_matched):
+            raise NoOpSwapError(noop_text('Son kompozisyonda anlamlı yüz içi değişim kalmadı; sonuç reddedildi.'),
+                                reason="small-change" if edit.get("changed") else "unchanged")
         region_edits = regional_edit_statistics(target_path, final_output, metadata["faceBounds"])
         try:
             portrait_evidence, reference_appearance = reference_evidence_file(target_path, final_output, metadata['faceBounds'], metadata.get('targetLandmarks'), real_face)
@@ -3049,6 +3133,9 @@ def process_swap(
             "X-Retake-Upper-Seam-Border-Gain": "" if upper_seam_gain is None else f"{upper_seam_gain:.2f}",
             "X-Retake-Similarity": "" if result_similarity is None else f"{result_similarity:.4f}",
             "X-Retake-Similarity-Before": "" if before_similarity is None else f"{before_similarity:.4f}",
+            # R40: the input's own identity state, for the report and the UI.
+            "X-Retake-Input-Identity": ("reference-photo" if input_state.get("status") == "already-matching" and not input_matched
+                                        else str(input_state.get("status") or "unmeasured")),
             "X-Retake-Identity-Median-Similarity": str(identity_report.get("median_similarity", "")),
             "X-Retake-Identity-Photo-Level": str(identity_report.get("photo_level_similarity", "")),
             "X-Retake-Identity-Outliers": ",".join(str(index + 1) for index in outlier_indices),
@@ -3244,8 +3331,12 @@ def run_ultra_search(
                 # R38: in-job FLUX budget (patience set once the step plan is known).
                 "patience": 0, "fruitless": 0, "edits": 0, "useful": 0, "stop": ""}
     realism_job = {"timeouts": 0, "recovered": 0, "disabled": "", "seeds": {}, "duplicate_skips": 0}
+    # R40: the untouched input's identity state, measured once in the first
+    # process_swap and shared by every phase (search, refine, finalists).
+    input_state: dict[str, Any] = {}
     caches = {**(caches or {}), "identity_scores": score_cache,
-              "managed_flux_job": flux_job, "realism_job": realism_job}
+              "managed_flux_job": flux_job, "realism_job": realism_job,
+              "input_identity": input_state}
     pass_cache = caches.get("passes")
     cache_start = pass_cache.describe() if hasattr(pass_cache, "describe") else None
     scorer_start = dict(IDENTITY_SCORER.stats) if IDENTITY_SCORER is not None else None
@@ -3403,6 +3494,15 @@ def run_ultra_search(
         # Class names and fixed words only: never an exception message.
         key = reason if re.fullmatch(r"[A-Za-z][A-Za-z-]{0,39}", reason or "") else "error"
         unverified[key] = unverified.get(key, 0) + 1
+
+    input_announced = False
+
+    def announce_input_match() -> None:
+        # Tell the waiting person once, as soon as the first round measured it.
+        nonlocal input_announced
+        if not input_announced and input_matched_mode(input_state, metadata):
+            input_announced = True
+            phase("input-matched", 0, 0)
     for index, variation in enumerate(schedule):
         if not should_continue_ultra(completed, clock() - started, budget_seconds=depth.search_seconds):
             search_stop = "search-budget"
@@ -3429,11 +3529,13 @@ def run_ultra_search(
         except Exception as error:
             timing["search"].append(clock() - round_started)
             errors.append(error)
-            count_unverified(type(error).__name__)
+            count_unverified(getattr(error, "reason", "") if isinstance(error, NoOpSwapError) else type(error).__name__)
             print(f"[Ultra] Aday atlandı: {error}", flush=True)
+            announce_input_match()
             # The best already verified result remains usable.
             continue
         timing["search"].append(clock() - round_started)
+        announce_input_match()
         identity = verified_candidate_score(headers)
         if identity is None:
             count_unverified("detail-failed" if headers.get("X-Retake-Detail-Gate") not in (None, *DETAIL_GATE_OK)
@@ -3463,6 +3565,14 @@ def run_ultra_search(
         if best_headers is not None and adaptive_search_stop(best_headers, depth.name, completed, stale_rounds):
             search_stop = 'verified-convergence'
             print('[Ultra] Kimlik ve tüm görsel ölçümler yeterli; ek grid turu durduruldu.', flush=True)
+            break
+        if (best_headers is not None and input_matched_mode(input_state, metadata)
+                and input_matched_search_stop(best_headers, depth.name, completed, stale_rounds)):
+            # R40: the input already is the person and no verified variant
+            # moves identity measurably; more grid rounds measure nothing new.
+            search_stop = 'input-already-matching'
+            print('[Ultra] Giriş yüzü zaten referans düzeyinde ve hiçbir aday kimliği anlamlı değiştirmedi; '
+                  'kalan grid turları atlandı.', flush=True)
             break
 
     if best_result is None or best_headers is None:
@@ -3499,7 +3609,7 @@ def run_ultra_search(
                 # R38: consecutive steps without a gain or a near miss; the
                 # incumbent is a local optimum for this photo.
                 refine_stop = "plateau"
-                print(f"[Ultra] İnce ayar: {refine_patience.stale} adım üst üste kazanım yok; durduruldu.", flush=True)
+                print(f"[Ultra] İnce ayar: {refine_patience.attempts} adımda kazanım yok (verimsiz {refine_patience.fruitless}); durduruldu.", flush=True)
                 break
             params = planner.next()
             if params is None:
@@ -3624,6 +3734,13 @@ def run_ultra_search(
                 if depth.name == 'max' and max_realism_converged(best_headers,peak_identity,position+1,realism_stale):
                     realism_stop = 'verified-quality-convergence'
                     break
+                if (depth.name == 'max' and input_matched_mode(input_state, metadata)
+                        and input_matched_realism_converged(best_headers, peak_identity, position + 1, realism_stale)):
+                    # R40: an input that already is the person; all measured
+                    # naturalness checks are high and finalists stopped helping.
+                    realism_stop = 'input-matched-convergence'
+                    print('[Ultra] Giriş yüzü zaten referans düzeyinde; gerçekçilik finalistleri kazanım getirmedi, kalanlar atlandı.', flush=True)
+                    break
             except Exception as error:
                 # Realism is optional: preserve a previously verified result.
                 if flux_outcome == "not-attempted":
@@ -3644,14 +3761,23 @@ def run_ultra_search(
     extra_reasons = []
     extra_budget = ExtraSearchBudget()
     extra_stop = "not-needed"
-    if extra_search_reason(best_headers, depth.name):
+
+    def identity_noise() -> frozenset:
+        # R40: an input that already is the person owes no extra identity
+        # finalist for a gap to its own original within measurement noise.
+        if input_matched_mode(input_state, metadata) and input_matched_identity_met(best_headers):
+            return frozenset({"identity"})
+        return frozenset()
+    if extra_search_reason(best_headers, depth.name, exclude=identity_noise()):
         extra_stop = "complete"
         for _ in range(depth.extra_finalists):
             visual_turn = depth.name == "max" and extra_reasons[-2:] == ["identity", "identity"]
             exhausted = extra_budget.exhausted()
-            reason = extra_search_reason(best_headers, depth.name, visual_first=visual_turn, exclude=exhausted)
+            reason = extra_search_reason(best_headers, depth.name, visual_first=visual_turn,
+                                         exclude=frozenset(exhausted) | identity_noise())
             if not reason:
-                if exhausted and extra_search_reason(best_headers, depth.name, visual_first=visual_turn):
+                if exhausted and extra_search_reason(best_headers, depth.name, visual_first=visual_turn,
+                                                     exclude=identity_noise()):
                     extra_stop = "no-gain"
                     print("[Ultra] Ek arama: aynı nedenle art arda kazanım yok; kalan ek finalistler atlandı.", flush=True)
                 break
@@ -3911,7 +4037,7 @@ def run_ultra_search(
         **judge_result,
         "X-Retake-NVIDIA-Judge-Retry-Attempts": str(jury_retry_attempts),
         "X-Retake-NVIDIA-Judge-Runoff": jury_runoff,
-        "X-Retake-FLUX-Status": ("worker-error" if flux_job["failure"] and flux_outcome != "accepted" else flux_outcome),
+        "X-Retake-FLUX-Status": final_flux_status(flux_outcome, flux_job),
         "X-Retake-FLUX-Failure": flux_job["failure"],
         "X-Retake-FLUX-Error-Class": flux_job["error_class"],
         "X-Retake-FLUX-Retry": flux_job["retry"],
@@ -4009,7 +4135,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     done_stage = "Referans portresi · işlem tamamlandı" if direct else "Ultra · en iyi sonuç seçildi"
 
     def hold(remaining: float) -> None:
-        job["stage"] = "Ultra · kalite taraması tamamlandı, 7 dakika süresi doluyor"
+        job["stage"] = with_note("Ultra · kalite taraması tamamlandı, 7 dakika süresi doluyor")
         job["minimum_remaining_seconds"] = round(remaining, 1)
         # Actual inference has finished; mark 99% until requested minimum.
         job["step"] = job["total"] - 1
@@ -4018,24 +4144,33 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     def finalist() -> None:
         # No false ETA: the diffusion worker's duration is GPU-dependent
         # and not covered by the bounded 420-second candidate search.
-        job["stage"] = "Ultra · en iyi yüz için son fotogerçekçilik geçişi"
+        job["stage"] = with_note("Ultra · en iyi yüz için son fotogerçekçilik geçişi")
         job["step"] = job["total"] - 1
         job["stage_started"] = None
 
     def judging() -> None:
         route = "doğrudan NVIDIA" if judge_transport()[0] == "direct" else "Hafize"
-        job["stage"] = f"Ultra · NVIDIA görsel jürisi finalistleri karşılaştırıyor ({route})"
+        job["stage"] = with_note(f"Ultra · NVIDIA görsel jürisi finalistleri karşılaştırıyor ({route})")
         job["step"] = job["total"] - 1
         job["stage_started"] = None
 
+    def with_note(text: str) -> str:
+        return f"{text} · {job['note']}" if job.get("note") else text
+
     def phase(kind: str, index: int, total: int) -> None:
+        if kind == "input-matched":
+            # R40: a fact about the input, not a step: keep the current stage
+            # and add the note to every later progress line.
+            job["note"] = "giriş yüzü zaten referans kişisine benziyor, değişiklik küçük tutulacak"
+            job["stage"] = with_note(str(job.get("stage") or "Ultra"))
+            return
         # Long depths: say which finishing step runs, without a false ETA.
         labels = {
             "refine": "ince ayar — kazanan ayarın çevresi ölçülüyor",
             "realism": "fotogerçekçilik finalisti",
             "extra": "ek kimlik finalisti",
         }
-        job["stage"] = f"Ultra · {labels.get(kind, kind)} {index}/{max(index, total)}"
+        job["stage"] = with_note(f"Ultra · {labels.get(kind, kind)} {index}/{max(index, total)}")
         job["phase"] = kind
         job["step"] = job["total"] - 1
         job["stage_started"] = None
@@ -4056,7 +4191,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
             job["skipped"].add(step)
         job["step"] = step
         job["round"] = step // len(JOB_STAGES) + 1
-        job["stage"] = (
+        job["stage"] = with_note(
             ("Referans portresi · " if direct else f"Ultra {job['round']}/{len(ULTRA_VARIATIONS)} · ")
             + JOB_STAGES[step % len(JOB_STAGES)]
             + (" (önbellekten)" if cached else "")
@@ -4083,7 +4218,9 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         )
         close_stage(time.time())
         job["result"] = result
-        job["headers"] = headers
+        # R40: when the result was produced, so a report generated later (a
+        # recovered result after an engine update) can say how old it is.
+        job["headers"] = {**headers, "X-Retake-Finished-At": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         job["step"] = job["total"]
         job["minimum_remaining_seconds"] = 0.0
         job["stage"] = done_stage
@@ -4240,7 +4377,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout"
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Input-Identity, X-Retake-Finished-At"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")
@@ -4342,6 +4480,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "managed_flux2_diagnostics": managed_diagnostics(),
             "auto_update": auto_update_summary(),
             "step_budget": step_budget_summary(getattr(self.server, "step_history", None)),
+            # R40: inputs that already show the person keep small edits and
+            # end the search early instead of failing the change gate.
+            "input_identity_awareness": True,
             "identity_model": IDENTITY_MODEL,
             "identity_models": list(IDENTITY_MODELS),
             "identity_verifier": IDENTITY_VERIFIER_MODEL,

@@ -71,11 +71,18 @@ class StepPlan:
 
 
 class InJobPatience:
-    """Consecutive-no-gain counter for one step within one job."""
+    """Consecutive-no-gain counter for one step within one job.
+
+    A near miss (within REFINE_NEAR_MISS of the incumbent) used to pause the
+    counter entirely. R40: a production Max job ran all 8 refinements with 0
+    wins because steps on a flat identity plateau kept landing within 0.002;
+    two near misses now count as one fruitless step. A win resets both.
+    """
 
     def __init__(self, patience: int):
         self.patience = max(1, int(patience))
         self.stale = 0
+        self.near = 0
         self.attempts = 0
         self.wins = 0
 
@@ -84,12 +91,19 @@ class InJobPatience:
         if gained:
             self.wins += 1
             self.stale = 0
-        elif not near_miss:
+            self.near = 0
+        elif near_miss:
+            self.near += 1
+        else:
             self.stale += 1
 
     @property
+    def fruitless(self) -> int:
+        return self.stale + self.near // 2
+
+    @property
     def exhausted(self) -> bool:
-        return self.stale >= self.patience
+        return self.fruitless >= self.patience
 
 
 def _clean_outcomes(value: Any) -> list[list[int]]:

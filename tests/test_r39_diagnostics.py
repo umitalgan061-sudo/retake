@@ -70,7 +70,8 @@ class EyeAndNeckDiagnosisTest(unittest.TestCase):
         self.assertEqual(harmonize_neck(original, composite, bounds, mesh)[1], "skin-uncertain")
 
     def test_revision_and_exposed_headers(self):
-        self.assertEqual(srv.QUALITY_PIPELINE_REVISION, "portrait-quality-20261209-r39")
+        # The revision itself is pinned by the newest release's tests.
+        self.assertRegex(srv.QUALITY_PIPELINE_REVISION, r"^portrait-quality-\d{8}-r\d+$")
         self.assertEqual(srv.CALIBRATION_EPOCH, "portrait-quality-20261209-r34",
                          "R39 adds diagnostics only; the learned variant order is kept")
 

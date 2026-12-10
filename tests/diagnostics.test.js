@@ -76,8 +76,12 @@ test("result revision is not silently replaced by a newer connected motor", asyn
 test("diagnostic quality gaps use only verified numerical headers", async () => {
   const {summarizeQualityEvidence}=await import("../src/diagnostics.js");
   const report=summarizeQualityEvidence({"x-retake-similarity":".832","x-retake-ultra-peak-identity":".835","x-retake-identity-aspiration":".87","x-retake-detail-gate":"passed"});
-  assert.match(report,/arama zirvesinden fark 0,30 puan/);
-  assert.match(report,/arama hedefinden fark -3,80 puan/);
+  assert.match(report,/arama zirvesinin 0,30 puan altında/);
+  assert.match(report,/arama hedefinin 3,80 puan altında/);
+  // R40: the direction is spelled out, never a signed "difference".
+  const above=summarizeQualityEvidence({"x-retake-similarity":".8865","x-retake-ultra-peak-identity":".8901","x-retake-identity-aspiration":".8809"});
+  assert.match(above,/arama zirvesinin 0,36 puan altında/);
+  assert.match(above,/arama hedefinin 0,56 puan üstünde/);
   assert.equal(summarizeQualityEvidence({"x-retake-similarity":"","x-retake-ultra-peak-identity":"nan"}),"");
 });
 
@@ -247,7 +251,8 @@ test("R39 input assessment flags risks, never forecasts a score", async () => {
   mesh[234] = { x: 0.3, y: 0.5 }; mesh[454] = { x: 0.7, y: 0.5 }; mesh[1] = { x: 0.5, y: 0.52 };
   assert.equal(estimateYawFromMesh(mesh), 0);
   mesh[1] = { x: 0.6, y: 0.52 };
-  assert.equal(estimateYawFromMesh(mesh), 30);
+  // R40: tan, not sin (offset 0.5 is 27°, not 30°).
+  assert.equal(estimateYawFromMesh(mesh), 27);
   assert.equal(estimateYawFromMesh(mesh.slice(0, 10)), null);
 });
 

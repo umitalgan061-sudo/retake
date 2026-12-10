@@ -197,3 +197,61 @@ sonra anlaşılıyordu.
   `browser-input-assessment` olarak da görünür.
 - Kalite sürümü r39. `CALIBRATION_EPOCH` r34'te kalır, çünkü sıralama
   ölçüsü değişmedi.
+
+## R40 (2026-12-10) — giriş yüzü zaten kişiyse küçük düzenleme kabul, arama erken biter
+
+Kaynak: bir Max raporu (sonuç r38 motorunda üretildi). Gece, 78×106 px,
+yana dönük bir yüz. Orijinal yüz ArcFace ile 0,8809 ölçüldü. Referansların
+kendi fotoğraf düzeyi 0,8925, yeterlilik eşiği 0,8725. Yani giriş yüzü
+referans kişiye zaten kendi fotoğrafları kadar benziyordu. Bir yüzü kendi
+kimliğiyle değiştirmek az piksel değiştirir. Bu yüzden 24 arama turunun 8'i
+"anlamlı değişim" kapısına takıldı (`NoOpSwapError`). 38 dakika yalnızca
++0,0056 kosinüs getirdi; sonuç girişin neredeyse aynısıydı (yüz içi
+değişim %4,3).
+
+- **Giriş kimliği bir kez ölçülür** (`X-Retake-Input-Identity`): işin ilk
+  turunda, sonradaki "orijinal" puanıyla aynı görünür kırpımda. İş içi
+  önbellek sayesinde ek ölçüm yalnız bir kezdir. Sonuçlar:
+  `already-matching` (orijinal ≥ yeterlilik eşiği, bir sonucun başarılı
+  sayıldığı eşiğin aynısı), `below-level`, `unmeasured`, `reference-photo`
+  (hedef referans bankasındaki bir fotoğraf veya öz-test).
+- **Küçük ama gerçek düzenleme kabul edilir:** Giriş zaten kişiyse "anlamlı
+  değişim" kapısı (yüz çekirdeğinin %3'ü 8+ seviye ve ortalama 1,5) yerine
+  görünürlük kapısı uygulanır (%0,2 veya ortalama 0,5). Hiç değişmeyen yüz
+  yine reddedilir; diğer kişilerde, öz-testte ve bankadaki fotoğraflarda
+  kesin kapı aynen kalır.
+- **Arama erken biter** (deep/max): En az 6 doğrulanmış tur ve 3 durgun tur
+  sonunda hiçbir aday kimliği ±0,010'dan fazla değiştirmediyse ve en iyi aday
+  doğal görünüyorsa (doğallık ≥ 85, her kontrol ≥ 70), kalan turlar atlanır
+  (`input-already-matching`). Gerçek bir kazanç veya kayıp aramayı sürdürür.
+- **Gerçekçilik finalistleri:** Böyle bir girişte ayrıntı ve referans görünüm
+  puanları çoğunlukla ölçülemiyordu, bu yüzden max yakınsama kuralı hiç
+  tetiklenmiyor ve 6 finalistin hepsi çalışıyordu. Artık beş doğallık
+  kontrolü ≥ 85 ve doğallık ≥ 92 iken 3 deneme / 2 durgun deneme sonunda
+  durur (`input-matched-convergence`). Kimlik korumaları değişmedi.
+- **Ek kimlik finalisti:** Orijinalin kendi puanına gürültü içinde (0,010)
+  kalan fark için ek kimlik araması yapılmaz.
+- **Bekleyen kişiye söylenir:** İş sürerken ilerleme satırına "giriş yüzü
+  zaten referans kişisine benziyor" notu eklenir. Sonuç panelinde ve raporda
+  ölçülen sayılarla açıklanır.
+- **Boşa giden tur adları:** `NoOpSwapError` yerine hangi kapının reddettiği
+  yazılır: `small-change` (gerçek değişim, eşiğin altında) veya `unchanged`
+  (yüz hiç değişmedi: algılama veya model sorunu).
+- **FLUX durumu:** Aynı işte 3 kez çalışıp bütçe nedeniyle durdurulan FLUX
+  "yapılandırılmadı" diye raporlanıyordu. Artık `budget-stopped`.
+- **İnce ayar:** 8 adımda 0 kazanç; adımlar düz bir kimlik platosunda
+  0,002 içinde kaldığı için sabır hiç dolmuyordu. İki yakın ıska artık bir
+  verimsiz adım sayılır.
+- **Tarayıcı baş açısı:** R39 değerlendirmesi, motorun 3B şekil uyumunun
+  -30° ölçtüğü başı "profil" (≥ 40°) saydı. Burun ucunun yanak çizgisindeki
+  kayması sin değil tan gibi büyür. Artık yüz ağının derinliğiyle iki göz
+  köşesi çiftinden 3B yatay eksen kullanılır; derinlik yoksa 2B tahmin `atan`
+  ile yapılır. Not: rapordaki "baş açısı" şekil planının referans pozuna
+  göredir; referanslar önden çekilmişse mutlak açıyla aynıdır.
+- **Rapor:** Sonucun üretildiği zaman (`X-Retake-Finished-At`) ve rapordan
+  ne kadar önce olduğu yazılır. Sonuç eski sürümle üretildiyse yeni sürümün
+  tanılarının raporda olmadığı açıkça belirtilir. "Arama zirvesinden fark"
+  yerine yön yazılır ("zirvenin 0,36 puan altında", "hedefin 0,56 puan
+  üstünde").
+- Kalite sürümü r40. `CALIBRATION_EPOCH` r34'te kalır: hangi adayların
+  sayıldığı değişti, öğrenilen sıranın ölçtüğü şey değişmedi.

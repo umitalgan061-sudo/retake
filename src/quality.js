@@ -136,6 +136,7 @@ export function describeFluxStatus(value) {
     "worker-error": "FLUX.2 · yerel düzenleme hatası",
     "finalist-error": "FLUX.2 · finalist aşaması tamamlanamadı",
     "not-attempted": "FLUX.2 · bu işlemde denenmedi",
+    "budget-stopped": "FLUX.2 · kazanım getirmediği için bu işte durduruldu",
     "not-configured": "FLUX.2 · yapılandırılmadı"
   })[value] || "";
 }
@@ -413,7 +414,15 @@ export const INPUT_TINY_FACE_PX = 96;
 export const INPUT_TURNED_DEGREES = 25;
 export const INPUT_PROFILE_DEGREES = 40;
 
-/** Approximate head turn from the 2D FaceLandmarker mesh (normalized points). */
+/**
+ * Approximate head turn from the 2D FaceLandmarker mesh (normalized points).
+ *
+ * The cheek points 234/454 sit near ±90° on the head, so the nose tip's
+ * offset along the cheek-to-cheek line grows like tan(yaw), not sin(yaw).
+ * R40: the R39 asin version read a head the engine's 3D fit measured at -30°
+ * as a "profile" (≥40°) in a production report. Prefer
+ * estimateYawFromShape3d, which uses the mesh depth; this is the fallback.
+ */
 export function estimateYawFromMesh(mesh, width = 1, height = 1) {
   if (!Array.isArray(mesh) || mesh.length < 468) return null;
   const pick = (index) => {
@@ -424,10 +433,31 @@ export function estimateYawFromMesh(mesh, width = 1, height = 1) {
   if (!left || !right || !nose) return null;
   const span = Math.hypot(right.x - left.x, right.y - left.y);
   if (!(span > 1e-6)) return null;
-  // Position of the nose tip along the cheek-to-cheek line, -1..1.
+  // Position of the nose tip along the cheek-to-cheek line (0 = frontal).
   const along = ((nose.x - left.x) * (right.x - left.x) + (nose.y - left.y) * (right.y - left.y)) / (span * span);
-  const offset = Math.max(-1, Math.min(1, 2 * along - 1));
-  return Math.round(Math.asin(offset) * 180 / Math.PI);
+  const offset = Math.max(-3, Math.min(3, 2 * along - 1));
+  return Math.round(Math.atan(offset) * 180 / Math.PI);
+}
+
+/**
+ * Head turn from the pose-free 3D sample (face-shape.js shapeSampleFromMesh:
+ * pixel x/y, depth z on the x scale). The outer and inner eye-corner pairs
+ * (rigid points 33/263 and 133/362) give the face's left-right axis in 3D;
+ * its depth component is the turn. Null without real depth, so the caller
+ * can fall back to the 2D estimate instead of reading a flat mesh as frontal.
+ */
+export function estimateYawFromShape3d(sample) {
+  const rigid = sample?.rigid;
+  if (!Array.isArray(rigid) || rigid.length < 4) return null;
+  const [outerRight, innerRight, outerLeft, innerLeft] = rigid;
+  const points = [outerRight, innerRight, outerLeft, innerLeft];
+  if (points.some((point) => !Array.isArray(point) || point.length < 3 || point.some((value) => !Number.isFinite(value)))) return null;
+  if (rigid.every((point) => !Array.isArray(point) || point[2] === 0)) return null;
+  const axis = [0, 1, 2].map((k) => (outerLeft[k] - outerRight[k]) + (innerLeft[k] - innerRight[k]));
+  const planar = Math.hypot(axis[0], axis[1]);
+  if (!(Math.hypot(planar, axis[2]) > 1e-6)) return null;
+  // Roll lives in the image plane (x/y); only the depth split is the turn.
+  return Math.round(Math.atan2(axis[2], planar) * 180 / Math.PI);
 }
 
 /** {level: "ok"|"limited"|"hard", reasons: [...], text} for a selected face. */
@@ -459,6 +489,24 @@ export function assessInputDifficulty({ faceWidth, faceHeight, yaw = null, meshF
       ? "Kimlik benzerliği ve ince ayrıntı bu fotoğrafta sınırlı kalabilir; daha uzun derinlik bu sınırı aşmayabilir. Daha yakın ve daha önden çekilmiş bir fotoğraf genellikle daha iyi sonuç verir."
       : "Sonuç iyi olabilir, ama ince ayrıntı sınırlı kalabilir.");
   return { level, reasons, text };
+}
+
+/**
+ * R40: the untouched input's identity state (engine X-Retake-Input-Identity).
+ * "already-matching": the original already reached the person's photo level
+ * (the same threshold a result needs), so a small edit was the right answer.
+ */
+export function describeInputIdentity(status, before = null, photoLevel = null) {
+  if (status === "reference-photo") {
+    return "Giriş fotoğrafı referans bankasında da var; küçük değişim istisnası uygulanmadı.";
+  }
+  if (status !== "already-matching") return "";
+  const value = parseSimilarity(before);
+  const level = parseSimilarity(photoLevel);
+  const threshold = level !== null && level >= 0.4 && level <= 0.99 ? Math.min(0.92, level - 0.02) : null;
+  const cosine = (number) => number.toFixed(4).replace(".", ",");
+  const numbers = value !== null && threshold !== null ? ` (orijinal ${cosine(value)} ≥ eşik ${cosine(threshold)}, kosinüs)` : "";
+  return `Giriş yüzü referans kişiye zaten kendi fotoğrafları düzeyinde benziyordu${numbers}; yüzdeki değişiklik bu yüzden bilerek küçük tutuldu.`;
 }
 
 /** R39 engine diagnostics: which seam channel and which tone shift. */

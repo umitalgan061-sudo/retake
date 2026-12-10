@@ -463,6 +463,108 @@ def max_realism_converged(headers, peak, attempts, stale_attempts):
             and min(checks.values())>=85 and natural is not None and natural>=92
             and detail is not None and detail>=.85 and appearance is not None and appearance>=.80)
 
+# R40: an input that already shows the person. Production Max report: the
+# original face measured ArcFace 0.8809 against a photo level of 0.8925
+# (sufficiency 0.8725), i.e. it already looked like the references as much as
+# their own photos do. The swap of a face with its own identity changes few
+# pixels, so 8 of 24 rounds were rejected by the "meaningful change" gate
+# (NoOpSwapError) and 38 minutes bought +0.0056 cosine. For such an input a
+# small edit is the correct answer, not a failure, and a long search measures
+# nothing new.
+INPUT_IDENTITY_STATES = ("already-matching", "below-level", "unmeasured", "reference-photo")
+INPUT_MATCHED_MIN_ROUNDS = 6      # verified rounds before an early stop
+INPUT_MATCHED_STALE_ROUNDS = 3    # rounds without a new winner or peak
+INPUT_MATCHED_GAIN = 0.010        # |cosine change| that counts as no identity change
+INPUT_MATCHED_NATURALNESS = 85.0  # the kept candidate must already look natural
+INPUT_MATCHED_MIN_CHECK = 70.0
+
+
+def input_identity_status(before: Any, photo_level: Any) -> str:
+    """Whether the untouched input already reaches the person's photo level.
+
+    Uses the same threshold that counts a *result* as sufficient, so an input
+    meeting it is, by the engine's own definition, already a success on
+    identity. Missing or invalid measurements are "unmeasured", never a match.
+    """
+    threshold = sufficiency_from_level(photo_level)
+    if isinstance(before, bool):
+        return "unmeasured"
+    try:
+        value = float(before)
+    except (TypeError, ValueError):
+        return "unmeasured"
+    if threshold is None or not math.isfinite(value) or not -1.0 <= value <= 1.0:
+        return "unmeasured"
+    return "already-matching" if value >= threshold else "below-level"
+
+
+def input_matched_mode(state: Any, metadata: Any) -> bool:
+    """The relaxed small-edit rules apply only to a measured match that is not
+    the self-test benchmark or a photo taken from the reference bank itself:
+    there a real transfer is the point and the strict gate stays."""
+    if not isinstance(state, dict) or state.get("status") != "already-matching":
+        return False
+    if isinstance(metadata, dict) and (metadata.get("selfTest") is True
+                                       or type(metadata.get("exactReferenceIndex")) is int):
+        return False
+    return True
+
+
+def _natural_enough(headers) -> bool:
+    natural = naturalness_from_headers(headers)
+    checks = naturalness_checks(headers)
+    return (natural is not None and natural >= INPUT_MATCHED_NATURALNESS
+            and bool(checks) and min(checks.values()) >= INPUT_MATCHED_MIN_CHECK)
+
+
+def input_matched_identity_met(headers) -> bool:
+    """For an input that already is the person, the original's own cosine is
+    met within measurement noise: no extra identity finalist is owed."""
+    score = verified_candidate_score(headers) if headers else None
+    before = _header_cosine(headers, "X-Retake-Similarity-Before") if headers else None
+    return score is not None and before is not None and score >= before - INPUT_MATCHED_GAIN
+
+
+def input_matched_search_stop(headers, depth_name, completed, stale_rounds):
+    """Stop a deep/max grid early when the input already matches and no
+    verified candidate changes identity measurably, either way.
+
+    A real gain (≥ +0.010) keeps searching to exploit it; a real loss keeps
+    searching for a variant that preserves the person; an unnatural best
+    keeps searching for a more natural one.
+    """
+    if depth_name not in ("deep", "max") or completed < INPUT_MATCHED_MIN_ROUNDS:
+        return False
+    if stale_rounds < INPUT_MATCHED_STALE_ROUNDS:
+        return False
+    if verified_candidate_score(headers) is None or not is_identity_sufficient(headers):
+        return False
+    gain = identity_gain(headers)
+    if gain is None or abs(gain) >= INPUT_MATCHED_GAIN:
+        return False
+    return _natural_enough(headers)
+
+
+def input_matched_realism_converged(headers, peak, attempts, stale_attempts):
+    """max_realism_converged for an input that already matches.
+
+    The detail and reference-appearance scores measure a transfer towards the
+    references; for a face that already is the person they are often
+    unmeasurable (soft original detail, small face), which made the normal
+    rule unreachable and ran every finalist. All five measured naturalness
+    checks must still be high, and the identity guards are unchanged.
+    """
+    if attempts < 3 or stale_attempts < 2 or headers.get("X-Retake-Realism") != "on":
+        return False
+    if (not max_peak_acceptable(headers, peak) or not is_identity_sufficient(headers)
+            or not input_matched_identity_met(headers)):
+        return False
+    checks = naturalness_checks(headers)
+    natural = naturalness_from_headers(headers)
+    return (set(checks) == {"border", "tone", "grain", "detail", "light"}
+            and min(checks.values()) >= 85 and natural is not None and natural >= 92)
+
+
 def extra_search_reason(headers, depth_name, *, visual_first=False, exclude=frozenset()):
     """Aspirations schedule work; they never override candidate acceptance.
 

@@ -79,6 +79,8 @@ import {
   similarityScore,
   assessInputDifficulty,
   estimateYawFromMesh,
+  estimateYawFromShape3d,
+  describeInputIdentity,
 } from "./src/quality.js";
 import {
   fetchCachedReference,
@@ -705,7 +707,10 @@ function currentInputAssessment() {
   if (!face || !image?.naturalWidth) return null;
   const width = face.width * image.naturalWidth;
   const height = face.height * image.naturalHeight;
-  const yaw = face.mesh ? estimateYawFromMesh(face.mesh, image.naturalWidth, image.naturalHeight) : null;
+  // R40: the 3D eye axis (mesh depth) first, as the engine's 3D shape fit
+  // does; the 2D nose estimate only when the sample carries no depth.
+  const yaw = estimateYawFromShape3d(face.shape3d)
+    ?? (face.mesh ? estimateYawFromMesh(face.mesh, image.naturalWidth, image.naturalHeight) : null);
   return assessInputDifficulty({ faceWidth: width, faceHeight: height, yaw, meshFound: Boolean(face.mesh) });
 }
 
@@ -812,6 +817,7 @@ function selectResult(index) {
   elements.outputStatus.textContent = item.label;
   const quality = [
     describeSimilarity(item.similarity, item.before, item.referenceMedian),
+    describeInputIdentity(item.diagnostics?.["x-retake-input-identity"], item.before, item.diagnostics?.["x-retake-identity-photo-level"]),
     describeNaturalness(item.naturalness),
     item.identityModel ? "kimlik modeli: " + ({ hyperswap_1b_256: "HyperSwap 1b", alphaface_256: "AlphaFace" }[item.identityModel] || item.identityModel) : "",
     item.shapeTwin === "applied" ? "yüz şekli (çene hattı) referans kişiye uyarlandı" : item.shapeTwin === "kept-unshaped" ? "yüz şekli uyarlaması benzerliği düşürdüğü için uygulanmadı" : "",

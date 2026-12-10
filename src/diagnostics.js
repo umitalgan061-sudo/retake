@@ -1,7 +1,7 @@
 // Diagnostics report (v26): one text the person can paste into a chat so the
 // engine can be tuned for their PC. It holds measurements only — never an
 // image, a file name, a folder path, a token or a pairing code.
-import { describeSeamAndTone } from "./quality.js";
+import { describeSeamAndTone, describeInputIdentity } from "./quality.js";
 
 const HEALTH_KEYS = Object.freeze([
   "engine", "version", "model", "ultra_rounds", "ultra_min_seconds", "quality_depths",
@@ -10,11 +10,11 @@ const HEALTH_KEYS = Object.freeze([
   "realism", "personal_model", "personal_model_mode", "personal_model_independently_validated", "cuda", "ultra_learning", "self_test_benchmark",
   "neck_harmonization", "last_job_cleanup", "quality_revision", "regional_edit_evidence",
   "lower_face_texture_evidence", "native_input_recovery", "reference_appearance_tiebreak",
-  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates", "auto_update", "step_budget"
+  "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates", "auto_update", "step_budget", "input_identity_awareness"
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261209-r39";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261210-r40";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -155,7 +155,13 @@ export function describeStepBudget(headers) {
 }
 
 export function describeUnverifiedRounds(value) {
-  const names = {"detail-failed": "ayrıntı kapısı", "unmeasured": "kimlik ölçülemedi", "error": "hata"};
+  const names = {
+    "detail-failed": "ayrıntı kapısı", "unmeasured": "kimlik ölçülemedi", "error": "hata",
+    // R40: which change gate rejected the round (older engines: NoOpSwapError).
+    "small-change": "yüz değişimi anlamlı eşiğin altında (yüz zaten referans kişiye benziyor olabilir)",
+    "unchanged": "yüz hiç değişmedi (yüz algılama veya model sorunu olabilir)",
+    "NoOpSwapError": "anlamlı yüz değişimi oluşmadı"
+  };
   const parts = [];
   for (const item of String(value || "").split(",").slice(0, 8)) {
     const match = /^([A-Za-z][A-Za-z-]{0,39}):(\d{1,3})$/.exec(item);
@@ -196,10 +202,14 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const searchStop = headers["x-retake-ultra-search-stop"];
   if (searchStop === "verified-convergence") lines.push("Arama: kimlik ve görsel eşikler sağlandı; yakınsama ile durduruldu.");
+  else if (searchStop === "input-already-matching") lines.push("Arama: giriş yüzü zaten referans düzeyindeydi ve hiçbir aday kimliği anlamlı değiştirmedi; kalan turlar atlandı.");
   else if (searchStop === "grid-complete") lines.push("Arama: planlanan varyasyonlar tamamlandı.");
   else if (searchStop === "search-budget") lines.push("Arama: yeni tur başlatma süresi doldu.");
   else if (searchStop === "grid-or-budget") lines.push("Arama: varyasyon listesi veya süre bütçesi tamamlandı.");
   if (headers["x-retake-identity-sufficient"] === "no") lines.push("Kimlik: seçilen aday arama hedefinin altında kaldı.");
+  const inputIdentity = describeInputIdentity(headers["x-retake-input-identity"], headers["x-retake-similarity-before"],
+    headers["x-retake-identity-photo-level"]);
+  if (inputIdentity) lines.push(inputIdentity);
   const fluxFailure = {
     "gpu-memory": "yetersiz GPU belleği", "windows-native-crash": "Windows işlem çökmesi",
     "dependency": "eksik veya yüklenemeyen bağımlılık", "cuda-runtime": "CUDA çalışma hatası",
@@ -246,7 +256,9 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
     lines.push(`Gerçekçilik süreci: ${timeouts} zaman aşımı · ${recovered} kurtarılan aday · ${skipped} tekrar atlandı.`);
   }
   const realismStop = headers["x-retake-ultra-realism-stop"];
-  if (realismStop === "worker-launch-error") {
+  if (realismStop === "input-matched-convergence") {
+    lines.push("Gerçekçilik: giriş yüzü zaten referans düzeyindeydi; ölçülen beş görsel kontrol yüksekti ve son finalistler kazanım getirmedi, kalanlar atlandı.");
+  } else if (realismStop === "worker-launch-error") {
     lines.push("Yerel gerçekçilik süreci başlatılamadı. İş diğer adaylarla sürdü.");
   } else if (realismStop === "worker-crash") {
     lines.push("Yerel gerçekçilik süreci rapor üretemeden kapandı. İş diğer adaylarla sürdü.");
@@ -267,7 +279,14 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const currentRevision = validQualityRevision(health?.quality_revision);
   lines.push(`Sonucu üreten kalite sürümü: ${resultRevision || "doğrulanamadı (eski motor veya sonuç)"}`);
   if (currentRevision) lines.push(`Şu an bağlı motorun kalite sürümü: ${currentRevision}`);
-  if (resultRevision && currentRevision && resultRevision !== currentRevision) lines.push("Not: Sonuç farklı bir motor sürümünde üretildi; güncel motor durumu bu sonucun kanıtı değildir.");
+  if (resultRevision && currentRevision && resultRevision !== currentRevision) {
+    lines.push("Not: Sonuç farklı bir motor sürümünde üretildi; güncel motor durumu bu sonucun kanıtı değildir.");
+    if (revisionOrder(resultRevision) < revisionOrder(currentRevision)) {
+      lines.push("Bu sonuç eski sürümle üretildiği için yeni sürümün tanıları raporda yok; görmek için fotoğrafı güncel motorla yeniden işleyin.");
+    }
+  }
+  const finished = describeResultAge(headers["x-retake-finished-at"], createdAt);
+  if (finished) lines.push(finished);
   lines.push("", "Sonuç ölçümleri:");
   for (const [name, value] of Object.entries(headers)) {
     if (SECRET_NAME.test(name)) continue;
@@ -281,6 +300,25 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   return lines.join("\n");
 }
 
+
+function revisionOrder(revision) {
+  const match = /(\d{8})-r(\d+)$/.exec(revision || "");
+  return match ? Number(match[1]) * 10000 + Number(match[2]) : -1;
+}
+
+/** R40: when the engine finished the result, and how long before the report. */
+export function describeResultAge(value, createdAt = new Date()) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return "";
+  const finished = Date.parse(value);
+  const reported = createdAt instanceof Date ? createdAt.getTime() : NaN;
+  if (!Number.isFinite(finished)) return "";
+  let age = "";
+  if (Number.isFinite(reported) && reported - finished >= 30 * 60 * 1000) {
+    const hours = (reported - finished) / 3600000;
+    age = hours >= 24 ? ` (rapordan ${Math.floor(hours / 24)} gün önce)` : ` (rapordan ${hours >= 1 ? Math.round(hours) + " saat" : Math.round(hours * 60) + " dk"} önce)`;
+  }
+  return `Sonucun üretildiği zaman: ${value}${age}`;
+}
 
 export function validQualityRevision(value) {
   return typeof value === "string" && /^portrait-quality-\d{8}-r\d{1,4}$/.test(value) ? value : null;
@@ -310,9 +348,9 @@ export function summarizeQualityEvidence(headers) {
   const points=value=>(100*value).toFixed(2).replace(".",",");
   const rows=[];
   if(final!==null&&peak!==null&&peak>=final-.0001)
-    rows.push("arama zirvesinden fark "+points(Math.max(0,peak-final))+" puan");
+    rows.push(peak-final<.00005?"arama zirvesiyle aynı":"arama zirvesinin "+points(peak-final)+" puan altında");
   if(final!==null&&goal!==null)
-    rows.push("arama hedefinden fark "+points(final-goal)+" puan");
+    rows.push(Math.abs(final-goal)<.00005?"arama hedefinde":"arama hedefinin "+points(Math.abs(final-goal))+" puan "+(final>goal?"üstünde":"altında"));
   if(headers["x-retake-detail-gate"]==="passed")rows.push("motor ayrıntı kontrolü geçti");
   if(headers["x-retake-identity-pixel-scope"]==="visible-engine-crop")rows.push("kimlik doğrulaması görünür motor kırpımında yapıldı (tarayıcı ölçeklemesi öncesi)");
   if(headers["x-retake-nim-editor"]==="retake-local/flux2-klein-4b"&&headers["x-retake-flux-status"]==="accepted")

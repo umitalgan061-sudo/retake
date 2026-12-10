@@ -909,6 +909,74 @@ class CachedPipelineTest(unittest.TestCase):
         self.assertIsNotNone(srv.score_from_headers(headers))
 
 
+    # R40: an input that already shows the person. The fake swap below makes a
+    # real but small change (a 28 px disk, 12 levels darker) that the
+    # pipeline's tone harmonisation mostly absorbs: below the "meaningful"
+    # gate (3% of the core moved by 8+ levels), above the "visible" one.
+    def subtle_facefusion(self, facefusion_dir, target_path, sources, output, model, boost, weight):
+        self.facefusion_calls.append((model, weight))
+        image = cv2.imread(str(target_path)).astype(np.int16)
+        yy, xx = np.mgrid[:image.shape[0], :image.shape[1]]
+        image[(xx - 195) ** 2 + (yy - 255) ** 2 <= 28 ** 2] -= 12
+        cv2.imwrite(str(output), np.clip(image, 0, 255).astype(np.uint8))
+        return boost
+
+    def run_input_case(self, original_score, extra_metadata=None, photo_level=0.89, swap=None):
+        def report(facefusion_dir, reference_paths):
+            self.arcface_calls += 1
+            return {"ok": True, "median_similarity": 0.8, "outlier_indices": [], "outlier_files": [],
+                    "centroid": [1.0, 0.0], "photo_level_similarity": photo_level}
+
+        def scores(facefusion_dir, centroid, probes):
+            return [original_score if path.name == "target.png" else 0.90 for path in probes]
+
+        with patch.object(self, "fake_arcface", report), patch.object(self, "fake_score", scores), \
+                patch.object(self, "fake_facefusion", swap or self.subtle_facefusion):
+            return self.run_swap(0, [], extra_metadata=extra_metadata)
+
+    def test_r40_small_real_edit_is_delivered_when_the_input_already_matches(self):
+        headers = self.run_input_case(0.90)
+        self.assertEqual(headers["X-Retake-Input-Identity"], "already-matching")
+        changed = float(headers["X-Retake-Face-Changed-Ratio"])
+        self.assertGreater(changed, 0.002)
+        self.assertLess(changed, 0.03, "the fixture must stay below the strict meaningful gate")
+
+    def test_r40_the_same_small_edit_is_still_refused_for_another_person(self):
+        with self.assertRaises(srv.NoOpSwapError) as raised:
+            self.run_input_case(0.50)
+        self.assertEqual(raised.exception.reason, "small-change")
+        self.assertNotIn("zaten fotoğraf düzeyinde", str(raised.exception))
+
+    def test_r40_without_a_photo_level_the_strict_gate_stays(self):
+        with self.assertRaises(srv.NoOpSwapError):
+            self.run_input_case(0.90, photo_level=None)
+
+    def test_r40_self_test_and_bank_photos_keep_the_strict_gate(self):
+        for metadata in ({"exactReferenceIndex": 0, "selfTest": True}, {"exactReferenceIndex": 0}):
+            with self.subTest(metadata=metadata), self.assertRaises(srv.NoOpSwapError):
+                self.run_input_case(0.90, extra_metadata=metadata)
+        from tools.retake_cache import PassCache
+        self.caches = {**self.caches, "passes": PassCache()}  # drop the subtle passes cached above
+        headers = self.run_input_case(0.90, extra_metadata={"exactReferenceIndex": 0}, swap=self.fake_facefusion)
+        self.assertEqual(headers["X-Retake-Input-Identity"], "reference-photo")
+
+    def test_r40_the_input_is_measured_once_per_job(self):
+        from tools.retake_cache import IdentityScoreCache
+        measured = []
+
+        def scores(facefusion_dir, centroid, probes):
+            measured.extend(path.name for path in probes)
+            return [0.90 for _ in probes]
+
+        state = {}
+        with patch.object(self, "fake_score", scores):
+            self.caches = {**self.caches, "identity_scores": IdentityScoreCache(), "input_identity": state}
+            self.run_swap(0, [])
+            self.run_swap(1, [])
+        self.assertEqual(measured.count("target.png"), 1, "cached across the job")
+        self.assertIn(state["status"], ("below-level", "unmeasured"))
+
+
 class RemainingTimeTest(unittest.TestCase):
     def test_24_round_eta_stops_at_search_deadline_not_all_24_rounds(self):
         from tools.retake_cache import StageTimings

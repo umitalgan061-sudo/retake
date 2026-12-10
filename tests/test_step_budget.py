@@ -105,10 +105,12 @@ class UltraStepBudgetTest(unittest.TestCase):
         self.assertEqual(headers["X-Retake-Ultra-Refinements"], "0/4")
         self.assertEqual(headers["X-Retake-Ultra-Refine-Stop"], "plateau")
 
-    def test_near_misses_keep_refining_to_the_budget(self):
+    def test_near_misses_count_half_toward_the_plateau(self):
+        # R40: two near misses are one fruitless step (patience 4 -> 8 steps).
         headers, calls = self.run_max(.8395)
-        self.assertEqual(len(calls), srv.ultra_depth("max").refinements)
-        self.assertEqual(headers["X-Retake-Ultra-Refine-Stop"], "budget")
+        self.assertEqual(len(calls), 8)
+        self.assertEqual(headers["X-Retake-Ultra-Refinements"], "0/8")
+        self.assertEqual(headers["X-Retake-Ultra-Refine-Stop"], "plateau")
 
     def test_learned_probe_budget_and_job_is_recorded(self):
         bank = srv.bank_key(request("max")[1], [1] * 25)

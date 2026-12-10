@@ -11,6 +11,15 @@ NOOP_MAX_CHANGED_PIXEL_RATIO = 0.001
 NOOP_MAX_MEAN_ABS_DELTA = 0.5
 NOOP_MAX_P95_ABS_DELTA = 2.0
 
+# "Meaningful" final edit: at least 3% of the face core moved by 8+ levels
+# and a mean change of 1.5. It stops an almost untouched face from winning on
+# a high ArcFace score. R40: when the input already shows the person, a small
+# but real edit is the correct result; it only has to be visible at all.
+MEANINGFUL_CHANGED_RATIO = 0.03
+MEANINGFUL_MEAN_DELTA = 1.5
+SMALL_EDIT_CHANGED_RATIO = 0.002
+SMALL_EDIT_MEAN_DELTA = 0.5
+
 
 def is_near_noop(changed_pixel_ratio: float, mean_abs_delta: float, p95_abs_delta: float) -> bool:
     return (
@@ -44,4 +53,15 @@ def measure_final_face_edit(target_path, composite_path, bounds):
     changed_ratio = float(np.mean(values >= 8))
     mean_delta = float(np.mean(values))
     return {"changed_ratio": changed_ratio, "mean_delta": mean_delta,
-            "meaningful": changed_ratio >= .03 and mean_delta >= 1.5}
+            "meaningful": changed_ratio >= MEANINGFUL_CHANGED_RATIO and mean_delta >= MEANINGFUL_MEAN_DELTA,
+            "changed": changed_ratio >= SMALL_EDIT_CHANGED_RATIO or mean_delta >= SMALL_EDIT_MEAN_DELTA}
+
+
+def edit_acceptable(edit: dict, input_matched: bool = False) -> bool:
+    """The strict meaningful-change rule, or a visible small edit when the
+    untouched input already reaches the person's photo level (R40)."""
+    if not isinstance(edit, dict):
+        return False
+    if edit.get("meaningful") is True:
+        return True
+    return bool(input_matched) and edit.get("changed") is True

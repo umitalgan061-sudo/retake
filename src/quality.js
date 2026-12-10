@@ -31,15 +31,34 @@ export function referenceComparison(after, referenceMedian) {
   return `fotoğraflarının düzeyi ${level}`;
 }
 
+/**
+ * R41: identity relative to the person's own photos. 100 means "as close as
+ * this person's own photographs are to their consensus" (the photo level),
+ * the real ceiling: two different photos of one person never reach cosine
+ * 0.99. A different person stays near 0 on this scale (cosine ≈ 0.06).
+ */
+export function relativeIdentity(after, photoLevel) {
+  const value = parseSimilarity(after);
+  const level = parseSimilarity(photoLevel);
+  if (value === null || level === null || level < 0.4 || level > 0.99) return null;
+  return Math.max(0, Math.min(100, Math.round((value / level) * 100)));
+}
+
 export function describeSimilarity(after, before, referenceMedian = null) {
   const score = similarityScore(after);
   if (score === null) return "";
   const rawBefore = parseSimilarity(before);
   const previous = rawBefore === null ? null : rawBefore <= 0.005 ? rawBefore.toFixed(4).replace(".", ",") + " (kosinüs)" : similarityScore(rawBefore);
-  const comparison = referenceComparison(after, referenceMedian);
   // Scores shown as integers hide genuine small changes: 0.825–0.834
   // all display as 83. Show one decimal, never claim a calibrated percent.
   const decimalScore = (Number(after) * 100).toFixed(1).replace(".", ",");
+  const relative = relativeIdentity(after, referenceMedian);
+  if (relative !== null) {
+    const level = (parseSimilarity(referenceMedian) * 100).toFixed(1).replace(".", ",");
+    return `Kimlik: kendi fotoğraflarına göre %${relative} (kosinüs ${decimalScore}; fotoğraflarının düzeyi ${level}) · ` +
+      similarityVerdict(score) + (previous === null ? "" : ` · orijinal ${previous}`);
+  }
+  const comparison = referenceComparison(after, referenceMedian);
   return `Kimlik benzerliği ${decimalScore} · ${similarityVerdict(score)}` +
     (comparison ? ` · ${comparison}` : "") +
     (previous === null ? "" : ` · orijinal ${previous}`);
@@ -507,6 +526,38 @@ export function describeInputIdentity(status, before = null, photoLevel = null) 
   const cosine = (number) => number.toFixed(4).replace(".", ",");
   const numbers = value !== null && threshold !== null ? ` (orijinal ${cosine(value)} ≥ eşik ${cosine(threshold)}, kosinüs)` : "";
   return `Giriş yüzü referans kişiye zaten kendi fotoğrafları düzeyinde benziyordu${numbers}; yüzdeki değişiklik bu yüzden bilerek küçük tutuldu.`;
+}
+
+const GENERATIVE_ERRORS = Object.freeze({
+  auth: "anahtar reddedildi", quota: "kota/hız sınırı", "bad-request": "istek reddedildi", server: "sağlayıcı hatası",
+  timeout: "zaman aşımı", network: "bağlantı yok", safety: "güvenlik filtresi", "no-image": "görsel dönmedi",
+  "invalid-image": "okunamayan görsel", "too-large": "çok büyük", error: "hata"
+});
+
+/** R41: one line about a regeneration job, from its diagnostic headers (fixed words only). */
+export function describeGenerative(headers) {
+  if (!headers || headers["x-retake-edit-mode"] !== "generative") return "";
+  const provider = { gemini: "Gemini", openai: "OpenAI" }[headers["x-retake-generative-provider"]];
+  if (!provider) return "";
+  const model = /^[a-z0-9][a-z0-9.-]{2,63}$/.test(headers["x-retake-generative-model"] || "") ? headers["x-retake-generative-model"] : "";
+  const requested = Number.parseInt(headers["x-retake-generative-requested"] || "", 10);
+  const delivered = Number.parseInt(headers["x-retake-generative-delivered"] || "", 10);
+  const scores = String(headers["x-retake-generative-scores"] || "").split(",")
+    .map((value) => parseSimilarity(value)).filter((value) => value !== null)
+    .map((value) => value.toFixed(4).replace(".", ","));
+  const errors = String(headers["x-retake-generative-errors"] || "").split(",").map((item) => {
+    const match = /^([a-z-]{2,20}):(\d{1,2})$/.exec(item);
+    return match && GENERATIVE_ERRORS[match[1]] ? `${match[2]} × ${GENERATIVE_ERRORS[match[1]]}` : "";
+  }).filter(Boolean);
+  const cost = /^\d{1,3}\.\d{3}$/.test(headers["x-retake-generative-cost"] || "")
+    ? Number(headers["x-retake-generative-cost"]).toFixed(2).replace(".", ",") + " $ (tahmini)" : "";
+  return [
+    `Yeniden üretim: ${provider}${model ? " (" + model + ")" : ""}`,
+    Number.isInteger(requested) && Number.isInteger(delivered) ? `${requested} adaydan ${delivered} tanesi üretildi` : "",
+    scores.length ? "adayların kosinüsü " + scores.join(" · ") + " (en yüksek seçildi)" : "",
+    errors.length ? "üretilemeyen: " + errors.join(", ") : "",
+    cost ? "ücret " + cost : ""
+  ].filter(Boolean).join(" · ");
 }
 
 /** R39 engine diagnostics: which seam channel and which tone shift. */

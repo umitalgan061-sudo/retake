@@ -48,6 +48,10 @@ import {
   DEFAULT_QUALITY_DEPTH, QUALITY_DEPTHS, QUALITY_DEPTH_STORAGE_KEY,
   depthLabel, depthMinutes, describeDepthDuration, normalizeDepth, requestedDepth
 } from "./src/depth.js";
+import {
+  chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds,
+  MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE
+} from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
 import {
@@ -81,6 +85,8 @@ import {
   estimateYawFromMesh,
   estimateYawFromShape3d,
   describeInputIdentity,
+  describeGenerative,
+  relativeIdentity,
 } from "./src/quality.js";
 import {
   fetchCachedReference,
@@ -141,6 +147,15 @@ const elements = {
   swapButton: $("#swapButton"),
   realFaceToggle: $("#realFaceToggle"),
   directPortraitRow: $("#directPortraitRow"),
+  generativeRow: $("#generativeRow"),
+  generativeProvider: $("#generativeProvider"),
+  generativeCandidates: $("#generativeCandidates"),
+  generativeSize: $("#generativeSize"),
+  generativeInstruction: $("#generativeInstruction"),
+  generativeCost: $("#generativeCost"),
+  generativeButton: $("#generativeButton"),
+  generativeNote: $("#generativeNote"),
+  useResultAsTargetButton: $("#useResultAsTargetButton"),
   directPortraitButton: $("#directPortraitButton"),
   directPortraitNote: $("#directPortraitNote"),
   openaiPortraitRow: $("#openaiPortraitRow"),
@@ -317,6 +332,36 @@ function engineFetch(path, options = {}) {
   });
 }
 
+// R41: regenerate panel (provider list, cost estimate, availability).
+function updateGenerativeAvailability(enabled, hasTarget) {
+  const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
+  elements.generativeRow.hidden = !info;
+  if (!info) return;
+  const providers = Object.keys(info.providers).filter((name) => ["gemini", "openai"].includes(name));
+  const labels = { gemini: "Gemini", openai: "OpenAI" };
+  const current = elements.generativeProvider.value;
+  if (elements.generativeProvider.options.length !== providers.length
+      || providers.some((name, index) => elements.generativeProvider.options[index]?.value !== name)) {
+    elements.generativeProvider.replaceChildren(...providers.map((name) => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = labels[name] + (info.providers[name]?.model ? " · " + info.providers[name].model : "");
+      return option;
+    }));
+    if (providers.includes(current)) elements.generativeProvider.value = current;
+  }
+  const provider = elements.generativeProvider.value;
+  const count = Number(elements.generativeCandidates.value);
+  elements.generativeCost.textContent = provider
+    ? describeGenerativeCost(provider, info.providers[provider], count, elements.generativeSize.value)
+    : "";
+  elements.generativeSize.disabled = provider === "openai";
+  elements.generativeButton.disabled = !enabled || !provider;
+  elements.generativeNote.textContent = !providers.length
+    ? "Yeniden üretim için motor bilgisayarında bir Gemini API anahtarı gerekli: Retake klasöründe tools\\setup_retake_gemini.ps1 betiğini çalıştır. Gemini görüntü modellerinin ücretsiz API kotası yok."
+    : !hasTarget ? "Önce hedef fotoğrafı ve yüzü seç." : "";
+}
+
 function updateSwapAvailability() {
   const referenceCount = state.references.filter((item) => item.status === "ready").length;
   const hasTarget = Boolean(state.target && Number.isInteger(state.selectedFaceIndex) &&
@@ -338,6 +383,7 @@ function updateSwapAvailability() {
         ? "Bu yüzde göz ve çene noktaları ölçülemedi. Daha net bir yüz seç."
         : `25 fotoğraftan poza uygun en fazla ${sourceCount} referansla tek düzenleme yapar. Sonucu yüz benzerliği ve doku açısından kontrol eder.`;
   }
+  updateGenerativeAvailability(enabled, hasTarget);
   updateBenchmarkAvailability(referenceCount);
   elements.downloadButton.disabled = !state.result || state.isSwapping;
   elements.shareButton.disabled = !state.result || state.isSwapping;
@@ -408,6 +454,9 @@ async function checkFaceFusionStatus() {
         nimEditors: Array.isArray(health.nim_editors_configured) ? health.nim_editors_configured : [],
         // Only an engine with a Hafize project token or a local NVIDIA key may offer the jury.
         openaiPortrait: health.openai_portrait_configured === true,
+        // R41: regeneration providers with a key on the engine computer (no secrets).
+        generative: health.generative && typeof health.generative === "object" && health.generative.providers
+          && typeof health.generative.providers === "object" ? health.generative : null,
         directPortrait: health.direct_portrait === true,
         localPortraitReferences: [2, 3, 4].includes(health.local_portrait_references) ? health.local_portrait_references : 0,
         angularReferences: health.angular_reference_sources === true,
@@ -791,7 +840,8 @@ function renderResultHistory() {
     image.loading = "lazy";
     const caption = document.createElement("span");
     const score = similarityScore(item.similarity);
-    caption.textContent = score === null ? String(index + 1) : String(score);
+    const relative = relativeIdentity(item.similarity, item.referenceMedian);
+    caption.textContent = relative !== null ? "%" + relative : score === null ? String(index + 1) : String(score);
     if (index === best && state.results.length > 1) {
       button.classList.add("is-best");
       button.title = item.label + " · en benzer görünüm";
@@ -815,9 +865,15 @@ function selectResult(index) {
   elements.outputSymbol.hidden = true;
   elements.outputTitle.textContent = "Görünüm " + (index + 1);
   elements.outputStatus.textContent = item.label;
+  // A regenerated photo is a different rendering: blending it with the
+  // original would ghost two faces, so it is shown and saved at 100%.
+  elements.strengthRange.disabled = item.generative === true;
+  if (item.generative) elements.strengthRange.value = "100";
+  elements.useResultAsTargetButton.hidden = item.generative !== true;
   const quality = [
     describeSimilarity(item.similarity, item.before, item.referenceMedian),
     describeInputIdentity(item.diagnostics?.["x-retake-input-identity"], item.before, item.diagnostics?.["x-retake-identity-photo-level"]),
+    describeGenerative(item.diagnostics),
     describeNaturalness(item.naturalness),
     item.identityModel ? "kimlik modeli: " + ({ hyperswap_1b_256: "HyperSwap 1b", alphaface_256: "AlphaFace" }[item.identityModel] || item.identityModel) : "",
     item.shapeTwin === "applied" ? "yüz şekli (çene hattı) referans kişiye uyarlandı" : item.shapeTwin === "kept-unshaped" ? "yüz şekli uyarlaması benzerliği düşürdüğü için uygulanmadı" : "",
@@ -946,7 +1002,9 @@ function addResult(blob, label, scores = {}) {
     referenceMedian: scores.referenceMedian ?? null,
     naturalness: scores.naturalness ?? null,
     identityModel: scores.identityModel || "",
-    shapeTwin: scores.shapeTwin || ""
+    shapeTwin: scores.shapeTwin || "",
+    // R41: a regenerated full photo, not a face layer over the original.
+    generative: scores.generative === true
   };
   state.results.push(item);
   while (state.results.length > MAX_RESULT_HISTORY) {
@@ -982,9 +1040,23 @@ async function buildExportFile() {
     format = "png";
     showToast("Fotoğrafın arka planı saydam; JPG'de siyah olacağı için PNG olarak kaydedildi.");
   }
-  const strength = resultStrength();
+  const strength = state.result.generative ? 1 : resultStrength();
   let blob = state.result.blob;
-  if (format === "jpeg" || strength < 1) {
+  if (state.result.generative && format === "jpeg") {
+    const result = await loadImage(state.result.blob);
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = result.image.naturalWidth;
+      canvas.height = result.image.naturalHeight;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Dışa aktarma alanı oluşturulamadı.");
+      context.drawImage(result.image, 0, 0);
+      blob = await new Promise((resolve, reject) => canvas.toBlob(
+        (value) => (value ? resolve(value) : reject(new Error("Görsel dışa aktarılamadı."))), "image/jpeg", 0.95));
+    } finally {
+      URL.revokeObjectURL(result.url);
+    }
+  } else if (format === "jpeg" || strength < 1) {
     const [original, result] = await Promise.all([loadImage(state.target.file), loadImage(state.result.blob)]);
     try {
       const canvas = document.createElement("canvas");
@@ -2503,6 +2575,165 @@ async function waitForEngineJob(jobId, total, readEngine = engineFetch) {
   }
 }
 
+async function drawToJpeg(image, width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Görsel hazırlanamadı.");
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, width, height);
+  return canvasToBlob(canvas, "image/jpeg");
+}
+
+// R41: regenerate the whole person with a multi-reference image model on the
+// engine's key; the engine measures every candidate against the 25 references.
+async function runGenerativeEdit() {
+  if (state.isSwapping) return;
+  const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
+  const provider = elements.generativeProvider.value;
+  if (!info || !info.providers?.[provider]) {
+    showToast("Yeniden üretim için motor bilgisayarında bir sağlayıcı anahtarı gerekli.");
+    return;
+  }
+  if (!state.target || !Number.isInteger(state.selectedFaceIndex) || !state.target.faces[state.selectedFaceIndex]) {
+    showToast("Önce hedef fotoğrafı ve yüzü seç.");
+    return;
+  }
+  if (state.references.filter((item) => item.status === "ready").length !== MAX_REFERENCE_FACES) {
+    showToast(`${MAX_REFERENCE_FACES} referansın tamamı yüklenmeden işlem başlatılamaz.`);
+    return;
+  }
+  const candidates = Number(elements.generativeCandidates.value);
+  const imageSize = elements.generativeSize.value;
+  const instruction = elements.generativeInstruction.value.replace(/\s+/g, " ").trim().slice(0, 300);
+  const companyName = provider === "gemini" ? "Google (Gemini API)" : "OpenAI";
+  const consent = await showAppDialog({
+    title: "Fotoğraf yeniden üretilsin mi?",
+    message: `Motor, hedef fotoğrafı (en çok ${SCENE_MAX_EDGE} px) ve referans bankasından poza en uygun en fazla ${MAX_GENERATIVE_REFERENCES} fotoğrafı (en çok ${REFERENCE_MAX_EDGE} px) ${companyName} sunucularına gönderir ve ${candidates} aday üretir. ` +
+      "Kafa, saç, kulak, boyun ve yüz referans fotoğraflarından yeniden çizilir; sahne, kıyafet ve poz korunur. " +
+      "Her aday bu bilgisayarda 25 referansla ölçülür ve kişiye en yakını seçilir; diğer adaylar da görünümler arasına eklenir. " +
+      describeGenerativeCost(provider, info.providers[provider], candidates, imageSize),
+    confirmLabel: provider === "gemini" ? "Gemini ile üret" : "OpenAI ile üret"
+  });
+  if (!consent || state.isSwapping) return;
+  const targetSnapshot = state.target;
+  const faceIndex = state.selectedFaceIndex;
+  const jobEngine = { ...state.engine };
+  state.isSwapping = true;
+  updateSwapAvailability();
+  elements.outputTitle.textContent = "Yeniden üretim";
+  elements.outputStatus.textContent = "Bilgisayarda çalışıyor";
+  showWaitStage(`Yeniden üretim · ${candidates} aday üretilip 25 referansla ölçülüyor`);
+  startLongJob();
+  try {
+    const exactReference = await findExactReferenceFile(targetSnapshot.file, state.references);
+    const inputs = await buildLocalFaceFusionInputs(exactReference, false);
+    if (state.target !== targetSnapshot || state.selectedFaceIndex !== faceIndex) {
+      throw new Error("Hedef fotoğraf değişti; işlemi yeniden başlat.");
+    }
+    const natural = { width: targetSnapshot.image.naturalWidth, height: targetSnapshot.image.naturalHeight };
+    const scene = fitWithin(natural.width, natural.height, SCENE_MAX_EDGE);
+    const faceBounds = generativeFaceBounds(targetSnapshot.faces[faceIndex], natural.width, natural.height, scene.scale);
+    if (!faceBounds) throw new Error("Seçilen yüzün konumu ölçülemedi.");
+    const readyReferences = state.references.filter((reference) => reference.status === "ready" && reference.image && reference.blob);
+    const chosen = chooseGenerativeReferences(inputs.poseDistances, inputs.referenceWeights, MAX_GENERATIVE_REFERENCES, inputs.exactReferenceIndex)
+      .filter((index) => readyReferences[index]?.image?.naturalWidth > 0);
+    if (chosen.length < MIN_GENERATIVE_REFERENCES) throw new Error("Yeniden üretim için yeterli referans fotoğrafı yok.");
+    const form = new FormData();
+    form.append("target", await drawToJpeg(targetSnapshot.image, scene.width, scene.height), "retake-scene.jpg");
+    inputs.referenceBlobs.forEach((blob, index) => {
+      form.append("reference", blob, `retake-reference-${String(index + 1).padStart(2, "0")}.png`);
+    });
+    for (const [order, index] of chosen.entries()) {
+      const image = readyReferences[index].image;
+      const fitted = fitWithin(image.naturalWidth, image.naturalHeight, REFERENCE_MAX_EDGE);
+      form.append("generative_reference", await drawToJpeg(image, fitted.width, fitted.height), `retake-source-${order + 1}.jpg`);
+    }
+    form.append("metadata", JSON.stringify({
+      consent: true, provider, candidates, imageSize, instruction, faceBounds,
+      targetSize: { width: scene.width, height: scene.height }
+    }));
+    const readEngine = (path, opts = {}) => fetch(jobEngine.origin + path, {
+      cache: "no-store", ...opts, headers: engineHeaders(jobEngine, opts.headers || {})
+    });
+    setWaitProgress(0, 1, "Fotoğraflar motora gönderiliyor…");
+    let response;
+    try {
+      response = await readEngine("/api/generate", { method: "POST", body: form });
+    } catch (error) {
+      throw new Error("Motor isteğinin kabul edilip edilmediği doğrulanamadı. Yeni işlem başlatmadan önce motoru kontrol et.", { cause: error });
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || (response.status === 404
+        ? "Bu motor yeniden üretimi bilmiyor; Retake motorunu güncelle."
+        : `Yeniden üretim başlatılamadı (HTTP ${response.status}).`));
+    }
+    const accepted = await response.json();
+    if (typeof accepted.job_id !== "string" || !/^[a-zA-Z0-9_-]{8,128}$/.test(accepted.job_id) || accepted.generative !== true) {
+      throw new Error("Motor geçerli bir yeniden üretim işi döndürmedi.");
+    }
+    await waitForEngineJob(accepted.job_id, accepted.total || candidates + 3, readEngine);
+    setWaitProgress(1, 1, "Motor tamamladı · adaylar indiriliyor…");
+    const jobPath = "/api/jobs/" + encodeURIComponent(accepted.job_id);
+    const downloaded = await readJobWithRetry(signal => readEngine(jobPath + "/result", { signal }), readJobResult, { timeoutMs: 120_000 });
+    const headers = downloaded.response.headers;
+    if (headers.get("X-Retake-Edit-Mode") !== "generative") {
+      throw new Error("Motor yeniden üretim sonucunu doğrulamadı. Motoru güncelleyip tekrar başlat.");
+    }
+    const diagnostics = collectDiagnosticHeaders(headers);
+    const level = parseSimilarity(headers.get("X-Retake-Identity-Photo-Level"));
+    const before = parseSimilarity(headers.get("X-Retake-Similarity-Before"));
+    const delivered = Number.parseInt(headers.get("X-Retake-Generative-Delivered") || "1", 10);
+    const base = {
+      generative: true, referenceMedian: level, before,
+      identitySufficient: headers.get("X-Retake-Identity-Sufficient") || ""
+    };
+    // The other measured candidates join the history; the closest is added
+    // last so it stays selected.
+    const others = [];
+    for (let rank = 2; rank <= Math.min(Number.isInteger(delivered) ? delivered : 1, 6); rank += 1) {
+      try {
+        const extra = await readJobWithRetry(signal => readEngine(`${jobPath}/candidate/${rank}`, { signal }), readJobResult,
+          { timeoutMs: 60_000, reconnectMs: 60_000 });
+        others.push({ blob: extra.blob, rank, similarity: parseSimilarity(extra.response.headers.get("X-Retake-Similarity")) });
+      } catch (error) {
+        console.info("Ek aday indirilemedi:", error);
+      }
+    }
+    for (const other of others.reverse()) {
+      addResult(other.blob, `Yeniden üretim · ${other.rank}. aday`, {
+        ...base, similarity: other.similarity,
+        diagnostics: { ...diagnostics, "x-retake-similarity": other.similarity === null ? "" : other.similarity.toFixed(4) }
+      });
+    }
+    const similarity = parseSimilarity(headers.get("X-Retake-Similarity"));
+    addResult(downloaded.blob, "Yeniden üretim · kişiye en yakın aday", { ...base, similarity, diagnostics });
+    showToast("Yeniden üretim hazır · " + (describeSimilarity(similarity, before, level) || "kimlik ölçülemedi") + ".");
+    setRuntimeStatus("Yeniden üretim tamamlandı · sonuç hazır");
+  } catch (error) {
+    console.error("Yeniden üretim başarısız:", error);
+    if (state.result) {
+      elements.outputTitle.textContent = "Önceki sonuç korunuyor";
+      elements.outputStatus.textContent = "Yeniden denenebilir";
+    } else {
+      elements.outputTitle.textContent = "Yeniden üretim tamamlanamadı";
+      elements.outputStatus.textContent = "Hata";
+      elements.outputPlaceholder.hidden = false;
+      elements.outputPlaceholder.querySelector("strong").textContent = "Yeniden üretim başarısız";
+      elements.outputMessage.textContent = error.message || "Yeniden üretim isteği başarısız oldu.";
+    }
+    showToast(error.message || "Yeniden üretim başarısız.");
+    setRuntimeStatus("Yeniden üretim · hata");
+  } finally {
+    endLongJob();
+    hideWaitStage();
+    state.isSwapping = false;
+    updateSwapAvailability();
+  }
+}
+
 async function runFaceFusionEdit(options = {}) {
   // Also used as a click handler: only an explicit benchmark flag counts.
   const benchmark = options?.benchmark === true;
@@ -3245,6 +3476,16 @@ function initializeInteractions() {
   });
   elements.swapButton.addEventListener("click", runFaceFusionEdit);
   elements.directPortraitButton.addEventListener("click", () => runFaceFusionEdit({ directPortrait: true }));
+  elements.generativeButton.addEventListener("click", () => runGenerativeEdit());
+  for (const control of [elements.generativeProvider, elements.generativeCandidates, elements.generativeSize]) {
+    control.addEventListener("change", updateSwapAvailability);
+  }
+  elements.useResultAsTargetButton.addEventListener("click", async () => {
+    const item = state.result;
+    if (!item?.generative || state.isSwapping || state.targetLoading) return;
+    await setTargetPhoto(new File([item.blob], "retake-yeniden-uretim-" + Date.now() + ".png", { type: "image/png" }));
+    showToast("Yeniden üretilen görünüm hedef fotoğraf oldu. İstersen yüzü seçip Retake ile kimliği cilalayabilirsin.");
+  });
   elements.openaiPortraitToggle.addEventListener("change", updateSwapAvailability);
   elements.benchmarkStart?.addEventListener("click", runSelfTestBenchmark);
   elements.benchmarkStop?.addEventListener("click", () => {

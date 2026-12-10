@@ -135,6 +135,7 @@
               <input id="strengthRange" class="tool-range" type="range" min="30" max="100" value="100" aria-label="Dönüşüm gücü">
               <div class="tool-row"><span>Görünümler</span><span id="historyCount" class="tool-hint"></span></div>
               <div id="historyStrip" class="history-strip" role="group" aria-label="Oluşturulan görünümler"></div>
+              <button id="useResultAsTargetButton" class="download-button" type="button" hidden>Bu görünümü hedef fotoğraf yap</button>
             </div>
             <div class="engine-status">
               <span class="engine-status-mark"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/></svg></span>
@@ -166,6 +167,18 @@
               <button id="directPortraitButton" class="download-button" type="button" aria-describedby="directPortraitNote" disabled>Referans portresi oluştur</button>
               <p id="directPortraitNote" class="disabled-note" aria-live="polite"></p>
             </div>
+            <fieldset id="generativeRow" class="quality-depth generative-panel" hidden>
+              <legend><strong>Yeniden üret (Gemini benzeri)</strong><small>Kafa, saç, kulak, boyun ve yüz, referans fotoğraflarından baştan çizilir; sahne, kıyafet ve poz korunur. Her aday 25 referansla ölçülür, kişiye en yakını seçilir.</small></legend>
+              <div class="generative-options">
+                <label>Sağlayıcı<select id="generativeProvider" aria-label="Yeniden üretim sağlayıcısı"></select></label>
+                <label>Aday<select id="generativeCandidates" aria-label="Aday sayısı"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option></select></label>
+                <label>Çözünürlük<select id="generativeSize" aria-label="Çözünürlük"><option value="1K">1K</option><option value="2K" selected>2K</option></select></label>
+              </div>
+              <input id="generativeInstruction" class="generative-instruction" type="text" maxlength="300" autocomplete="off" placeholder="İsteğe bağlı: ör. hafif gülümsesin, kameraya baksın" aria-label="İsteğe bağlı ek istek">
+              <p id="generativeCost" class="quality-depth-note" aria-live="polite"></p>
+              <button id="generativeButton" class="download-button generative-button" type="button" aria-describedby="generativeNote" disabled>Yeniden üret</button>
+              <p id="generativeNote" class="disabled-note" aria-live="polite"></p>
+            </fieldset>
             <button id="swapButton" class="primary-button" type="button" disabled>
               <span class="button-sparkle"><svg viewBox="0 0 24 24"><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg></span>
               <span class="button-copy">Yüzümü uygula</span><span class="button-state">Hazırlanıyor</span>

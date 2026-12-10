@@ -255,3 +255,32 @@ değişim %4,3).
   üstünde").
 - Kalite sürümü r40. `CALIBRATION_EPOCH` r34'te kalır: hangi adayların
   sayıldığı değişti, öğrenilen sıranın ölçtüğü şey değişmedi.
+
+## R41 (2026-12-10) — Yeniden üret: kişiyi baştan çiz, 25 referansla seç
+
+Kaynak: Ümit'in değerlendirmesi. Gemini 3.1 ve Codex çıktıları gerçekçi,
+Retake çıktıları değil. Gemini'nin ürettiği bir fotoğraf (R40 raporundaki giriş)
+ArcFace ile 0,8809 ölçülmüştü: kişinin fotoğraf düzeyine (0,8925) çok yakın.
+Yüz değiştirme ise kafa, saç, kulak, boyun ve ışığı hedefte bıraktığı için
+yapıştırılmış görünüyor.
+
+- **Yeni mod** (`/api/generate`, `tools/generative_portrait.py`): sahne
+  fotoğrafı ve poza en yakın en fazla 8 tam referans fotoğrafı çok referanslı
+  bir görüntü modeline gider (Gemini `gemini-3.1-flash-image` varsayılan;
+  OpenAI `gpt-image-2` seçenek). 1–6 aday paralel üretilir.
+- **Doğrulama:** Her aday yerel ArcFace ile 25 referansın ortak kimliğine göre
+  ölçülür ve en yakını teslim edilir. Diğerleri `/api/jobs/<id>/candidate/<k>`
+  ile görünümlere eklenir. Ölçülemeyen aday seçilmez; hiçbiri ölçülemezse iş
+  hata verir.
+- **Başlıklar:** `X-Retake-Generative-*` (sağlayıcı, model, istenen ve üretilen
+  aday sayısı, kosinüsler, hata türleri, tahmini ücret, boyut ve oran). Tanı
+  raporunda tek satır olarak görünürler.
+- **Göreli kimlik:** Arayüz ve rapor puanı kişinin fotoğraf düzeyine göre de
+  verir (`relativeIdentity`, %100 ile sınırlı). Farklı fotoğraflar arasında
+  kosinüs 0,99'a ulaşılamaz; gerçek tavan kişinin kendi fotoğraflarının
+  düzeyidir.
+- **Kurulum:** `tools/setup_retake_gemini.ps1` anahtarı git'in yok saydığı
+  `.env` dosyasına yazar. `retake_doctor` hazır olup olmadığını söyler.
+- **Neden NVIDIA değil:** build.nvidia.com'daki görüntü düzenleme deneme uç
+  noktaları yalnız hazır örnek görselleri kabul ediyor.
+- Kalite sürümü r41. Ultra işleri ve `CALIBRATION_EPOCH` değişmedi.

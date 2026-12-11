@@ -167,6 +167,14 @@
               <button id="directPortraitButton" class="download-button" type="button" aria-describedby="directPortraitNote" disabled>Referans portresi oluştur</button>
               <p id="directPortraitNote" class="disabled-note" aria-live="polite"></p>
             </div>
+            <fieldset id="editMethodRow" class="quality-depth" hidden>
+              <legend><strong>Yöntem</strong><small>Ana düğme ve otomatik başlatma bu seçimi kullanır</small></legend>
+              <div class="quality-depth-options">
+                <label class="quality-depth-option"><input type="radio" name="editMethod" value="auto" checked><span><strong>Otomatik</strong><small>küçük/dönük yüzde baştan çizer · önerilen</small></span></label>
+                <label class="quality-depth-option"><input type="radio" name="editMethod" value="swap"><span><strong>Yüz değiştir</strong><small>kafa ve saç girişten kalır</small></span></label>
+                <label class="quality-depth-option"><input type="radio" name="editMethod" value="redraw"><span><strong>Baştan çiz</strong><small>kafa yeniden çizilir, ücretsiz</small></span></label>
+              </div>
+            </fieldset>
             <fieldset id="generativeRow" class="quality-depth generative-panel" hidden>
               <legend><strong>Kişiyi baştan çiz</strong><small>Kafa, saç, kulak, boyun ve yüz referans fotoğraflarından yeniden çizilir; sahne ve kıyafet korunur. Her aday 25 referansla ölçülür, kişiye en yakını seçilir.</small></legend>
               <div class="generative-options">

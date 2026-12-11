@@ -27,6 +27,7 @@ import math
 import os
 import re
 import ssl
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -70,6 +71,37 @@ class JudgeError(RuntimeError):
         super().__init__(message)
         self.code = code
         self.upstream_code = upstream_code
+
+
+TRANSIENT_CODES = frozenset({"http-500", "http-502", "http-503", "http-504", "timeout", "network"})
+TRANSIENT_UPSTREAM = frozenset({"PROJECT_AI_UPSTREAM_FAILED", "PROJECT_AI_UPSTREAM_TIMEOUT"})
+TRANSIENT_RETRY_DELAY = 8.0
+
+
+def is_transient(error: BaseException) -> bool:
+    """R44: a gateway/upstream hiccup (502 from Hafize, timeouts) is worth one retry."""
+    return isinstance(error, JudgeError) and (
+        error.code in TRANSIENT_CODES or getattr(error, "upstream_code", "") in TRANSIENT_UPSTREAM)
+
+
+def with_transient_retry(call, sleep=None, delay: float | None = None):
+    """Run call(); after one transient failure wait and try once more.
+    The verdict carries transientRetry=recovered; a second failure carries
+    transient_retry='failed' on the raised error."""
+    try:
+        return call()
+    except JudgeError as error:
+        if not is_transient(error):
+            raise
+        delay = TRANSIENT_RETRY_DELAY if delay is None else delay
+        print(f"[NVIDIA jüri] Geçici hata ({error.code}); {delay:.0f} sn sonra bir kez daha deneniyor.", flush=True)
+        (sleep or time.sleep)(delay)
+        try:
+            verdict = call()
+        except JudgeError as second:
+            second.transient_retry = "failed"
+            raise
+        return {**verdict, "transientRetry": "recovered"}
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -608,13 +640,14 @@ def build_judge(env: Mapping[str, str] | None = None, token_path: Path | None = 
             sheets = _review_sheets(images, bounds, landmarks)
             if sheets is not None:
                 try:
-                    return {**request_judgement(config, sheets, opener=opener, layout=LAYOUT_SHEET), "layout": LAYOUT_SHEET}
+                    return {**with_transient_retry(lambda: request_judgement(config, sheets, opener=opener, layout=LAYOUT_SHEET)),
+                            "layout": LAYOUT_SHEET}
                 except JudgeError as error:
                     if not (error.code == "http-400" and error.upstream_code == "PROJECT_AI_INVALID_INPUT"):
                         raise
                     print("[NVIDIA jüri] Hafize inceleme paftasını henüz tanımıyor; yüz kırpımları gönderiliyor.", flush=True)
             crops = [face_crop_jpeg(image, bounds) for image in images]
-            return {**request_judgement(config, crops, opener=opener), "layout": LAYOUT_FACE}
+            return {**with_transient_retry(lambda: request_judgement(config, crops, opener=opener)), "layout": LAYOUT_FACE}
 
         judge.accepts_images = True  # type: ignore[attr-defined]
         return judge
@@ -628,11 +661,12 @@ def build_judge(env: Mapping[str, str] | None = None, token_path: Path | None = 
         sheets = _review_sheets(images, bounds, landmarks)
         if sheets is not None:
             try:
-                return {**request_direct(direct, sheets, poster, layout=LAYOUT_SHEET), "layout": LAYOUT_SHEET}
+                return {**with_transient_retry(lambda: request_direct(direct, sheets, poster, layout=LAYOUT_SHEET)),
+                        "layout": LAYOUT_SHEET}
             except JudgeError as error:
                 print(f"[NVIDIA jüri] İnceleme paftasıyla oy alınamadı ({error}); yüz kırpımları gönderiliyor.", flush=True)
         crops = [face_crop_jpeg(image, bounds) for image in images]
-        return {**request_direct(direct, crops, poster), "layout": LAYOUT_FACE}
+        return {**with_transient_retry(lambda: request_direct(direct, crops, poster)), "layout": LAYOUT_FACE}
 
     direct_judge.accepts_images = True  # type: ignore[attr-defined]
     return direct_judge
@@ -654,6 +688,10 @@ def judge_headers(outcome: str, finalists: int = 0, verdict: Mapping[str, Any] |
     if outcome == "error":
         code = getattr(error, "code", "unavailable") if isinstance(error, JudgeError) else "unavailable"
         headers["X-Retake-NVIDIA-Judge-Error"] = code if re.fullmatch(r"http-[45][0-9]{2}|tls|timeout|network|payload-too-large|unavailable|http-unexpected", str(code)) else "unavailable"
+    if isinstance(error, JudgeError) and getattr(error, "transient_retry", "") == "failed":
+        headers["X-Retake-NVIDIA-Judge-Transient-Retry"] = "failed"
+    if verdict and verdict.get("transientRetry") == "recovered":
+        headers["X-Retake-NVIDIA-Judge-Transient-Retry"] = "recovered"
     upstream = getattr(error, "upstream_code", "") if isinstance(error, JudgeError) else ""
     if isinstance(upstream, str) and re.fullmatch(r"PROJECT_AI_[A-Z0-9_]{1,60}", upstream):
         headers["X-Retake-NVIDIA-Judge-Reason"] = upstream

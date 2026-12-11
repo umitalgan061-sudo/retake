@@ -12,7 +12,7 @@ test("maximum-quality autopilot is the default product surface", async () => {
   ]);
   assert.match(html, /<body class="retake-autopilot">/);
   assert.match(css, /\.retake-autopilot #swapButton/);
-  assert.match(app, /runFaceFusionEdit\(\{ automatic: true \}\)/);
+  assert.match(app, /runPrimaryEdit\(\{ automatic: true \}\)/);
   assert.match(app, /requestedDepth\("max"/);
 });
 

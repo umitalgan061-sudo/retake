@@ -600,3 +600,119 @@ def delivered_fine_report(report, accepted):
     result["catchlights_restored"]=0
     result["sclera_corrected"]=0
     return result
+
+
+# R44: eye opening. Face swapping can lower the lids (the 11 Dec padel photo:
+# eye openness 0.30→0.19 and 0.23→0.13). An open eye has a dark iris and a
+# bright white against the lid skin; a closed one reads as skin. Inside the
+# photo's own eye-opening outline, the result's contrast against its lid ring
+# is compared with the photo's, and only a clearly lowered lid is restored
+# from the photo's eye interior, within the swap matte. The caller keeps it
+# only after the identity floor and visual gates verify the delivered pixels.
+EYE_MIN_CONTRAST = 6.0     # luma levels; below it the photo's eye reads closed/too small
+EYE_CLOSURE_RATIO = 0.65   # result contrast below 65 % of the photo's → lid lowered
+EYE_MIN_GAIN = 0.12        # restored share of the photo's contrast worth keeping
+EYE_MIN_PIXELS = 12
+
+
+def _eye_masks(points: np.ndarray, eye: str, shape: tuple[int, int]):
+    outline = np.rint(points[list(FEATURES[eye])] * 16).astype(np.int32)
+    interior = np.zeros(shape, np.uint8)
+    cv2.fillPoly(interior, [outline], 255, lineType=cv2.LINE_AA, shift=4)
+    binary = interior > 127
+    if int(binary.sum()) < EYE_MIN_PIXELS:
+        return None
+    x, y, w, h = cv2.boundingRect(np.argwhere(binary)[:, ::-1].astype(np.int32))
+    grow = max(2, int(round(0.25 * h)) + 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))
+    outer = cv2.dilate(binary.astype(np.uint8), kernel) > 0
+    near = cv2.dilate(binary.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))) > 0
+    ring = outer & ~near
+    if int(ring.sum()) < EYE_MIN_PIXELS:
+        return None
+    return interior.astype(np.float32) / 255.0, binary, ring, (x, y, w, h)
+
+
+def eye_contrast(image: np.ndarray, points: np.ndarray, eye: str) -> float | None:
+    """Mean |luma − lid-skin median| inside the photo's eye-opening outline."""
+    if image is None or image.ndim != 3:
+        return None
+    masks = _eye_masks(points, eye, image.shape[:2])
+    if masks is None:
+        return None
+    _, binary, ring, _ = masks
+    luma = _luma(image[:, :, :3].astype(np.float32))
+    skin = float(np.median(luma[ring]))
+    return float(np.abs(luma[binary] - skin).mean())
+
+
+def _eye_openness(points: np.ndarray, eye: str) -> float:
+    upper, lower, corner_a, corner_b = IRISES[eye][2]
+    width = float(np.linalg.norm(points[corner_a] - points[corner_b]))
+    return float(np.linalg.norm(points[upper] - points[lower])) / width if width > 1 else 0.0
+
+
+def eye_open_ratio(target: np.ndarray, image: np.ndarray, landmarks: Any, eyes) -> float | None:
+    """Mean share (≤1) of the photo's eye contrast that `image` keeps."""
+    if target is None or image is None or target.shape[:2] != image.shape[:2]:
+        return None
+    points = valid_mesh(landmarks, target.shape[:2])
+    if points is None:
+        return None
+    ratios = []
+    for eye in eyes:
+        before, after = eye_contrast(target, points, eye), eye_contrast(image, points, eye)
+        if before is None or after is None or before < EYE_MIN_CONTRAST:
+            continue
+        ratios.append(min(1.0, after / before))
+    return float(np.mean(ratios)) if ratios else None
+
+
+def open_eye_candidate(target, result, landmarks, face_width):
+    """(candidate | None, status, eyes): restore lids the swap lowered."""
+    if (target is None or result is None or target.ndim != 3 or result.ndim != 3
+            or target.shape[:2] != result.shape[:2] or result.shape[2] != 4
+            or not math.isfinite(face_width) or face_width < 48):
+        return None, "unmeasured", ()
+    points = valid_mesh(landmarks, target.shape[:2])
+    if points is None:
+        return None, "no-mesh", ()
+    shape = target.shape[:2]
+    source = target[:, :, :3].astype(np.float32)
+    colour = result[:, :, :3].astype(np.float32)
+    matte = result[:, :, 3].astype(np.float32) / 255.0
+    visible = np.where(matte[:, :, None] > 0, colour, source)
+    statuses, lowered, weight = [], [], np.zeros(shape, np.float32)
+    for eye in ("eye_r", "eye_l"):
+        if _eye_openness(points, eye) < MIN_EYE_OPENNESS:
+            statuses.append("closed-in-photo")
+            continue
+        masks = _eye_masks(points, eye, shape)
+        before = eye_contrast(target, points, eye)
+        after = eye_contrast(visible.astype(np.uint8), points, eye)
+        if masks is None or before is None or after is None:
+            statuses.append("too-small")
+            continue
+        if before < EYE_MIN_CONTRAST:
+            statuses.append("closed-in-photo")
+            continue
+        if after >= EYE_CLOSURE_RATIO * before:
+            statuses.append("matched")
+            continue
+        interior, _, _, box = masks
+        dx, dy = estimate_shift(_luma(source), _luma(visible), box, .05 * face_width)
+        if math.hypot(dx, dy) > 2.5:
+            statuses.append("alignment-uncertain")
+            continue
+        soft = np.minimum(interior, cv2.GaussianBlur(interior, (0, 0), .7))
+        weight = np.maximum(weight, matte * soft)
+        lowered.append(eye)
+    if not lowered:
+        order = ("alignment-uncertain", "too-small", "matched", "closed-in-photo")
+        return None, next((s for s in order if s in statuses), "unmeasured"), ()
+    if float(weight.sum()) < EYE_MIN_PIXELS:
+        return None, "matte-uncertain", ()
+    blended = np.rint(colour + (source - colour) * weight[:, :, None]).clip(0, 255).astype(np.uint8)
+    candidate = result.copy()
+    candidate[:, :, :3] = blended
+    return candidate, "proposed", tuple(lowered)

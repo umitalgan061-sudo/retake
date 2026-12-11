@@ -50,7 +50,8 @@ import {
 } from "./src/depth.js";
 import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
-  MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE
+  MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
+  EDIT_METHODS, chooseEditRoute, describeEditRoute
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -148,6 +149,7 @@ const elements = {
   realFaceToggle: $("#realFaceToggle"),
   directPortraitRow: $("#directPortraitRow"),
   generativeRow: $("#generativeRow"),
+  editMethodRow: $("#editMethodRow"),
   generativeProvider: $("#generativeProvider"),
   generativeCandidates: $("#generativeCandidates"),
   generativeSize: $("#generativeSize"),
@@ -276,7 +278,7 @@ function scheduleAutomaticRetake() {
     state.autoRunScheduled = false;
     if (state.autoRunTargetToken === state.targetLoadToken) return;
     state.autoRunTargetToken = state.targetLoadToken;
-    runFaceFusionEdit({ automatic: true });
+    runPrimaryEdit({ automatic: true });
   }, 250);
 }
 
@@ -337,6 +339,7 @@ function engineFetch(path, options = {}) {
 function updateGenerativeAvailability(enabled, hasTarget) {
   const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
   elements.generativeRow.hidden = !info;
+  if (elements.editMethodRow && !info?.providers?.local) elements.editMethodRow.hidden = true;
   if (!info) return;
   const providers = PROVIDER_ORDER.filter((name) => Object.hasOwn(info.providers, name));
   const labels = PROVIDER_LABELS;
@@ -357,6 +360,10 @@ function updateGenerativeAvailability(enabled, hasTarget) {
     ? describeGenerativeCost(provider, info.providers[provider], count, elements.generativeSize.value)
     : "";
   elements.generativeSize.disabled = provider !== "gemini";
+  if (elements.editMethodRow) {
+    elements.editMethodRow.hidden = !providers.includes("local");
+    editMethodInputs().forEach((input) => { input.disabled = state.isSwapping; });
+  }
   elements.generativeButton.disabled = !enabled || !provider;
   // R43: when the current face-swap result hit the swapper's limit, say so here.
   const advice = state.result && !state.result.generative
@@ -400,7 +407,11 @@ function updateSwapAvailability() {
   }
   updateQualityBaseline();
   const copy = elements.swapButton.querySelector(".button-copy");
-  if (copy) copy.textContent = state.result ? "Yeniden oluştur" : "Yüzümü uygula";
+  if (copy) {
+    const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
+    const redraw = chooseEditRoute({ method: selectedEditMethod(), assessment: currentInputAssessment(), providers: info?.providers }).route === "redraw";
+    copy.textContent = redraw ? (state.result ? "Yeniden baştan çiz" : "Kişiyi baştan çiz") : state.result ? "Yeniden oluştur" : "Yüzümü uygula";
+  }
   const tag = elements.swapButton.querySelector(".button-state");
   if (tag) tag.textContent = state.isSwapping ? "İşleniyor" :
     (enabled ? "HAZIR" : !state.faceFusionStatus.configured ? "MOTOR BEKLENİYOR" :
@@ -2189,6 +2200,7 @@ function restoreQualityDepthPreference() {
     input.checked = input.value === saved;
     input.addEventListener("change", () => {
       if (!input.checked) return;
+      updateSwapAvailability();
       try {
         window.localStorage.setItem(QUALITY_DEPTH_STORAGE_KEY, normalizeDepth(input.value));
       } catch { /* ignore */ }
@@ -2594,10 +2606,49 @@ async function drawToJpeg(image, width, height) {
 
 // R41: regenerate the whole person with a multi-reference image model on the
 // engine's key; the engine measures every candidate against the 25 references.
-async function runGenerativeEdit() {
+// R44: the method chooser. "Otomatik" redraws a small or turned face with the
+// free local model (then Retake fixes the identity) and face-swaps the rest.
+const EDIT_METHOD_STORAGE_KEY = "retake-edit-method";
+
+function editMethodInputs() {
+  return elements.editMethodRow ? [...elements.editMethodRow.querySelectorAll('input[name="editMethod"]')] : [];
+}
+
+function selectedEditMethod() {
+  if (!elements.editMethodRow || elements.editMethodRow.hidden) return "swap";
+  const value = editMethodInputs().find((input) => input.checked)?.value;
+  return EDIT_METHODS.includes(value) ? value : "auto";
+}
+
+function restoreEditMethod() {
+  let saved = "";
+  try { saved = localStorage.getItem(EDIT_METHOD_STORAGE_KEY) || ""; } catch { saved = ""; }
+  for (const input of editMethodInputs()) {
+    if (EDIT_METHODS.includes(saved)) input.checked = input.value === saved;
+    input.addEventListener("change", () => {
+      if (!input.checked) return;
+      try { localStorage.setItem(EDIT_METHOD_STORAGE_KEY, input.value); } catch { /* private mode */ }
+    });
+  }
+}
+
+async function runPrimaryEdit(options = {}) {
+  const automatic = options?.automatic === true;
   if (state.isSwapping) return;
   const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
-  const provider = elements.generativeProvider.value;
+  const route = chooseEditRoute({ method: selectedEditMethod(), assessment: currentInputAssessment(), providers: info?.providers });
+  if (route.route === "redraw") {
+    return runGenerativeEdit({ automatic, provider: "local", polish: true, fallbackToSwap: true, route });
+  }
+  const note = describeEditRoute(route);
+  if (note) showToast(note);
+  return runFaceFusionEdit({ automatic });
+}
+
+async function runGenerativeEdit(options = {}) {
+  if (state.isSwapping) return;
+  const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
+  const provider = typeof options.provider === "string" ? options.provider : elements.generativeProvider.value;
   if (!info || !info.providers?.[provider]) {
     showToast("Yeniden üretim için motor bilgisayarında bir sağlayıcı anahtarı gerekli.");
     return;
@@ -2614,23 +2665,28 @@ async function runGenerativeEdit() {
   const imageSize = elements.generativeSize.value;
   const instruction = elements.generativeInstruction.value.replace(/\s+/g, " ").trim().slice(0, 300);
   const local = provider === "local";
-  const polish = elements.generativePolish.checked;
+  const polish = typeof options.polish === "boolean" ? options.polish : elements.generativePolish.checked;
+  const routeNote = describeEditRoute(options.route);
   const companyName = provider === "gemini" ? "Google (Gemini API)" : "OpenAI";
-  const consent = await showAppDialog({
+  // Like the local face swap, the automatic start asks nothing when the
+  // photos never leave this computer.
+  const consent = (options.automatic === true && local && !state.engine.remote) || await showAppDialog({
     title: "Kişi baştan çizilsin mi?",
-    message: (local
+    message: (routeNote ? routeNote + " " : "") + (local
       ? `Bilgisayarındaki FLUX.2 Klein, seçilen yüzün çevresindeki kafa bölgesini (saç, kulaklar, yüz, boyun) poza en yakın ${MAX_LOCAL_REFERENCES} referans kırpımına bakarak ${candidates} kez yeniden çizer ve fotoğrafa geri yerleştirir. Fotoğraflar bilgisayardan çıkmaz. `
       : `Motor, hedef fotoğrafı (en çok ${SCENE_MAX_EDGE} px) ve referans bankasından poza en uygun en fazla ${MAX_GENERATIVE_REFERENCES} fotoğrafı (en çok ${REFERENCE_MAX_EDGE} px) ${companyName} sunucularına gönderir ve ${candidates} aday üretir. Kafa, saç, kulak, boyun ve yüz yeniden çizilir; sahne, kıyafet ve poz korunur. `) +
       "Her aday 25 referansla ölçülür ve kişiye en yakını seçilir; diğer adaylar da görünümler arasına eklenir. " +
-      (polish ? "Ardından en yakın aday hedef fotoğraf olur ve Retake yüz kimliğini seçili kalite derinliğinde pekiştirir. " : "") +
+      (polish ? "Ardından en yakın aday hedef fotoğraf olur ve Retake yüz kimliğini Standart derinlikte pekiştirir. " : "") +
       describeGenerativeCost(provider, info.providers[provider], candidates, imageSize),
     confirmLabel: local ? "Bilgisayarımda çiz" : provider === "gemini" ? "Gemini ile üret" : "OpenAI ile üret"
   });
   if (!consent || state.isSwapping) return;
+  if (routeNote) showToast(routeNote);
   const targetSnapshot = state.target;
   const faceIndex = state.selectedFaceIndex;
   const jobEngine = { ...state.engine };
   let polishBlob = null;
+  let failed = false;
   state.isSwapping = true;
   updateSwapAvailability();
   elements.outputTitle.textContent = "Yeniden üretim";
@@ -2732,6 +2788,7 @@ async function runGenerativeEdit() {
     setRuntimeStatus("Yeniden üretim tamamlandı · sonuç hazır");
   } catch (error) {
     console.error("Yeniden üretim başarısız:", error);
+    failed = true;
     if (state.result) {
       elements.outputTitle.textContent = "Önceki sonuç korunuyor";
       elements.outputStatus.textContent = "Yeniden denenebilir";
@@ -2751,6 +2808,10 @@ async function runGenerativeEdit() {
     updateSwapAvailability();
   }
   if (polishBlob) await polishRegenerated(polishBlob);
+  else if (failed && options.fallbackToSwap === true && state.target === targetSnapshot) {
+    showToast("Baştan çizim tamamlanamadı; yüz değiştirme ile devam ediliyor.");
+    await runFaceFusionEdit({ automatic: options.automatic === true });
+  }
 }
 
 // R42: the redrawn head brings hair, ears, neck and light; Retake's identity
@@ -2761,8 +2822,10 @@ async function polishRegenerated(blob) {
     showToast("Yeniden çizilen fotoğrafta yüz bulunamadı; kimlik pekiştirme atlandı.");
     return;
   }
-  showToast("Yeniden çizilen fotoğraf hedef oldu · Retake yüz kimliğini pekiştiriyor.");
-  await runFaceFusionEdit({ automatic: true });
+  showToast("Yeniden çizilen fotoğraf hedef oldu · Retake yüz kimliğini Standart derinlikte pekiştiriyor.");
+  // The redraw already brought the head; a Standard pass fixes the identity
+  // (R40 keeps small edits when the redraw already matches the person).
+  await runFaceFusionEdit({ automatic: true, depth: "standard", chain: "redraw-polish" });
 }
 
 async function runFaceFusionEdit(options = {}) {
@@ -2799,7 +2862,10 @@ async function runFaceFusionEdit(options = {}) {
   const useAngular = !benchmark && state.faceFusionStatus.angularReferences === true && document.getElementById('angularReferenceToggle')?.checked === true;
   const useNvidiaJudge = !direct && isNvidiaJudgeEnabled();
   // A benchmark stays at the seven-minute depth so its results compare.
-  const qualityDepth = direct ? "standard" : requestedDepth(selectedQualityDepth(), { supported: supportsQualityDepth(), benchmark });
+  const depthOverride = !benchmark && typeof options?.depth === "string" && Object.hasOwn(QUALITY_DEPTHS, options.depth)
+    ? options.depth : null;
+  const qualityDepth = direct ? "standard" : depthOverride && supportsQualityDepth() ? depthOverride
+    : requestedDepth(selectedQualityDepth(), { supported: supportsQualityDepth(), benchmark });
   const ultraDepths = state.faceFusionStatus.ultraDepths;
   const depthText = describeDepthDuration(qualityDepth, ultraDepths);
   const judgeNotice = useNvidiaJudge
@@ -3058,6 +3124,7 @@ async function runFaceFusionEdit(options = {}) {
       if (delivered.sourcePortraitQuality) scores.diagnostics['browser-source-quality'] = describeSourcePortraitQuality(delivered.sourcePortraitQuality);
       const inputAssessment = currentInputAssessment();
       if (inputAssessment) scores.diagnostics['browser-input-assessment'] = inputAssessment.level + (inputAssessment.reasons.length ? ": " + inputAssessment.reasons.join(",") : "");
+      if (options?.chain === "redraw-polish") scores.diagnostics['browser-chain'] = "redraw-polish";
     }
     const qualityComparison = createQualityBaseline(await withComparisonOutput(compareContext, delivered.blob),scores.diagnostics);
     addResult(delivered.blob, resultLabel, {...scores,qualityComparison,faceEdit:delivered.faceEdit,nativeFinish:delivered.nativeFinish,portraitGeometry:delivered.portraitGeometry,sourcePortraitQuality:delivered.sourcePortraitQuality});
@@ -3505,7 +3572,8 @@ function initializeInteractions() {
     await loadUserReferences(Array.from(elements.referencesInput.files || []));
     elements.referencesInput.value = "";
   });
-  elements.swapButton.addEventListener("click", runFaceFusionEdit);
+  elements.swapButton.addEventListener("click", () => runPrimaryEdit());
+  restoreEditMethod();
   elements.directPortraitButton.addEventListener("click", () => runFaceFusionEdit({ directPortrait: true }));
   elements.generativeButton.addEventListener("click", () => runGenerativeEdit());
   for (const control of [elements.generativeProvider, elements.generativeCandidates, elements.generativeSize]) {

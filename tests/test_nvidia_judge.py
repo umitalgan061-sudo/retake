@@ -9,6 +9,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 import urllib.error
 from pathlib import Path
 from unittest.mock import patch
@@ -583,9 +584,13 @@ class ReviewSheetTest(unittest.TestCase):
                 raise urllib.error.HTTPError(request.full_url, 503, "down", {}, io.BytesIO(b'{"error":"PROJECT_AI_UPSTREAM_FAILED"}'))
 
         down = Down()
-        with self.assertRaises(nj.JudgeError):
-            judge(images, BOUNDS, None, opener=down)
-        self.assertEqual(len(down.requests), 1, "only a layout refusal is retried")
+        with mock.patch.object(nj.time, "sleep") as pause:
+            with self.assertRaises(nj.JudgeError) as caught:
+                judge(images, BOUNDS, None, opener=down)
+        # R44: an upstream outage is retried once (no layout fallback), then reported.
+        self.assertEqual(len(down.requests), 2, "an upstream failure is retried once")
+        pause.assert_called_once_with(nj.TRANSIENT_RETRY_DELAY)
+        self.assertEqual(getattr(caught.exception, "transient_retry", ""), "failed")
 
     def test_bad_layout_is_refused_before_network(self):
         with self.assertRaises(ValueError):

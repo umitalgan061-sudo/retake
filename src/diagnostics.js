@@ -14,7 +14,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261210-r43";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261211-r44";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -151,7 +151,30 @@ export function describeStepBudget(headers) {
   if (headers["x-retake-nvidia-judge-runoff"] === "skipped-deep-split") {
     lines.push("NVIDIA jürisi: oylar tamamen dağıldığı için ikili tekrar oylama yapılmadı.");
   }
+  const eyes = {
+    applied: "Göz açıklığı: yüz değiştirmenin indirdiği göz kapakları fotoğraftaki açıklığa döndürüldü (kimlik kapısından geçti).",
+    "identity-rejected": "Göz açıklığı: kapaklar inmişti; düzeltme kimlik eşiğini geçemediği için uygulanmadı.",
+    "visual-rejected": "Göz açıklığı: kapaklar inmişti; düzeltme görsel kontrolleri geçemedi.",
+    "insufficient-evidence": "Göz açıklığı: kapaklar inmişti; düzeltme yeterli açıklık kazandırmadı.",
+    "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
+  }[headers["x-retake-eye-opening"]];
+  if (eyes) lines.push(eyes);
+  const jury = describeJuryError(headers);
+  if (jury) lines.push(jury);
   return lines;
+}
+
+/** R44: why the NVIDIA jury gave no vote, and whether the one retry helped. */
+export function describeJuryError(headers = {}) {
+  const retry = headers["x-retake-nvidia-judge-transient-retry"];
+  if (headers["x-retake-nvidia-judge"] !== "error") {
+    return retry === "recovered" ? "NVIDIA jürisi: ilk istek geçici hata verdi; ikinci deneme oy getirdi." : "";
+  }
+  const code = /^http-\d{3}$|^(timeout|network|tls)$/.test(headers["x-retake-nvidia-judge-error"] || "")
+    ? headers["x-retake-nvidia-judge-error"] : "bilinmeyen hata";
+  const upstream = headers["x-retake-nvidia-judge-reason"] === "PROJECT_AI_UPSTREAM_FAILED" ? ", NVIDIA tarafı yanıt vermedi" : "";
+  const tail = retry === "failed" ? "bir kez daha denendi, yine başarısız" : "yeniden denenmedi";
+  return `NVIDIA jürisi: oy alınamadı (${code}${upstream}); ${tail}. Seçim yerel ölçümlerle yapıldı.`;
 }
 
 export function describeUnverifiedRounds(value) {
@@ -318,7 +341,7 @@ const HARD_INPUT = /\b(small-face|turned|profile)\b/;
  * "Kişiyi baştan çiz" mode) is the next step. Returns "" when nothing applies.
  */
 export function recommendNextStep(headers = {}, health = null) {
-  if (headers["x-retake-edit-mode"] === "generative") return "";
+  if (headers["x-retake-edit-mode"] === "generative" || headers["browser-chain"] === "redraw-polish") return "";
   const providers = health?.generative?.providers;
   const local = providers && typeof providers === "object" && Object.hasOwn(providers, "local");
   const anyProvider = providers && typeof providers === "object" && Object.keys(providers).length > 0;

@@ -14,6 +14,18 @@ Sınır: FLUX.2 Klein 4B küçük (4 milyar parametre, 4 adım) ve yerelde 512 p
 ile çalışır; Gemini kadar ayrıntılı değildir. Kimliği bu yüzden Retake'in kimlik
 geçişi pekiştirir.
 
+## Ana düğme ve otomatik başlatma (R44)
+
+"Yöntem" seçimi ana düğmeyi ve fotoğraf yüklenince başlayan otomatik işi yönetir:
+
+- **Otomatik (varsayılan):** yüz küçük, çok küçük, yana dönük veya profilse kişi
+  yerel FLUX.2 Klein ile baştan çizilir (4 aday), ardından Retake kimliği Standart
+  derinlikte pekiştirir. Diğer fotoğraflarda yüz değiştirilir.
+- **Yüz değiştir:** her zaman eski yol (kafa ve saç girişten kalır).
+- **Baştan çiz:** her zaman yerel yeniden çizim.
+
+Yeniden çizim tamamlanamazsa iş kendiliğinden yüz değiştirme ile sürer.
+
 ## Ücretli seçenek (R41)
 
 Yüz değiştirme (Ultra) hedef fotoğraftaki yüzün yalnız iç kısmını değiştirir.

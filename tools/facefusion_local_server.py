@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .fine_features import open_mouth_candidate
+    from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN
     from .finishing_search import finishing_variants, select_measured_finish
     from .photo_naturalness import face_tone_candidate
     from .native_texture_finish import native_texture_candidate
@@ -61,7 +61,7 @@ try:
         input_matched_identity_met
     )
 except ImportError:
-    from fine_features import open_mouth_candidate
+    from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN
     from finishing_search import finishing_variants, select_measured_finish
     from photo_naturalness import face_tone_candidate
     from native_texture_finish import native_texture_candidate
@@ -179,7 +179,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261210-r43"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261211-r44"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -2900,6 +2900,34 @@ def process_swap(
                 mouth_status = "error"
                 print(f"[Retake] Ağız açıklığı adayı atlandı: {type(error).__name__}", flush=True)
 
+        # R44: lids the swap lowered get the photo's own eye opening back,
+        # verified like the mouth (identity floor, detail and visual gates).
+        eye_status = "not-attempted"
+        if centroid and metadata.get("targetLandmarks"):
+            try:
+                source = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
+                baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
+                pixels, eye_status, lowered = open_eye_candidate(
+                    source, baseline, metadata["targetLandmarks"], metadata["faceBounds"]["width"])
+                if pixels is not None:
+                    eye_before = eye_open_ratio(source, baseline, metadata["targetLandmarks"], lowered)
+                    def eye_gain(path, _strength):
+                        after = eye_open_ratio(source, cv2.imread(str(path), cv2.IMREAD_UNCHANGED),
+                                               metadata["targetLandmarks"], lowered)
+                        return None if after is None or eye_before is None else after - eye_before
+                    winner, eye_status = measured_finish(baseline, pixels, "eyes", eye_gain, EYE_MIN_GAIN)
+                    if winner:
+                        path,strength,_,value = winner
+                        shutil.copyfile(path,final_output)
+                        advance_visual(path)
+                        result_similarity = value
+                        verified_probe = visible_probes.get(path)
+                        finish_floor = advance_finishing_floor(finish_floor,value,reference_level,before_similarity)
+                        print(f"[Retake] Göz açıklığı doğrulanmış güç: {strength:.2f}", flush=True)
+            except Exception as error:
+                eye_status = "error"
+                print(f"[Retake] Göz açıklığı adayı atlandı: {type(error).__name__}", flush=True)
+
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
         # A soft feature gets its own detail back, a ringing one is softened
@@ -3149,6 +3177,7 @@ def process_swap(
             "X-Retake-Identity-Pixel-Scope": "visible-engine-crop",
             "X-Retake-PNG-Verification": "lossless-engine-roundtrip",
             "X-Retake-Mouth-Preservation": mouth_status,
+            "X-Retake-Eye-Opening": eye_status,
             "X-Retake-Skin-Tone": tone_status,
             "X-Retake-Native-Skin": texture_status["skin"],
             "X-Retake-Native-Lower-Face": texture_status["lower"],
@@ -4550,7 +4579,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Eye-Opening, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "

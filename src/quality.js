@@ -352,14 +352,24 @@ export function describeExpressionChange(report) {
   const source = report?.source;
   const delivered = report?.delivered;
   if (!(source?.width >= 64 && delivered?.width >= 64)) return "";
+  const parts = [];
   const before = source.values?.mouthOpen;
   const after = delivered.values?.mouthOpen;
-  if (![before, after].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return "";
-  const gap = Math.abs(before - after);
-  if (gap < 0.065 || gap < 0.4 * Math.max(before, after)) return "";
-  return after < before
-    ? "Son PNG’de ağız açıklığı belirgin azaldı"
-    : "Son PNG’de ağız açıklığı belirgin arttı";
+  if ([before, after].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) {
+    const gap = Math.abs(before - after);
+    if (!(gap < 0.065 || gap < 0.4 * Math.max(before, after))) {
+      parts.push(after < before ? "Son PNG’de ağız açıklığı belirgin azaldı" : "Son PNG’de ağız açıklığı belirgin arttı");
+    }
+  }
+  // R44: lowered lids (11 Dec: 0.30→0.19 and 0.23→0.13) read as a squint.
+  const eyes = [["rightEye", "sağ"], ["leftEye", "sol"]].filter(([key]) => {
+    const a = source.values?.[key];
+    const b = delivered.values?.[key];
+    return [a, b].every(value => Number.isFinite(value) && value >= 0 && value <= 1.5) && a >= 0.12 && a - b >= 0.06 && b <= 0.7 * a;
+  }).map(([, side]) => side);
+  if (eyes.length === 2) parts.push("Son PNG’de iki göz de belirgin daha kapalı");
+  else if (eyes.length === 1) parts.push(`Son PNG’de ${eyes[0]} göz belirgin daha kapalı`);
+  return parts.join(" · ");
 }
 
 export function describePortraitGeometry(report) {

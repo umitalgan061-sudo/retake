@@ -317,3 +317,33 @@ redraw from R42 is the next step, but nothing pointed there.
   "Önerilen sonraki adım" line naming the free local mode and the settings to use.
 - The "Kişiyi baştan çiz" panel is highlighted and shows the same advice for such a result.
 - Revision `portrait-quality-20261210-r43`; shell cache `retake-shell-v50`.
+
+## R44 — The main button redraws hard photos; lowered lids come back (11 Dec 2026)
+
+The padel-court Max report (r43): a 95×123 px face turned 30°, identity %91,
+naturalness 79.9, eye openness 0.30→0.19 and 0.23→0.13 (a squint the input did
+not have), NVIDIA jury `http-502 PROJECT_AI_UPSTREAM_FAILED` with no retry.
+The R43 advice line appeared, but the automatic start runs the face swap as
+soon as a photo is loaded, so the free redraw never ran.
+
+- **Method chooser** (`#editMethodRow`, `chooseEditRoute` in src/generative.js):
+  Otomatik (default) / Yüz değiştir / Baştan çiz, remembered per browser. Otomatik
+  sends a small, tiny, turned or profile face to the local FLUX.2 Klein head redraw
+  (4 candidates, then a Standard-depth Retake identity pass) and face-swaps
+  everything else. The automatic start and the main button both use it; the main
+  button reads "Kişiyi baştan çiz" when that is what it will do. A redraw that
+  fails falls back to the face swap. No consent dialog for the automatic local
+  redraw (photos stay on the PC), as for the local face swap.
+- **Eye opening** (`open_eye_candidate`, `eye_open_ratio` in tools/fine_features.py):
+  inside the photo's eye-opening outline, the result's contrast against its own
+  lid ring is compared with the photo's; below 65 % the lid was lowered and the
+  photo's eye interior is restored within the swap matte, kept only through
+  `measured_finish` (identity floor, detail and visual gates, ≥0.12 gain).
+  Header `X-Retake-Eye-Opening`; report line; the browser geometry check now
+  names a squint ("iki göz de belirgin daha kapalı").
+- **Jury**: one retry after 8 s on 5xx, timeout, network or
+  `PROJECT_AI_UPSTREAM_*`; header `X-Retake-NVIDIA-Judge-Transient-Retry`; the
+  report says why the jury gave no vote.
+- The polish job after a redraw carries `browser-chain: redraw-polish`, so it is
+  not advised back into the redraw.
+- Revision `portrait-quality-20261211-r44`; shell cache `retake-shell-v51`.

@@ -72,3 +72,35 @@ export function describeGenerativeCost(provider, info, count, size) {
   }
   return `${candidates} aday ayrı ayrı faturalanır.`;
 }
+
+export const EDIT_METHODS = Object.freeze(["auto", "swap", "redraw"]);
+const REDRAW_REASONS = new Set(["tiny-face", "small-face", "turned", "profile"]);
+
+/**
+ * R44: which edit the main button (and the automatic start) runs.
+ * "auto": a small or turned face goes to the free local head redraw, because
+ * face swapping keeps the input's head and stops short there (R43 reports);
+ * any other photo is face-swapped. "redraw" without a local model falls back
+ * to the swap and says why.
+ */
+export function chooseEditRoute({ method = "auto", assessment = null, providers = null } = {}) {
+  const chosen = EDIT_METHODS.includes(method) ? method : "auto";
+  const local = Boolean(providers && typeof providers === "object" && Object.hasOwn(providers, "local"));
+  if (chosen === "swap") return { route: "swap", reason: "chosen" };
+  if (!local) return { route: "swap", reason: chosen === "redraw" ? "no-local-model" : "no-local-model-auto" };
+  if (chosen === "redraw") return { route: "redraw", reason: "chosen" };
+  const reasons = Array.isArray(assessment?.reasons) ? assessment.reasons : [];
+  const hard = reasons.filter((reason) => REDRAW_REASONS.has(reason));
+  return hard.length ? { route: "redraw", reason: "hard-input", reasons: hard } : { route: "swap", reason: "clear-input" };
+}
+
+/** One line for the consent dialog / toast about why the route was taken. */
+export function describeEditRoute(route) {
+  if (route?.route === "redraw" && route.reason === "hard-input") {
+    const words = { "tiny-face": "yüz çok küçük", "small-face": "yüz küçük", turned: "baş yana dönük", profile: "baş çok yana dönük" };
+    return "Otomatik yöntem: " + route.reasons.map((reason) => words[reason]).join(", ") +
+      "; yüz değiştirme bu fotoğrafta girişteki kafayla sınırlı kalır, bu yüzden kişi baştan çiziliyor.";
+  }
+  if (route?.reason === "no-local-model") return "Baştan çizim için yerel FLUX.2 Klein bulunamadı; yüz değiştirme ile devam ediliyor.";
+  return "";
+}

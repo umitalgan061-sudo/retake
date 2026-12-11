@@ -34,5 +34,5 @@ test("an unnatural but identity-sufficient result names naturalness", () => {
 test("the report carries the advice line and the r43 revision", () => {
   const report = buildDiagnosticReport({ headers: tennis, health: local });
   assert.match(report, /Önerilen sonraki adım:/);
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261210-r43");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r(4[3-9]|[5-9]\d)$/);
 });

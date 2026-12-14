@@ -453,6 +453,27 @@ def head_region(width: int, height: int, bounds: Mapping[str, float]) -> tuple[i
     return (round(cx - half_w), round(cy - half_h), round(cx + half_w), round(cy + half_h))
 
 
+def context_region(width: int, height: int, bounds: Mapping[str, float]) -> tuple[int, int, int, int]:
+    """R47: what the model sees — the head with the upper body around it.
+    Shown only the tight head box, FLUX.2 Klein drew a portrait-sized head
+    (14 Dec: about 1.4× too tall on the same body). With the shoulders and
+    chest in view it keeps the head in proportion to the body; only the head
+    box is pasted back."""
+    x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    cx, cy = x + w / 2, y + h / 2
+    half_w = 2.4 * max(w, 0.8 * h)
+    return (round(cx - half_w), round(cy - 1.6 * h), round(cx + half_w), round(cy + 3.4 * h))
+
+
+def head_patch(context_out, context_box, box):
+    """The head box cut from the model's output of the larger context box."""
+    from PIL import Image
+    c_left, c_top, c_right, c_bottom = context_box
+    left, top, right, bottom = box
+    full = context_out.convert("RGB").resize((c_right - c_left, c_bottom - c_top), Image.LANCZOS)
+    return full.crop((left - c_left, top - c_top, right - c_left, bottom - c_top))
+
+
 def crop_padded(image, box):
     """Crop with edge-replicated padding (the model needs the whole head box)."""
     import numpy as np
@@ -514,7 +535,8 @@ def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mappi
     with Image.open(io.BytesIO(scene_jpeg)) as opened:
         scene = opened.convert("RGB")
     box = head_region(scene.width, scene.height, bounds)
-    region = Image.fromarray(crop_padded(scene, box))
+    context = context_region(scene.width, scene.height, bounds)
+    region = Image.fromarray(crop_padded(scene, context))
     scale = min(1.0, LOCAL_REGION_EDGE / max(region.size))
     sent = region.resize((max(16, round(region.width * scale)), max(16, round(region.height * scale))), Image.LANCZOS) \
         if scale < 1 else region
@@ -549,7 +571,7 @@ def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mappi
         try:
             raw = base64.b64decode(row["b64_json"], validate=True)
             with Image.open(io.BytesIO(raw)) as opened:
-                composite = composite_region(scene, opened, box)
+                composite = composite_region(scene, head_patch(opened, context, box), box)
         except Exception as error:
             raise GenerativeError("invalid-image", "Yerel FLUX çıktısı okunamadı.") from error
         buffer = io.BytesIO()
@@ -743,7 +765,7 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         "X-Retake-Generative-Size": (size if config.provider == "gemini" else "head-region"
                                      if config.provider == "local" else openai_size(scene_w, scene_h)),
         "X-Retake-Generative-Aspect": aspect if config.provider == "gemini" else "",
-        "X-Retake-Generative-Region": "head" if config.provider == "local" else "full",
+        "X-Retake-Generative-Region": "head-in-body" if config.provider == "local" else "full",
         "X-Retake-Generative-Instruction": "on" if clean_instruction(request.get("instruction", "")) else "off",
         "X-Retake-Generative-Cost": "" if not price else f"{price * len(images):.3f}",
         "X-Retake-Similarity": "" if scores[best] is None else f"{scores[best]:.4f}",

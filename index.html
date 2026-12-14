@@ -163,6 +163,10 @@
               <input id="nvidiaJudgeToggle" type="checkbox" disabled>
               <span><strong>NVIDIA görsel jürisi (Hafize üzerinden)</strong><small>Kimliği eşit en iyi 2–4 sonucun yüz kırpımları NVIDIA görsel modellerine gösterilir; jüri en doğal görüneni seçer, görseller saklanmaz</small></span>
             </label>
+            <label id="askBeforeRunRow" class="real-face-toggle" for="askBeforeRunToggle">
+              <input id="askBeforeRunToggle" type="checkbox" autocomplete="off">
+              <span><strong>Her işten önce sor</strong><small>Kapalıyken işlem onay paneli açmadan başlar; ne nereye gittiği kısa bir notla gösterilir. Ücretli OpenAI/Gemini çağrıları her zaman sorulur.</small></span>
+            </label>
             <div id="directPortraitRow" hidden>
               <button id="directPortraitButton" class="download-button" type="button" aria-describedby="directPortraitNote" disabled>Referans portresi oluştur</button>
               <p id="directPortraitNote" class="disabled-note" aria-live="polite"></p>

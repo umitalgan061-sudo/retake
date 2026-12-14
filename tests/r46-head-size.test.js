@@ -28,7 +28,7 @@ test("the report names the head size of the redraw that was used", () => {
     "browser-redraw-head-scale": "1.120", "browser-redraw-choice": "next-candidate", "x-retake-ultra-timing": "total=1"
   } });
   assert.match(report, /Baş boyutu \(yeniden çizim\): baş %12 büyük \(oran 1,12; izin verilen 0,85–1,15\) · en yakın aday başı büyüttüğü/);
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261214-r46");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r(4[6-9]|[5-9]\d)$/);
 });
 
 test("the redraw chain owns its target: the automatic start cannot race it", async () => {

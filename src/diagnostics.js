@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r46";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r47";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -160,6 +160,8 @@ export function describeStepBudget(headers) {
     "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
   }[headers["x-retake-eye-opening"]];
   if (eyes) lines.push(eyes);
+  const route = describeRoute(headers["browser-route"]);
+  if (route) lines.push(route);
   const headScale = Number.parseFloat(headers["browser-redraw-head-scale"]);
   if (Number.isFinite(headScale)) {
     const choice = {
@@ -179,6 +181,27 @@ export function describeStepBudget(headers) {
   const jury = describeJuryError(headers);
   if (jury) lines.push(jury);
   return lines;
+}
+
+/** R47: which way the main button / automatic start took for this result. */
+export function describeRoute(value) {
+  const route = String(value || "");
+  if (!route) return "";
+  const rejected = /^redraw-rejected:head-size:([0-9.,na]*)$/.exec(route);
+  if (rejected) {
+    const scales = rejected[1].split(",").filter(Boolean).map((v) => (v === "na" ? "ölçülemedi" : v.replace(".", ",")));
+    return `Yol: kişi önce baştan çizildi; ${scales.length} adayın hiçbirinde baş boyutu korunmadı (oranlar ${scales.join(" · ")}; izin verilen 0,85–1,15), bu yüzden orijinal fotoğrafta yüz değiştirme yapıldı.`;
+  }
+  if (route === "redraw-failed") return "Yol: baştan çizim tamamlanamadı; orijinal fotoğrafta yüz değiştirme yapıldı.";
+  const [method, , reason] = route.split(":");
+  const methodText = { auto: "Otomatik", swap: "Yüz değiştir", redraw: "Baştan çiz" }[method] || method;
+  const reasonText = {
+    "clear-input": "yüz yeterince büyük ve düz olduğu için yüz değiştirme seçildi",
+    chosen: "yüz değiştirme seçili",
+    "no-local-model": "yerel FLUX.2 Klein bulunamadığı için yüz değiştirme yapıldı",
+    "no-local-model-auto": "yerel FLUX.2 Klein bulunamadığı için yüz değiştirme yapıldı"
+  }[reason] || reason;
+  return `Yol: ${methodText} → ${reasonText}.`;
 }
 
 /** R44: why the NVIDIA jury gave no vote, and whether the one retry helped. */
@@ -362,6 +385,7 @@ const HARD_INPUT = /\b(small-face|turned|profile)\b/;
  */
 export function recommendNextStep(headers = {}, health = null) {
   if (headers["x-retake-edit-mode"] === "generative" || headers["browser-chain"] === "redraw-polish") return "";
+  if (String(headers["browser-route"] || "").startsWith("redraw-")) return "";
   const providers = health?.generative?.providers;
   const local = providers && typeof providers === "object" && Object.hasOwn(providers, "local");
   const anyProvider = providers && typeof providers === "object" && Object.keys(providers).length > 0;

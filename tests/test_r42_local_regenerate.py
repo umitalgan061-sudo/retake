@@ -131,7 +131,7 @@ class LocalGenerationTest(unittest.TestCase):
                                             release_gpu=lambda: order.append("release"))
         self.assertEqual(order, ["score", "release", "local", "score"])
         headers = result.headers
-        self.assertEqual((headers["X-Retake-Similarity"], headers["X-Retake-Generative-Region"]), ("0.8200", "head"))
+        self.assertEqual((headers["X-Retake-Similarity"], headers["X-Retake-Generative-Region"]), ("0.8200", "head-in-body"))
         self.assertEqual(headers["X-Retake-Generative-Cost"], "", "free: no cost estimate")
         self.assertEqual(headers["X-Retake-Generative-Size"], "head-region")
 

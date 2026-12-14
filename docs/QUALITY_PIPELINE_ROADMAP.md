@@ -441,3 +441,40 @@ because it was Max-only.
   (`browser-redraw-scales`) is on the "Baş boyutu" line; grain, skin, beard,
   tone finishes and the skipped FLUX are named in plain words.
 - Revision `portrait-quality-20261214-r48`; shell cache `retake-shell-v55`.
+
+## R49 — A grain finish that can reach its target; six redraw seeds (14 Dec 2026)
+
+14 Dec 14:26 report (r48), same padel photo: the output was pixel-identical to
+r47's (the pipeline is deterministic: same seeds, same candidates, same
+winner), 0.8947, naturalness 90, grain 73. What r48 changed did run: the
+redraw's polish skipped FLUX (`launches:0`), the learned budget skipped the
+jury, and the wait fell from ~16 to 11 min (redraw 2 min + polish 8.6 min).
+Two findings:
+
+- the grain finish ran but came back `visual-rejected`, which r48 also
+  reported when the measured gain was merely below 2 points — the real gate
+  is unknown;
+- the four redraw candidates' head scales were 2.19 · 1.11 · 2.37 · 2.66: one
+  of four kept the head size. Earlier, with the tight head box (R46), all four
+  were 1.37–1.42.
+
+Changes:
+- **Calibrated grain** (`grain_match_candidate`): the check reads the whole
+  face core (beard included) but only flat upper-face skin may change. The
+  skin gain is now found by a golden-section search on the simulated check
+  (same dither as delivered), up to 2.5× and ±6 levels; r48 applied the
+  whole-core ratio (≤ 1.8×) to the skin alone. Simulated 25–55 % grain loss:
+  grain back to ~100 (r48: +8–14). `allow_smoothing=False` when the target is
+  a redraw (`redrawPolish`): never smooth toward a generated face.
+- **Finish statuses name the gate**: `measured_finish` returns
+  `gain-insufficient`, `visual-rejected` or `detail-rejected` (grain, tone,
+  mouth). `X-Retake-Grain-Detail: want=…;skin=…;best=±…` gives the wanted
+  noise ratio, the skin gain and the best measured grain change.
+- **Six redraw seeds** on the automatic (free, local) route instead of four
+  (`AUTO_REDRAW_CANDIDATES`), ≈ +1 min: with about one in four candidates
+  keeping the head size, two more seeds give two more chances. The manual
+  "Yeniden üret" button keeps its own count.
+- **Report**: each redraw candidate's identity (cosine) next to its head
+  scale, and which one was polished (`browser-redraw-similarities`,
+  `browser-redraw-chosen`).
+- Revision `portrait-quality-20261214-r49`; shell cache `retake-shell-v56`.

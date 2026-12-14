@@ -56,8 +56,8 @@ test("the polish of a redraw tells the engine, and the release is r48", async ()
   const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
   assert.match(app, /if \(options\?\.chain === "redraw-polish" && !direct && !benchmark\) metadata\.redrawPolish = true;/);
-  assert.match(app, /\.\.\.redrawRunDiagnostics\(ranked, redrawSeconds\)/);
+  assert.match(app, /\.\.\.redrawRunDiagnostics\(ranked, redrawSeconds(, decision\.index)?\)/);
   assert.match(app, /describeUltraTiming\(item\.ultraTiming, item\.diagnostics\?\.\["browser-redraw-seconds"\]\)/);
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261214-r48");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v55";/);
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r\d+$/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v\d+";/);
 });

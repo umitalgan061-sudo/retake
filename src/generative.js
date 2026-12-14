@@ -8,6 +8,8 @@ export const MAX_GENERATIVE_REFERENCES = 8;
 export const MIN_GENERATIVE_REFERENCES = 2;
 // The local FLUX.2 klein sees at most four reference crops (one target + four).
 export const MAX_LOCAL_REFERENCES = 4;
+// R49: seeds the automatic (free, local) redraw draws; the engine allows six.
+export const AUTO_REDRAW_CANDIDATES = 6;
 export const PROVIDER_ORDER = Object.freeze(["local", "gemini", "openai"]);
 export const PROVIDER_LABELS = Object.freeze({ local: "Bu bilgisayar (ücretsiz)", gemini: "Gemini", openai: "OpenAI" });
 
@@ -138,10 +140,17 @@ export function chooseRedrawCandidate(candidates = [], limits = REDRAW_HEAD_SCAL
  * every candidate's head scale in rank order ("na" when not measured), so the
  * 0.85–1.15 limits can be tuned from real runs.
  */
-export function redrawRunDiagnostics(candidates = [], seconds = null) {
-  const scales = candidates.slice(0, 6).map((candidate) =>
+export function redrawRunDiagnostics(candidates = [], seconds = null, chosen = null) {
+  const shown = candidates.slice(0, 6);
+  const scales = shown.map((candidate) =>
     (Number.isFinite(candidate?.scale) ? candidate.scale.toFixed(2) : "na"));
   const diagnostics = { "browser-redraw-scales": scales.join(",") };
+  // R49: each candidate's identity next to its head scale, and which one went on.
+  const similarities = shown.map((candidate) =>
+    (Number.isFinite(candidate?.similarity) && candidate.similarity >= -1 && candidate.similarity <= 1
+      ? candidate.similarity.toFixed(3) : "na"));
+  if (similarities.some((value) => value !== "na")) diagnostics["browser-redraw-similarities"] = similarities.join(",");
+  if (Number.isInteger(chosen) && chosen >= 0 && chosen < shown.length) diagnostics["browser-redraw-chosen"] = String(chosen + 1);
   if (Number.isInteger(seconds) && seconds >= 0 && seconds < 86400) diagnostics["browser-redraw-seconds"] = String(seconds);
   return diagnostics;
 }

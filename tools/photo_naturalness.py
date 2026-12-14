@@ -228,12 +228,13 @@ def _noise_level(gray: np.ndarray, region: np.ndarray) -> float | None:
     return float(np.mean(np.abs(residual[flat]))) + 0.05
 
 
-GRAIN_MATCH_MAX_GAIN = 1.8
+GRAIN_MATCH_MAX_GAIN = 2.5
 GRAIN_MATCH_MIN_LOG = 0.08
+GRAIN_MATCH_DITHER_SEED = 48
 
 
-def grain_match_candidate(original, composite, bounds):
-    """R48: bring the face's fine grain back to the photo's face/surround relation.
+def grain_match_candidate(original, composite, bounds, allow_smoothing=True, report=None):
+    """R48/R49: bring the face's fine grain back to the photo's face/surround relation.
 
     The swap and its upscaling smooth the skin (14 Dec padel: grain 73, the
     weakest check). This scales the face's OWN sub-pixel luminance residual,
@@ -241,6 +242,15 @@ def grain_match_candidate(original, composite, bounds):
     the delivered matte. It never copies texture from the original photo and
     leaves eyes, brows, lips, beard strokes and the matte boundary untouched;
     8-bit rounding is stochastic (fixed seed) so a sub-level gain survives.
+
+    R49: the check reads the whole measured face core (a beard included),
+    but only skin is changed. r48 applied the whole-core ratio (at most
+    1.8x) to the skin alone, and production rejected it without saying which
+    gate (padel r48: "visual-rejected" also meant "gain too small"). The skin
+    gain is now searched so that the simulated result, dithering included,
+    reaches the noise level the check expects (at most 2.5x, +/-6 levels).
+    ``allow_smoothing=False`` (the target is itself a generated redraw)
+    never makes the face smoother. ``report`` receives "want" and "skin".
     Returns a BGRA proposal (same alpha) or None when there is nothing to fix.
     """
     if (original is None or composite is None or original.ndim != 3 or original.shape[2] != 3
@@ -264,10 +274,14 @@ def grain_match_candidate(original, composite, bounds):
     if any(value is None for value in values):
         return None
     face_o, ring_o, face_r, ring_r = values
-    gain = (ring_r * face_o / ring_o) / face_r
-    if not math.isfinite(gain) or abs(math.log(gain)) < GRAIN_MATCH_MIN_LOG:
+    wanted = ring_r * face_o / ring_o
+    ratio = wanted / face_r
+    if isinstance(report, dict):
+        report["want"] = round(float(ratio), 3)
+    if not math.isfinite(ratio) or abs(math.log(ratio)) < GRAIN_MATCH_MIN_LOG:
         return None
-    gain = float(np.clip(gain, 1 / GRAIN_MATCH_MAX_GAIN, GRAIN_MATCH_MAX_GAIN))
+    if ratio < 1 and not allow_smoothing:
+        return None
     residual = gray_r - cv2.GaussianBlur(gray_r, (0, 0), GRAIN_SIGMA)
     broad = cv2.GaussianBlur(gray_r, (0, 0), 2.0)
     gradient = np.hypot(cv2.Sobel(broad, cv2.CV_32F, 1, 0), cv2.Sobel(broad, cv2.CV_32F, 0, 1))
@@ -283,13 +297,46 @@ def grain_match_candidate(original, composite, bounds):
     if flat.sum() < 40:
         return None
     weight = cv2.GaussianBlur(flat.astype(np.float32), (0, 0), 1.0) * region * upper
-    delta = np.clip((gain - 1.0) * residual * weight, -6, 6)
     # Skin grain is about one level: plain rounding would erase most of a
     # 20-40 % gain. Round stochastically (fixed seed: reproducible) so the
     # expected value of every pixel is exactly its scaled residual.
-    dither = np.random.default_rng(48).random(delta.shape, dtype=np.float32)
-    adjusted = np.clip(np.floor(visible.astype(np.float32) + delta[:, :, None] + dither[:, :, None]), 0, 255).astype(np.uint8)
-    adjusted = np.where((delta != 0)[:, :, None], adjusted, visible)
+    dither = np.random.default_rng(GRAIN_MATCH_DITHER_SEED).random(gray_r.shape, dtype=np.float32)
+    active = weight > 0
+    base = visible.astype(np.float32)
+
+    def delta_for(gain):
+        return np.clip((gain - 1.0) * residual * weight, -6, 6)
+
+    def apply(gain):
+        # Exactly the delivered pixels: 8-bit channels, the same dither.
+        moved = np.floor(base + delta_for(gain)[:, :, None] + dither[:, :, None])
+        return np.where(active[:, :, None], np.clip(moved, 0, 255), base).astype(np.uint8)
+
+    def measured(gain):
+        gray = cv2.cvtColor(apply(gain), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        level = _noise_level(gray, core)
+        return None if level is None else abs(math.log(level / wanted))
+
+    # Golden-section search of the skin gain on the simulated check.
+    low, high = (1.0, GRAIN_MATCH_MAX_GAIN) if ratio > 1 else (1 / GRAIN_MATCH_MAX_GAIN, 1.0)
+    golden = (math.sqrt(5) - 1) / 2
+    a, b = high - golden * (high - low), low + golden * (high - low)
+    fa, fb = measured(a), measured(b)
+    for _ in range(14):
+        if fa is None or fb is None:
+            return None
+        if fa <= fb:
+            high, b, fb = b, a, fa
+            a = high - golden * (high - low)
+            fa = measured(a)
+        else:
+            low, a, fa = a, b, fb
+            b = low + golden * (high - low)
+            fb = measured(b)
+    gain = float((low + high) / 2)
+    if isinstance(report, dict):
+        report["skin"] = round(gain, 3)
+    adjusted = apply(gain)
     changed = region & np.any(adjusted != visible, axis=2) & (composite[:, :, 3] > 0)
     if np.count_nonzero(changed) < 32:
         return None

@@ -632,15 +632,18 @@ class CachedPipelineTest(unittest.TestCase):
         realism = {"python": Path("py"), "models": Path("m")}
         finalist = self.run_swap(0, [], realism=realism)
         self.assertEqual(finalist["X-Retake-Realism"], "on")
-        self.assertEqual(self.scored[1], ["r31-grain-65.png", "r31-grain-100.png"])
+        # R49: the calibrated skin gain lifts grain enough at every strength.
+        self.assertEqual(self.scored[1], ["r31-grain-35.png", "r31-grain-65.png", "r31-grain-100.png"])
         self.assertEqual(finalist["X-Retake-Grain-Match"], "identity-rejected", "it keeps the identity gate")
         self.assertEqual(finalist["X-Retake-Similarity"], "0.7900")
-        self.candidate_scores = {"r31-grain-65.png": .7895, "r31-grain-100.png": .7899}
+        self.candidate_scores = {"r31-grain-35.png": .7890, "r31-grain-65.png": .7895, "r31-grain-100.png": .7899}
         finalist = self.run_swap(0, [], realism=realism)
         self.assertEqual(finalist["X-Retake-Grain-Match"], "applied")
         self.assertEqual(finalist["X-Retake-Similarity"], "0.7899")
+        self.assertRegex(finalist["X-Retake-Grain-Detail"], r"^want=\d\.\d\d;skin=\d\.\d\d;best=[+-]\d+\.\d$")
         search = self.run_swap(0, [])
         self.assertEqual(search["X-Retake-Grain-Match"], "not-attempted")
+        self.assertEqual(search["X-Retake-Grain-Detail"], "")
 
     def test_realism_and_fine_refinement_share_one_identity_budget(self):
         self.render_scores=[.70,.79]

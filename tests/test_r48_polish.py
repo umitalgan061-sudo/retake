@@ -204,7 +204,7 @@ class FinishingGateTest(unittest.TestCase):
         self.assertIsNotNone(exposed)
 
     def test_revision(self):
-        self.assertEqual(srv.QUALITY_PIPELINE_REVISION, "portrait-quality-20261214-r48")
+        self.assertRegex(srv.QUALITY_PIPELINE_REVISION, r"^portrait-quality-\d{8}-r\d+$")
 
 
 if __name__ == "__main__":

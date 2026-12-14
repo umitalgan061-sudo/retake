@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r48";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r49";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -178,7 +178,8 @@ export function describeStepBudget(headers) {
       .filter((value) => /^(\d\.\d{2}|na)$/.test(value)).slice(0, 6)
       .map((value) => (value === "na" ? "ölçülemedi" : value.replace(".", ",")));
     lines.push(`Baş boyutu (yeniden çizim): ${describeHeadScale(headScale)} (oran ${headScale.toFixed(2).replace(".", ",")}; izin verilen 0,85–1,15)` +
-      (choice ? ` · ${choice}` : "") + (scales.length > 1 ? ` · aday oranları sırayla ${scales.join(" · ")}.` : "."));
+      (choice ? ` · ${choice}` : "") + (scales.length > 1 ? ` · aday oranları sırayla ${scales.join(" · ")}` : "") +
+      describeRedrawIdentities(headers) + ".");
   }
   lines.push(...describeFinishes(headers));
   const seam = {
@@ -191,21 +192,47 @@ export function describeStepBudget(headers) {
   return lines;
 }
 
+/** R49: the redraw candidates' identity (cosine) in the same order as their head scales. */
+function describeRedrawIdentities(headers) {
+  const values = String(headers["browser-redraw-similarities"] || "").split(",").slice(0, 6)
+    .map((value) => (/^-?\d\.\d{3}$/.test(value) ? value.replace(".", ",") : value === "na" ? "ölçülemedi" : null));
+  if (values.length < 2 || values.includes(null)) return "";
+  const chosen = Number.parseInt(headers["browser-redraw-chosen"] || "", 10);
+  return ` · kimlik (kosinüs) sırayla ${values.join(" · ")}` +
+    (Number.isInteger(chosen) && chosen >= 1 && chosen <= values.length ? ` · pekiştirilen ${chosen}. aday` : "");
+}
+
 const FINISH_WORDS = Object.freeze({
   accepted: "uygulandı (kimlik ve görsel kapılardan geçti)",
   applied: "uygulandı (kimlik ve görsel kapılardan geçti)",
   "identity-rejected": "denendi; kimlik korunamadığı için uygulanmadı",
   "quality-rejected": "denendi; gren veya görsel ölçüler iyileşmediği için uygulanmadı",
   "visual-rejected": "denendi; görsel kontrollerden geçemedi",
+  "detail-rejected": "denendi; ayrıntı kapısından geçemedi",
+  "gain-insufficient": "denendi; ölçülen kazanım eşiğin altında kaldı",
   "insufficient-evidence": "fark ölçülemeyecek kadar küçüktü; dokunulmadı",
   error: "hata verdi; atlandı"
 });
+
+/** R49: "want=1.23;skin=1.58;best=+6.0" → " (istenen ×1,23 · ciltte ×1,58 · en iyi +6,0 puan)". */
+export function describeGrainDetail(value) {
+  const parts = [];
+  for (const item of String(value || "").split(";").slice(0, 3)) {
+    const match = /^(want|skin|best)=([+-]?\d{1,2}(?:\.\d{1,2})?)$/.exec(item);
+    if (!match) continue;
+    const number = match[2].replace(".", ",");
+    if (match[1] === "want") parts.push(`istenen ×${number}`);
+    else if (match[1] === "skin") parts.push(`ciltte ×${number}`);
+    else parts.push(`en iyi ${number.startsWith("-") ? number : "+" + number.replace(/^\+/, "")} puan`);
+  }
+  return parts.length ? ` (${parts.join(" · ")})` : "";
+}
 
 /** R48: native skin/beard texture and tone finishes (now on every depth's finalist). */
 export function describeFinishes(headers) {
   const lines = [];
   const grain = FINISH_WORDS[headers["x-retake-grain-match"]];
-  if (grain) lines.push(`Cilt greni (yüzün kendi ince dokusu, fotoğrafın grenine göre): ${grain}.`);
+  if (grain) lines.push(`Cilt greni (yüzün kendi ince dokusu, fotoğrafın grenine göre): ${grain}${describeGrainDetail(headers["x-retake-grain-detail"])}.`);
   const skin = FINISH_WORDS[headers["x-retake-native-skin"]];
   if (skin) lines.push(`Cilt dokusu (alın/yanak greni fotoğrafa göre): ${skin}.`);
   const lower = FINISH_WORDS[headers["x-retake-native-lower-face"]];

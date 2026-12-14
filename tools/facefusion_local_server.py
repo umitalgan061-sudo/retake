@@ -181,7 +181,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261214-r49"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261214-r50"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -882,6 +882,10 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
     instruction = metadata.get("instruction", "")
     if not isinstance(instruction, str) or len(instruction) > 2 * generative.MAX_INSTRUCTION:
         raise ValueError("Ek istek metni geçersiz.")
+    # R50: the how-many-th redraw of this photo (new seeds each time).
+    attempt = metadata.get("attempt", 0)
+    if type(attempt) is not int or not 0 <= attempt <= 999:
+        raise ValueError("Deneme sırası 0–999 arasında tam sayı olmalı.")
 
     def number(value: Any, minimum: float) -> float:
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < minimum:
@@ -897,7 +901,8 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
         raise ValueError("Yüz konumu fotoğrafın dışında.")
     return {"target": targets[0], "references": references, "generative_references": sources,
             "provider": provider, "candidates": candidates, "imageSize": size,
-            "instruction": generative.clean_instruction(instruction), "faceBounds": face, "targetSize": target_size}
+            "instruction": generative.clean_instruction(instruction), "faceBounds": face, "targetSize": target_size,
+            "attempt": attempt}
 
 
 def tail(text: str, limit: int = 4500) -> str:
@@ -2916,9 +2921,9 @@ def process_swap(
                 try:
                     base = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
                     # R49: a redraw target is a generated face: never smooth toward it.
+                    keep_texture = metadata.get("redrawPolish") is True
                     pixels = grain_match_candidate(cv2.imread(str(target_path)), base, metadata["faceBounds"],
-                                                   allow_smoothing=metadata.get("redrawPolish") is not True,
-                                                   report=grain_report)
+                                                   allow_smoothing=not keep_texture, report=grain_report)
                     def grain_gain(path, _strength):
                         after = finishing_measurements[path][0].get("checks", {}).get("grain")
                         if after is None:
@@ -2926,6 +2931,11 @@ def process_swap(
                         grain_seen.append(after - grain_before)
                         return after - grain_before
                     winner, grain_status = measured_finish(base, pixels, "grain", grain_gain, 2.)
+                    # R50: padel r49 (want 0.82): the swapped face was grainier
+                    # than the FLUX drawing, not smoother. That is kept, and
+                    # said so, instead of "difference too small".
+                    if pixels is None and keep_texture and isinstance(grain_report.get("want"), float) and grain_report["want"] < 1:
+                        grain_status = "kept-texture"
                     if winner:
                         path, strength, _, value = winner
                         shutil.copyfile(path, final_output)
@@ -4693,7 +4703,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
-            "X-Retake-Generative-Region"
+            "X-Retake-Generative-Region, X-Retake-Generative-Attempt"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

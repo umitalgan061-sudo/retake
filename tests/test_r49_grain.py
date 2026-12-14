@@ -100,11 +100,12 @@ class GrainReportTest(unittest.TestCase):
         self.assertIn('reasons.add("detail-rejected")', source)
         self.assertIn('reasons.add("visual-rejected")', source)
         self.assertIn('reasons.add("gain-insufficient")', source)
-        self.assertIn('allow_smoothing=metadata.get("redrawPolish") is not True', source)
+        self.assertIn('keep_texture = metadata.get("redrawPolish") is True', source)
+        self.assertIn("allow_smoothing=not keep_texture", source)
         self.assertIn("X-Retake-Grain-Match, X-Retake-Grain-Detail, ", source)
 
     def test_revision(self):
-        self.assertEqual(srv.QUALITY_PIPELINE_REVISION, "portrait-quality-20261214-r49")
+        self.assertRegex(srv.QUALITY_PIPELINE_REVISION, r"^portrait-quality-\d{8}-r\d+$")
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r49";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r50";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -181,6 +181,8 @@ export function describeStepBudget(headers) {
       (choice ? ` · ${choice}` : "") + (scales.length > 1 ? ` · aday oranları sırayla ${scales.join(" · ")}` : "") +
       describeRedrawIdentities(headers) + ".");
   }
+  const attempt = describeRedrawAttempt(headers["browser-redraw-attempt"]);
+  if (attempt) lines.push(attempt);
   lines.push(...describeFinishes(headers));
   const seam = {
     "applied-matte": "Yüz kenarı: değişiklik hafif olduğu için geçiş bölgesi yüz maskesinden bulundu; kenar düzeltmesi uygulandı.",
@@ -190,6 +192,15 @@ export function describeStepBudget(headers) {
   const jury = describeJuryError(headers);
   if (jury) lines.push(jury);
   return lines;
+}
+
+/** R50: which redraw of this photo produced the candidates. */
+export function describeRedrawAttempt(value) {
+  if (!/^\d{1,3}$/.test(String(value ?? ""))) return "";
+  const attempt = Number(value);
+  return attempt === 0
+    ? "Deneme: bu fotoğrafın ilk baştan çizimi (ilk tohumlar; aynı fotoğraf tekrar verilirse yeni adaylar çizilir)."
+    : `Deneme: bu fotoğrafın ${attempt + 1}. baştan çizimi; öncekilerden farklı, yeni tohumlarla çizildi.`;
 }
 
 /** R49: the redraw candidates' identity (cosine) in the same order as their head scales. */
@@ -210,6 +221,7 @@ const FINISH_WORDS = Object.freeze({
   "visual-rejected": "denendi; görsel kontrollerden geçemedi",
   "detail-rejected": "denendi; ayrıntı kapısından geçemedi",
   "gain-insufficient": "denendi; ölçülen kazanım eşiğin altında kaldı",
+  "kept-texture": "yüz, baştan çizilen hedeften zaten daha dokulu; hedef üretilmiş bir çizim olduğu için yüz ona doğru pürüzsüzleştirilmedi",
   "insufficient-evidence": "fark ölçülemeyecek kadar küçüktü; dokunulmadı",
   error: "hata verdi; atlandı"
 });
@@ -530,8 +542,12 @@ export function summarizeQualityEvidence(headers) {
     if (value > 100 || (measured.has(m[1]) && measured.get(m[1]) !== value)) invalid.add(m[1]);
     else measured.set(m[1], value);
   }
+  // R50: in a redraw's polish the grain is compared with the generated
+  // drawing; a face grainier than that drawing was kept on purpose.
+  const keptTexture = headers["x-retake-grain-match"] === "kept-texture";
   const weak = [...measured].filter(([key,value]) => !invalid.has(key) && value < 80)
-    .sort((a,b)=>a[1]-b[1]).map(([key,value])=>labels[key]+" "+value+"/100");
+    .sort((a,b)=>a[1]-b[1]).map(([key,value])=>labels[key]+" "+value+"/100" +
+      (key === "grain" && keptTexture ? " (baştan çizime göre; yüz çizimden daha dokulu, bilerek korundu)" : ""));
   if (weak.length) rows.push("zayıf görsel ölçümler: "+weak.join(", "));
   if (Object.hasOwn(headers,"x-retake-reference-appearance") &&
       read("x-retake-reference-appearance",0,1)===null)

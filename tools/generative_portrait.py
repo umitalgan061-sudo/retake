@@ -518,8 +518,17 @@ def composite_region(scene, region_out, box):
     return Image.fromarray(result)
 
 
+def redraw_seeds(count: int, attempt: int = 0) -> list[int]:
+    """R50: seeds of one redraw. Attempt 0 keeps the original seeds; each
+    later attempt of the same photo gets MAX_CANDIDATES unused ones (a rerun
+    of the 14 Dec padel photo gave the identical picture three times)."""
+    start = max(0, int(attempt)) * MAX_CANDIDATES
+    return [1009 + 7919 * (start + index) for index in range(count)]
+
+
 def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mapping[str, float], count: int,
-                   prompt: str, request: Callable[..., Any] | None = None, limit: int | None = None) -> list[bytes]:
+                   prompt: str, request: Callable[..., Any] | None = None, limit: int | None = None,
+                   attempt: int = 0) -> list[bytes]:
     """One FLUX.2 klein load on this computer, `count` seeds; returns full-photo PNGs."""
     from PIL import Image
     if request is None or limit is None:
@@ -553,7 +562,7 @@ def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mappi
     for raw in reference_pngs[:max(1, limit)]:
         with Image.open(io.BytesIO(raw)) as opened:
             references.append(data_url(opened.convert("RGB")))
-    seeds = [1009 + 7919 * index for index in range(count)]
+    seeds = redraw_seeds(count, attempt)
     payload = {"model": model, "prompt": prompt[:2000], "n": 1, "response_format": "b64_json",
                "image": [data_url(sent), *references], "seeds": seeds}
     try:
@@ -718,7 +727,9 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         # Reference crops as sent (PNG/JPEG); one model load for every seed.
         local = local_call or generate_local
         release_gpu()  # the ArcFace scorer must not hold VRAM FLUX needs
-        for png in local(scene_jpeg, list(request["generative_references"]), bounds, count, prompt):
+        attempt = int(request.get("attempt") or 0)
+        extra = {"attempt": attempt} if attempt else {}
+        for png in local(scene_jpeg, list(request["generative_references"]), bounds, count, prompt, **extra):
             images.append(decode_generated(png)[0])
         progress(1 + count, f"yerel · {count} aday tamamlandı")
     else:
@@ -767,6 +778,7 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         "X-Retake-Generative-Aspect": aspect if config.provider == "gemini" else "",
         "X-Retake-Generative-Region": "head-in-body" if config.provider == "local" else "full",
         "X-Retake-Generative-Instruction": "on" if clean_instruction(request.get("instruction", "")) else "off",
+        "X-Retake-Generative-Attempt": str(int(request.get("attempt") or 0)) if config.provider == "local" else "",
         "X-Retake-Generative-Cost": "" if not price else f"{price * len(images):.3f}",
         "X-Retake-Similarity": "" if scores[best] is None else f"{scores[best]:.4f}",
         "X-Retake-Similarity-Before": "" if before is None else f"{before:.4f}",

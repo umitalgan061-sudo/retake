@@ -52,7 +52,8 @@ import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   EDIT_METHODS, chooseEditRoute, describeEditRoute,
-  REDRAW_HEAD_SCALE, chooseRedrawCandidate, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES
+  REDRAW_HEAD_SCALE, chooseRedrawCandidate, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
+  REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -2671,6 +2672,22 @@ async function runPrimaryEdit(options = {}) {
   return runFaceFusionEdit({ automatic, route: `${selectedEditMethod()}:swap:${route.reason}` });
 }
 
+// R50: the how-many-th local redraw of this photo (new seeds each time).
+// Browser storage may be missing or full: then it still advances in memory.
+const redrawAttemptsInMemory = {};
+function nextRedrawAttempt(file) {
+  let saved = redrawAttemptsInMemory;
+  try {
+    const stored = JSON.parse(localStorage.getItem(REDRAW_ATTEMPTS_KEY) || "null");
+    if (stored && typeof stored === "object") saved = { ...stored, ...redrawAttemptsInMemory };
+  } catch { /* unavailable storage: memory only */ }
+  const { attempt, next } = advanceRedrawAttempt(saved, redrawPhotoKey(file));
+  for (const key of Object.keys(redrawAttemptsInMemory)) delete redrawAttemptsInMemory[key];
+  Object.assign(redrawAttemptsInMemory, next);
+  try { localStorage.setItem(REDRAW_ATTEMPTS_KEY, JSON.stringify(next)); } catch { /* memory only */ }
+  return attempt;
+}
+
 async function runGenerativeEdit(options = {}) {
   if (state.isSwapping) return;
   const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
@@ -2725,6 +2742,7 @@ async function runGenerativeEdit(options = {}) {
   startLongJob();
   // R48: the redraw's own wall time goes into the polish report (it was missing).
   const redrawStarted = Date.now();
+  const attempt = local ? nextRedrawAttempt(targetSnapshot.file) : 0;
   try {
     const exactReference = await findExactReferenceFile(targetSnapshot.file, state.references);
     const inputs = await buildLocalFaceFusionInputs(exactReference, false);
@@ -2756,7 +2774,7 @@ async function runGenerativeEdit(options = {}) {
       form.append("generative_reference", await drawToJpeg(image, fitted.width, fitted.height), `retake-source-${order + 1}.jpg`);
     }
     form.append("metadata", JSON.stringify({
-      consent: true, provider, candidates, imageSize, instruction, faceBounds,
+      consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt } : {}),
       targetSize: { width: scene.width, height: scene.height }
     }));
     const readEngine = (path, opts = {}) => fetch(jobEngine.origin + path, {
@@ -2821,6 +2839,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
       "browser-redraw-choice": decision.status,
+      ...(local ? { "browser-redraw-attempt": String(attempt) } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });
     const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale) : "");

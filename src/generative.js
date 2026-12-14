@@ -136,6 +136,39 @@ export function chooseRedrawCandidate(candidates = [], limits = REDRAW_HEAD_SCAL
 }
 
 /**
+ * R50: which redraw of this photo this is. The local redraw used the same
+ * seeds every time, so a rerun of the same photo returned the identical
+ * picture (14 Dec padel, three runs). Each further run gets new seeds.
+ * `saved` maps an anonymous photo key to the next attempt; only the most
+ * recent REDRAW_ATTEMPT_PHOTOS photos are kept. No file name is stored.
+ */
+export const REDRAW_ATTEMPTS_KEY = "retake-redraw-attempts-v1";
+export const REDRAW_ATTEMPT_PHOTOS = 40;
+export const MAX_REDRAW_ATTEMPT = 999;
+
+export function redrawPhotoKey(file) {
+  const text = `${file?.name || ""}|${Number(file?.size) || 0}|${Number(file?.lastModified) || 0}`;
+  let hash = 0x811c9dc5;                       // FNV-1a, 32 bit
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return "p" + hash.toString(16).padStart(8, "0");
+}
+
+export function advanceRedrawAttempt(saved, key) {
+  const entries = saved && typeof saved === "object" && !Array.isArray(saved)
+    ? Object.entries(saved).filter(([k, v]) => /^p[0-9a-f]{8}$/.test(k) && Number.isInteger(v) && v >= 0 && v <= MAX_REDRAW_ATTEMPT)
+    : [];
+  const map = new Map(entries);
+  const attempt = map.get(key) ?? 0;
+  map.delete(key);
+  map.set(key, Math.min(attempt + 1, MAX_REDRAW_ATTEMPT));
+  const kept = [...map].slice(-REDRAW_ATTEMPT_PHOTOS);
+  return { attempt, next: Object.fromEntries(kept) };
+}
+
+/**
  * R48: what the polish report needs from the redraw stage — its wall time and
  * every candidate's head scale in rank order ("na" when not measured), so the
  * 0.85–1.15 limits can be tuned from real runs.

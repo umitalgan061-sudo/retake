@@ -478,3 +478,33 @@ Changes:
   scale, and which one was polished (`browser-redraw-similarities`,
   `browser-redraw-chosen`).
 - Revision `portrait-quality-20261214-r49`; shell cache `retake-shell-v56`.
+
+## R50 — A rerun draws new candidates; a textured face is kept (14 Dec 2026)
+
+14 Dec 15:47 report (r49), same padel photo, third identical picture. The six
+redraw candidates were the old four plus two new seeds:
+
+| rank | identity | head scale |
+| --- | --- | --- |
+| 1 | 0.805 | 2.19 (rejected) |
+| 2 | 0.734 | 1.11 (polished) |
+| 3 | 0.721 | 1.09 |
+| 4 | 0.701 | 1.16 |
+| 5 | 0.681 | 2.37 |
+| 6 | 0.674 | 2.66 |
+
+The new in-size candidates were less like the person than #2, so #2 won again
+and everything after it is deterministic. The grain finish measured
+`want=0.82`: the swapped face is grainier than the FLUX drawing it is compared
+with (not smoother), so R49 correctly did not smooth it — but the report said
+"difference too small" and listed "doku 73" as a weakness.
+
+- **New seeds per attempt** (`redraw_seeds`, metadata `attempt`): the browser
+  counts local redraws per photo (anonymous FNV-1a key of name|size|modified,
+  last 40 photos, browser storage with an in-memory fallback). Attempt 0 keeps
+  the original seeds; attempt n uses seeds n·6 … n·6+5, never reused. Header
+  `X-Retake-Generative-Attempt`, report line "Deneme: …".
+- **`kept-texture`**: in a redraw's polish, a face grainier than the drawing is
+  kept and named; the quality summary marks "doku" as measured against the
+  drawing.
+- Revision `portrait-quality-20261214-r50`; shell cache `retake-shell-v57`.

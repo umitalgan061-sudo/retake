@@ -407,3 +407,37 @@ The person wants runs to start without questions.
   `redraw-rejected:head-size:1.37,1.42`) and a "Yol:" line; a swap that
   followed a rejected redraw is not advised back into the redraw.
 - Revision `portrait-quality-20261214-r47`; shell cache `retake-shell-v54`.
+
+## R48 — The redraw's identity pass: grain back, no second FLUX (14 Dec 2026)
+
+14 Dec 13:05 report (r47), the first redraw that went through: Otomatik redrew
+the small, turned padel head; R46 rejected the closest candidate (head too
+big) and kept the next (scale 1.114); the Standard identity pass reached the
+photo level (0.8948 / 0.8925, %100) with naturalness 90. Weakest check: grain
+73 (the swap smooths the skin). Two steps paid nothing: the local FLUX ran
+twice on its own redraw (texture alternatives + guided portrait, 155 s,
+identity Δ 0.00003, both rejected), and the native skin finish never ran
+because it was Max-only.
+
+- **Grain finish** (`grain_match_candidate`, header `X-Retake-Grain-Match`):
+  scales the face's own sub-pixel luminance residual — read exactly as the
+  grain check reads it — on flat upper-face skin inside the matte, toward the
+  photo's face/surround noise relation (gain bounded 1/1.8–1.8, ±6 levels,
+  stochastic rounding with a fixed seed so a sub-level gain survives 8-bit
+  rounding). No texture is copied; eyes, brows, lips, beard and the matte edge
+  are untouched. Runs on finalist passes when grain < 90; same tournament and
+  gates as the tone finish (three strengths, visual guard, identity floor,
+  ≥ 2 grain points). On simulated 25–55 % grain loss: +8 to +14 points.
+- **Finishes on every depth's finalist**: the R26 native skin/beard texture
+  and R31 tone finishes were Max-only; they now also run on Standard/Deep
+  finalist passes (search rounds still skip them). No model generation.
+- **No FLUX on a FLUX redraw**: the browser marks the chain's job
+  (`metadata.redrawPolish`); the engine drops the managed local FLUX worker
+  (texture editor and guided portrait) for that job only. Header
+  `X-Retake-Redraw-Polish`, FLUX status `redraw-polish` (not counted by the
+  step budget). Saves ~2.5 min per redraw.
+- **Report**: the redraw's own wall time (`browser-redraw-seconds`) is in the
+  "Süre" line and its total; every candidate's head scale in rank order
+  (`browser-redraw-scales`) is on the "Baş boyutu" line; grain, skin, beard,
+  tone finishes and the skipped FLUX are named in plain words.
+- Revision `portrait-quality-20261214-r48`; shell cache `retake-shell-v55`.

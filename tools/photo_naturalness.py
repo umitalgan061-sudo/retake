@@ -228,6 +228,76 @@ def _noise_level(gray: np.ndarray, region: np.ndarray) -> float | None:
     return float(np.mean(np.abs(residual[flat]))) + 0.05
 
 
+GRAIN_MATCH_MAX_GAIN = 1.8
+GRAIN_MATCH_MIN_LOG = 0.08
+
+
+def grain_match_candidate(original, composite, bounds):
+    """R48: bring the face's fine grain back to the photo's face/surround relation.
+
+    The swap and its upscaling smooth the skin (14 Dec padel: grain 73, the
+    weakest check). This scales the face's OWN sub-pixel luminance residual,
+    read exactly as ``grain_error`` reads it, on flat upper-face skin inside
+    the delivered matte. It never copies texture from the original photo and
+    leaves eyes, brows, lips, beard strokes and the matte boundary untouched;
+    8-bit rounding is stochastic (fixed seed) so a sub-level gain survives.
+    Returns a BGRA proposal (same alpha) or None when there is nothing to fix.
+    """
+    if (original is None or composite is None or original.ndim != 3 or original.shape[2] != 3
+            or composite.shape != (*original.shape[:2], 4)):
+        return None
+    try:
+        x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (x, y, w, h)) or min(w, h) < 48:
+        return None
+    visible = np.where(composite[:, :, 3:4] > 0, composite[:, :, :3], original)
+    mask = face_change_mask(visible, original, (x, y, w, h))
+    if mask is None or int(mask.sum()) < 100:
+        return None
+    core, _, outer = _rings(mask, w)
+    gray_o = cv2.cvtColor(original, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gray_r = cv2.cvtColor(visible, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    values = [_noise_level(gray, region) for gray, region in
+              ((gray_o, core), (gray_o, outer), (gray_r, core), (gray_r, outer))]
+    if any(value is None for value in values):
+        return None
+    face_o, ring_o, face_r, ring_r = values
+    gain = (ring_r * face_o / ring_o) / face_r
+    if not math.isfinite(gain) or abs(math.log(gain)) < GRAIN_MATCH_MIN_LOG:
+        return None
+    gain = float(np.clip(gain, 1 / GRAIN_MATCH_MAX_GAIN, GRAIN_MATCH_MAX_GAIN))
+    residual = gray_r - cv2.GaussianBlur(gray_r, (0, 0), GRAIN_SIGMA)
+    broad = cv2.GaussianBlur(gray_r, (0, 0), 2.0)
+    gradient = np.hypot(cv2.Sobel(broad, cv2.CV_32F, 1, 0), cv2.Sobel(broad, cv2.CV_32F, 0, 1))
+    distance = cv2.distanceTransform((composite[:, :, 3] > 0).astype(np.uint8), cv2.DIST_L2, 5)
+    interior = distance >= max(2.0, 0.03 * w)
+    # Above the mouth: a new beard is real content, not grain to rescale.
+    rows = np.arange(original.shape[0], dtype=np.float32)[:, None]
+    upper = np.clip((y + 0.66 * h - rows) / (0.08 * h), 0, 1)
+    region = core & interior & (upper > 0)
+    if region.sum() < 80:
+        return None
+    flat = region & (gradient < np.percentile(gradient[region], 60)) & (np.abs(residual) < 9)
+    if flat.sum() < 40:
+        return None
+    weight = cv2.GaussianBlur(flat.astype(np.float32), (0, 0), 1.0) * region * upper
+    delta = np.clip((gain - 1.0) * residual * weight, -6, 6)
+    # Skin grain is about one level: plain rounding would erase most of a
+    # 20-40 % gain. Round stochastically (fixed seed: reproducible) so the
+    # expected value of every pixel is exactly its scaled residual.
+    dither = np.random.default_rng(48).random(delta.shape, dtype=np.float32)
+    adjusted = np.clip(np.floor(visible.astype(np.float32) + delta[:, :, None] + dither[:, :, None]), 0, 255).astype(np.uint8)
+    adjusted = np.where((delta != 0)[:, :, None], adjusted, visible)
+    changed = region & np.any(adjusted != visible, axis=2) & (composite[:, :, 3] > 0)
+    if np.count_nonzero(changed) < 32:
+        return None
+    result = composite.copy()
+    result[:, :, :3][changed] = adjusted[changed]
+    return result
+
+
 def grain_error(result: np.ndarray, original: np.ndarray, core: np.ndarray, outer: np.ndarray) -> float | None:
     gray_o = cv2.cvtColor(original, cv2.COLOR_BGR2GRAY).astype(np.float32)
     gray_r = cv2.cvtColor(result, cv2.COLOR_BGR2GRAY).astype(np.float32)

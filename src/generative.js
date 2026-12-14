@@ -133,6 +133,19 @@ export function chooseRedrawCandidate(candidates = [], limits = REDRAW_HEAD_SCAL
   return { index: null, status: "head-size", scales };
 }
 
+/**
+ * R48: what the polish report needs from the redraw stage — its wall time and
+ * every candidate's head scale in rank order ("na" when not measured), so the
+ * 0.85–1.15 limits can be tuned from real runs.
+ */
+export function redrawRunDiagnostics(candidates = [], seconds = null) {
+  const scales = candidates.slice(0, 6).map((candidate) =>
+    (Number.isFinite(candidate?.scale) ? candidate.scale.toFixed(2) : "na"));
+  const diagnostics = { "browser-redraw-scales": scales.join(",") };
+  if (Number.isInteger(seconds) && seconds >= 0 && seconds < 86400) diagnostics["browser-redraw-seconds"] = String(seconds);
+  return diagnostics;
+}
+
 export function describeHeadScale(scale) {
   if (!Number.isFinite(scale)) return "";
   const percent = Math.round((scale - 1) * 100);

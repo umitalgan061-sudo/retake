@@ -23,7 +23,7 @@ from typing import Any
 try:
     from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN
     from .finishing_search import finishing_variants, select_measured_finish
-    from .photo_naturalness import face_tone_candidate
+    from .photo_naturalness import face_tone_candidate, grain_match_candidate
     from .native_texture_finish import native_texture_candidate
     from .managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
@@ -64,7 +64,7 @@ try:
 except ImportError:
     from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN
     from finishing_search import finishing_variants, select_measured_finish
-    from photo_naturalness import face_tone_candidate
+    from photo_naturalness import face_tone_candidate, grain_match_candidate
     from native_texture_finish import native_texture_candidate
     from managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
@@ -181,7 +181,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261214-r47"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261214-r48"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -498,6 +498,10 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
     neck_harmonize = metadata.get('neckHarmonize', False)
     if type(neck_harmonize) is not bool:
         raise ValueError('Boyun uyumu seçeneği true/false olmalı.')
+    # R48: the target is a local FLUX redraw (browser chain "redraw-polish").
+    redraw_polish = metadata.get("redrawPolish", False)
+    if type(redraw_polish) is not bool or (redraw_polish and (self_test or direct)):
+        raise ValueError("Yeniden çizim pekiştirmesi true/false olmalı; öz-test ve doğrudan portreyle birlikte istenemez.")
     # How long Ultra may search. Old browsers send none: seven minutes.
     quality_depth = metadata.get('qualityDepth', ULTRA_DEFAULT_DEPTH)
     if not isinstance(quality_depth, str) or quality_depth not in ULTRA_DEPTHS:
@@ -506,6 +510,7 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
         'qualityDepth': quality_depth,
         'selfTest': self_test,
         'neckHarmonize': neck_harmonize,
+        "redrawPolish": redraw_polish,
         'nvidiaJudge': nvidia_judge,
         "openaiPortrait": openai_portrait,
         "directPortrait": direct,
@@ -548,7 +553,19 @@ def format_eye_outcomes(value: Any) -> str:
                     if isinstance(eye, str) and re.fullmatch(r"[a-z_]{1,16}", eye) and outcome in EYE_OUTCOMES)
 
 
-FLUX_IDLE_STATUSES = ("worker-error", "not-attempted", "not-configured", "budget-stopped")
+FLUX_IDLE_STATUSES = ("worker-error", "not-attempted", "not-configured", "budget-stopped", "redraw-polish")
+
+
+def without_managed_flux(editors: Any) -> dict[str, int]:
+    """R48: the configured editors minus the managed local FLUX worker."""
+    if not isinstance(editors, dict):
+        return {}
+    return {model: port for model, port in editors.items() if not (model == MANAGED_FLUX and port == 0)}
+
+
+def redraw_flux_skipped(editors: Any) -> bool:
+    """R48: True when a redraw-polish job would otherwise launch the local FLUX."""
+    return isinstance(editors, dict) and len(without_managed_flux(editors)) != len(editors)
 
 
 def withheld_flux_status(available: bool, withheld: bool, budget_spent: bool) -> str:
@@ -2791,7 +2808,13 @@ def process_swap(
         # expensive finalists (not every grid pass). Both skin and lower face
         # proposals retain original geometry and existing matte pixels.
         texture_status = {"skin": "not-attempted", "lower": "not-attempted"}
-        if centroid and metadata.get("qualityDepth") == "max" and (realism or nim_editors or portrait is not None or caches.get("visual_refinement")):
+        # R48: these finishes cost no model generation (a measured luminance
+        # gain and one ArcFace probe). They were Max-only, so the Standard
+        # identity pass of a redraw kept its smoothed skin (14 Dec padel:
+        # grain 73, native skin "not-attempted"). Run them on every depth's
+        # finalist pass; search rounds still skip them.
+        finalist_pass = bool(realism or nim_editors or portrait is not None or caches.get("visual_refinement"))
+        if centroid and finalist_pass:
             for region in ("skin", "lower"):
                 try:
                     baseline_grain=visual_current.get("checks",{}).get("grain")
@@ -2856,9 +2879,37 @@ def process_swap(
                                             finish_floor,result_similarity,minimum_gain=minimum_gain)
             return winner, "applied" if winner else "identity-rejected"
 
+        # R48: the face's own fine grain, scaled back to the photo's
+        # face/surround relation (the swap smooths it; padel: grain 73).
+        # Same tournament as tone: three strengths, visual and identity gates.
+        grain_status = "not-attempted"
+        grain_before = visual_current.get("checks", {}).get("grain")
+        if centroid and finalist_pass and grain_before is not None:
+            if grain_before >= 90:
+                grain_status = "not-needed"
+            else:
+                try:
+                    base = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
+                    pixels = grain_match_candidate(cv2.imread(str(target_path)), base, metadata["faceBounds"])
+                    def grain_gain(path, _strength):
+                        after = finishing_measurements[path][0].get("checks", {}).get("grain")
+                        return None if after is None else after - grain_before
+                    winner, grain_status = measured_finish(base, pixels, "grain", grain_gain, 2.)
+                    if winner:
+                        path, strength, _, value = winner
+                        shutil.copyfile(path, final_output)
+                        advance_visual(path)
+                        result_similarity = value
+                        verified_probe = visible_probes.get(path)
+                        finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
+                        print(f"[Retake] Cilt greni doğrulanmış güç: {strength:.2f}", flush=True)
+                except Exception as error:
+                    grain_status = "error"
+                    print(f"[Retake] Cilt greni adayı atlandı: {type(error).__name__}", flush=True)
+
         tone_status = "not-attempted"
         tone_before = visual_current.get("checks", {}).get("tone")
-        if centroid and metadata.get("qualityDepth") == "max" and tone_before is not None and tone_before < 82:
+        if centroid and (metadata.get("qualityDepth") == "max" or finalist_pass) and tone_before is not None and tone_before < 82:
             try:
                 base = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
                 pixels = face_tone_candidate(cv2.imread(str(target_path)), base, metadata["faceBounds"])
@@ -3183,6 +3234,7 @@ def process_swap(
             "X-Retake-Mouth-Preservation": mouth_status,
             "X-Retake-Eye-Opening": eye_status,
             "X-Retake-Skin-Tone": tone_status,
+            "X-Retake-Grain-Match": grain_status,
             "X-Retake-Native-Skin": texture_status["skin"],
             "X-Retake-Native-Lower-Face": texture_status["lower"],
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
@@ -3459,6 +3511,15 @@ def run_ultra_search(
     # all feasible identity candidates first, then invest the heavy GPU
     # realism pass in the best validated finalists.
     metadata = parsed[6] if isinstance(parsed, tuple) and len(parsed) == 7 and isinstance(parsed[6], dict) else {}
+    # R48: the redraw-polish chain's target was just drawn by the local FLUX.
+    # Asking the same model for texture alternatives or a guided portrait of
+    # its own output measured nothing (14 Dec padel: 2 launches, 155 s,
+    # identity delta 0.00003, portrait quality-rejected). Other editors stay.
+    redraw_polish = metadata.get("redrawPolish") is True
+    flux_skipped = redraw_polish and redraw_flux_skipped(caches.get("nim_editors"))
+    if flux_skipped:
+        caches["nim_editors"] = without_managed_flux(caches.get("nim_editors")) or None
+        print("[Ultra] Hedef yerel FLUX ile baştan çizildi; pekiştirmede FLUX doku/portre denemesi atlanıyor.", flush=True)
     portrait = PortraitEdit.for_job(metadata, caches.get("nim_editors"))
     if portrait is not None and not metadata.get("targetLandmarks"):
         portrait.status = "no-mesh"
@@ -4150,7 +4211,8 @@ def run_ultra_search(
         **judge_result,
         "X-Retake-NVIDIA-Judge-Retry-Attempts": str(jury_retry_attempts),
         "X-Retake-NVIDIA-Judge-Runoff": jury_runoff,
-        "X-Retake-FLUX-Status": final_flux_status(flux_outcome, flux_job),
+        "X-Retake-FLUX-Status": "redraw-polish" if flux_skipped else final_flux_status(flux_outcome, flux_job),
+        "X-Retake-Redraw-Polish": "on" if redraw_polish else "off",
         "X-Retake-FLUX-Failure": flux_job["failure"],
         "X-Retake-FLUX-Error-Class": flux_job["error_class"],
         "X-Retake-FLUX-Retry": flux_job["retry"],
@@ -4594,7 +4656,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Eye-Opening, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Eye-Opening, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "

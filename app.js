@@ -52,7 +52,7 @@ import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   EDIT_METHODS, chooseEditRoute, describeEditRoute,
-  REDRAW_HEAD_SCALE, chooseRedrawCandidate, describeHeadScale, redrawHeadScale
+  REDRAW_HEAD_SCALE, chooseRedrawCandidate, describeHeadScale, redrawHeadScale, redrawRunDiagnostics
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -913,7 +913,7 @@ function selectResult(index) {
     describeUltraSchedule(item.ultraSchedule, item.calibrationSamples),
     describeUltraDepth(item.ultraDepth, item.ultraRefinements, item.realismFinalists),
     describeFineFeatures(item.fineFeatures, item.fineDetail, item.catchlights, item.sclera),
-    describeUltraTiming(item.ultraTiming),
+    describeUltraTiming(item.ultraTiming, item.diagnostics?.["browser-redraw-seconds"]),
     describeNativeFinish(item.nativeFinish),
     item.nvidiaJudge === 'error' ? describeJudgeError(item.nvidiaJudgeError) : '',
     item.nvidiaJudgeReason ? ({NOT_ENOUGH_VOTES:'geçerli jüri oyu yetersiz',SPLIT_VOTE:'jüri oyları ayrıştı',NARROW_MARGIN:'jüri puan farkı yetersiz',CONSENSUS:'jüri uzlaşısı'})[item.nvidiaJudgeReason] || item.nvidiaJudgeReason : '',
@@ -2718,6 +2718,8 @@ async function runGenerativeEdit(options = {}) {
   elements.outputStatus.textContent = "Bilgisayarda çalışıyor";
   showWaitStage(`Yeniden üretim · ${candidates} aday üretilip 25 referansla ölçülüyor`);
   startLongJob();
+  // R48: the redraw's own wall time goes into the polish report (it was missing).
+  const redrawStarted = Date.now();
   try {
     const exactReference = await findExactReferenceFile(targetSnapshot.file, state.references);
     const inputs = await buildLocalFaceFusionInputs(exactReference, false);
@@ -2809,10 +2811,12 @@ async function runGenerativeEdit(options = {}) {
       candidate.scale = await measureRedrawHeadScale(candidate.blob, face, sourceGeometry, targetSnapshot?.image?.naturalHeight);
     }
     const decision = chooseRedrawCandidate(ranked);
+    const redrawSeconds = Math.max(0, Math.round((Date.now() - redrawStarted) / 1000));
     const scaleDiagnostics = (candidate) => ({
       "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
-      "browser-redraw-choice": decision.status
+      "browser-redraw-choice": decision.status,
+      ...redrawRunDiagnostics(ranked, redrawSeconds)
     });
     const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale) : "");
     for (const other of [...others].reverse()) {
@@ -3039,6 +3043,8 @@ async function runFaceFusionEdit(options = {}) {
       metadata.selfTest = true;
     }
     if (useNvidiaJudge) metadata.nvidiaJudge = true;
+    // R48: the target is the local FLUX redraw; the engine does not run FLUX on it again.
+    if (options?.chain === "redraw-polish" && !direct && !benchmark) metadata.redrawPolish = true;
     // Only an engine that understands depths gets one (older ones reject nothing, but say nothing either).
     if (supportsQualityDepth()) metadata.qualityDepth = qualityDepth;
     if (targetLandmarks) metadata.targetLandmarks = targetLandmarks;

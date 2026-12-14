@@ -156,6 +156,7 @@ export function describeFluxStatus(value) {
     "finalist-error": "FLUX.2 · finalist aşaması tamamlanamadı",
     "not-attempted": "FLUX.2 · bu işlemde denenmedi",
     "budget-stopped": "FLUX.2 · kazanım getirmediği için bu işte durduruldu",
+    "redraw-polish": "FLUX.2 · hedef zaten FLUX ile çizildi; pekiştirmede yeniden çalıştırılmadı",
     "not-configured": "FLUX.2 · yapılandırılmadı"
   })[value] || "";
 }

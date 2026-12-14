@@ -158,10 +158,12 @@ export function redrawPhotoKey(file) {
 
 export function advanceRedrawAttempt(saved, key) {
   const entries = saved && typeof saved === "object" && !Array.isArray(saved)
-    ? Object.entries(saved).filter(([k, v]) => /^p[0-9a-f]{8}$/.test(k) && Number.isInteger(v) && v >= 0 && v <= MAX_REDRAW_ATTEMPT)
+    ? Object.entries(saved).filter(([k, v]) => /^p[0-9a-f]{8}$/.test(k) && Number.isInteger(v) && v >= 1 && v <= MAX_REDRAW_ATTEMPT)
     : [];
   const map = new Map(entries);
-  const attempt = map.get(key) ?? 0;
+  // The first counted run already uses fresh seeds (attempt 1): the fixed
+  // attempt-0 seeds are what every earlier site version drew.
+  const attempt = Math.max(1, map.get(key) ?? 1);
   map.delete(key);
   map.set(key, Math.min(attempt + 1, MAX_REDRAW_ATTEMPT));
   const kept = [...map].slice(-REDRAW_ATTEMPT_PHOTOS);

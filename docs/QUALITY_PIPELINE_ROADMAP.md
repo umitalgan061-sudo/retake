@@ -387,3 +387,23 @@ big head instead (report: depth max, no `browser-chain`).
 - `state.chainPending` and the target token stop the automatic start from
   running on the chain's target.
 - Revision `portrait-quality-20261214-r46`; shell cache `retake-shell-v53`.
+
+## R47 — No panels; the redraw sees the body; reports name the route (14 Dec 2026)
+
+14 Dec 07:18 report: orjinal.jpg (small, turned face) came back as the same
+face swap as on 11 Dec (0.8124, eyes 0.30→0.19). Most likely path: Otomatik
+redrew the head, R46 measured every candidate's head outside 0.85–1.15 and
+fell back to the face swap — whose consent panel then opened "after a while".
+The person wants runs to start without questions.
+
+- **No blocking panels**: the face swap and the local redraw start at once and
+  show a short note on what goes where. "Her işten önce sor" (off by default,
+  remembered) brings the panel back; paid OpenAI/Gemini calls still ask.
+- **Redraw context** (`context_region`, `head_patch`): FLUX.2 Klein now sees the
+  head with shoulders and chest (≈4.8 × 5 face sizes) instead of the tight head
+  box, so it keeps the head in proportion to the body; only the head box is
+  pasted back. Header `X-Retake-Generative-Region: head-in-body`.
+- **Route in the report**: `browser-route` (e.g. `auto:swap:clear-input`,
+  `redraw-rejected:head-size:1.37,1.42`) and a "Yol:" line; a swap that
+  followed a rejected redraw is not advised back into the redraw.
+- Revision `portrait-quality-20261214-r47`; shell cache `retake-shell-v54`.

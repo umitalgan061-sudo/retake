@@ -177,6 +177,7 @@ const elements = {
   benchmarkDownload: $("#benchmarkDownload"),
   benchmarkSummaryNote: $("#benchmarkSummaryNote"),
   nvidiaJudgeToggle: $("#nvidiaJudgeToggle"),
+  askBeforeRunToggle: $("#askBeforeRunToggle"),
   downloadButton: $("#downloadButton"),
   diagnosticsButton: $("#diagnosticsButton"),
   baselineSave: $("#baselineSave"),
@@ -2618,6 +2619,23 @@ function editMethodInputs() {
   return elements.editMethodRow ? [...elements.editMethodRow.querySelectorAll('input[name="editMethod"]')] : [];
 }
 
+// R47: no blocking panels. The person chose this in one place: a run starts at
+// once and says in a short note what goes where; only a paid call (OpenAI,
+// Gemini) or the "Her işten önce sor" setting still asks.
+const ASK_BEFORE_RUN_STORAGE_KEY = "retake-ask-before-run";
+
+function askBeforeRun() {
+  return elements.askBeforeRunToggle?.checked === true;
+}
+
+function restoreAskBeforeRun() {
+  if (!elements.askBeforeRunToggle) return;
+  try { elements.askBeforeRunToggle.checked = localStorage.getItem(ASK_BEFORE_RUN_STORAGE_KEY) === "1"; } catch { /* private mode */ }
+  elements.askBeforeRunToggle.addEventListener("change", () => {
+    try { localStorage.setItem(ASK_BEFORE_RUN_STORAGE_KEY, elements.askBeforeRunToggle.checked ? "1" : "0"); } catch { /* private mode */ }
+  });
+}
+
 function selectedEditMethod() {
   if (!elements.editMethodRow || elements.editMethodRow.hidden) return "swap";
   const value = editMethodInputs().find((input) => input.checked)?.value;
@@ -2646,7 +2664,7 @@ async function runPrimaryEdit(options = {}) {
   }
   const note = describeEditRoute(route);
   if (note) showToast(note);
-  return runFaceFusionEdit({ automatic });
+  return runFaceFusionEdit({ automatic, route: `${selectedEditMethod()}:swap:${route.reason}` });
 }
 
 async function runGenerativeEdit(options = {}) {
@@ -2674,7 +2692,7 @@ async function runGenerativeEdit(options = {}) {
   const companyName = provider === "gemini" ? "Google (Gemini API)" : "OpenAI";
   // Like the local face swap, the automatic start asks nothing when the
   // photos never leave this computer.
-  const consent = (options.automatic === true && local && !state.engine.remote) || await showAppDialog({
+  const consent = (local && !askBeforeRun()) || (options.automatic === true && local && !state.engine.remote) || await showAppDialog({
     title: "Kişi baştan çizilsin mi?",
     message: (routeNote ? routeNote + " " : "") + (local
       ? `Bilgisayarındaki FLUX.2 Klein, seçilen yüzün çevresindeki kafa bölgesini (saç, kulaklar, yüz, boyun) poza en yakın ${MAX_LOCAL_REFERENCES} referans kırpımına bakarak ${candidates} kez yeniden çizer ve fotoğrafa geri yerleştirir. Fotoğraflar bilgisayardan çıkmaz. `
@@ -2692,6 +2710,7 @@ async function runGenerativeEdit(options = {}) {
   let polishBlob = null;
   let failed = false;
   let headSizeRejected = false;
+  let rejectedScales = null;
   let polishMeta = null;
   state.isSwapping = true;
   updateSwapAvailability();
@@ -2810,6 +2829,7 @@ async function runGenerativeEdit(options = {}) {
     }
     if (decision.index === null) {
       headSizeRejected = true;
+      rejectedScales = decision.scales;
       showToast("Yeniden çizilen adayların hepsinde baş boyutu değişti; büyük baş fotoğrafa uygulanmadı.");
     } else if (decision.status === "next-candidate") {
       showToast(`En yakın aday başı büyüttüğü için ${ranked[decision.index].rank}. aday kullanılıyor.`);
@@ -2841,7 +2861,11 @@ async function runGenerativeEdit(options = {}) {
   else if ((failed || headSizeRejected) && options.fallbackToSwap === true && state.target === targetSnapshot) {
     showToast(headSizeRejected ? "Baş boyutu korunamadı; orijinal fotoğrafta yüz değiştirme ile devam ediliyor."
       : "Baştan çizim tamamlanamadı; yüz değiştirme ile devam ediliyor.");
-    await runFaceFusionEdit({ automatic: options.automatic === true });
+    const scales = (rejectedScales || []).map((scale) => Number.isFinite(scale) ? scale.toFixed(2) : "na").join(",");
+    await runFaceFusionEdit({
+      automatic: options.automatic === true,
+      route: headSizeRejected ? `redraw-rejected:head-size:${scales}` : "redraw-failed"
+    });
   }
 }
 
@@ -2937,7 +2961,8 @@ async function runFaceFusionEdit(options = {}) {
     : "";
   // A benchmark asked for consent once, for all of its photos.
   const localAutopilot = automatic && !state.engine.remote && !useOpenaiPortrait && !useNvidiaJudge;
-  const consent = benchmark || localAutopilot || await showAppDialog({
+  const quietStart = !askBeforeRun() && !useOpenaiPortrait;
+  const consent = benchmark || localAutopilot || quietStart || await showAppDialog({
     title: direct ? "Referans portresi oluşturulsun mu?" : state.result ? "Yeni bir görünüm oluştur?" : "Yerel düzenlemeyi başlat?",
     message: (state.engine.remote
       ? "Bu işlemde seçili fotoğrafın yüz kırpımı, 25 referansın yüz kırpımları, bunlardan hazırlanan yüz profili ve gerçek doku için en uygun en fazla 6 ek aday kırpımı, şifreli tünel sağlayıcısı (Cloudflare veya Tailscale) üzerinden eşleştirdiğin kendi bilgisayarındaki FaceFusion motoruna gönderilir."
@@ -2946,6 +2971,11 @@ async function runFaceFusionEdit(options = {}) {
     confirmLabel: useOpenaiPortrait ? "OpenAI ile devam et" : state.engine.remote ? "Bilgisayarıma gönder" : "Yerel olarak devam et"
   });
   if (!consent || state.isSwapping || !samePortraitJob()) return;
+  if (quietStart && !benchmark && !localAutopilot) {
+    showToast("Başladı · " + (state.engine.remote ? "eşleşen bilgisayarındaki motor" : "bu bilgisayardaki motor") +
+      (useNvidiaJudge ? " · NVIDIA jürisi en iyi adayların yüz kırpımlarına bakacak" : "") +
+      (qualityDepth === "standard" ? "" : ` · ${depthText}`) + ". Sayfa açık kalmalı.");
+  }
   if (useOpenaiPortrait) elements.openaiPortraitToggle.checked = false;
 
   state.isSwapping = true;
@@ -3183,6 +3213,9 @@ async function runFaceFusionEdit(options = {}) {
       if (delivered.sourcePortraitQuality) scores.diagnostics['browser-source-quality'] = describeSourcePortraitQuality(delivered.sourcePortraitQuality);
       const inputAssessment = currentInputAssessment();
       if (inputAssessment) scores.diagnostics['browser-input-assessment'] = inputAssessment.level + (inputAssessment.reasons.length ? ": " + inputAssessment.reasons.join(",") : "");
+      if (typeof options?.route === "string" && /^[a-z0-9:.,-]{1,120}$/.test(options.route)) {
+        scores.diagnostics['browser-route'] = options.route;
+      }
       if (options?.chain === "redraw-polish") {
         scores.diagnostics['browser-chain'] = "redraw-polish";
         for (const [key, value] of Object.entries(options.redrawDiagnostics || {})) {
@@ -3638,6 +3671,7 @@ function initializeInteractions() {
   });
   elements.swapButton.addEventListener("click", () => runPrimaryEdit());
   restoreEditMethod();
+  restoreAskBeforeRun();
   elements.directPortraitButton.addEventListener("click", () => runFaceFusionEdit({ directPortrait: true }));
   elements.generativeButton.addEventListener("click", () => runGenerativeEdit());
   for (const control of [elements.generativeProvider, elements.generativeCandidates, elements.generativeSize]) {

@@ -367,3 +367,23 @@ mean delta 9.4) the 5-level change mask is fragmented.
   swap matte's outline (25–140 % of the box) is used; still verified by the
   border, naturalness, detail and identity gates. Status `applied-matte`.
 - Revision `portrait-quality-20261214-r45`; shell cache `retake-shell-v52`.
+
+## R46 — A redraw keeps the head's size; the chain cannot be raced (14 Dec 2026)
+
+The 14 Dec padel result looked unnatural: on the unchanged body the head was
+about 1.4× taller (face 95×123 → 133×168 px, neck hidden by the beard). The
+diagnosis: Otomatik sent the small, turned face to the local redraw (R44);
+FLUX.2 Klein drew a larger, frontal head; then the automatic start fired on
+the new target while the chain's Standard identity pass was waiting (its
+consent dialog — the NVIDIA jury is configured), so a Max face swap ran on the
+big head instead (report: depth max, no `browser-chain`).
+
+- Prompts (local and cloud) require the same head size and neck as Image 1.
+- Browser measures every redraw candidate's face height against the photo's
+  own face (`redrawHeadScale`, scene resizing accounted for);
+  `chooseRedrawCandidate` keeps the closest candidate within 0.85–1.15, else
+  the next one; if all are outside, none is polished and Otomatik falls back
+  to the face swap on the original. Labels and report line "Baş boyutu".
+- `state.chainPending` and the target token stop the automatic start from
+  running on the chain's target.
+- Revision `portrait-quality-20261214-r46`; shell cache `retake-shell-v53`.

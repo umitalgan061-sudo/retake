@@ -104,3 +104,38 @@ export function describeEditRoute(route) {
   if (route?.reason === "no-local-model") return "Baştan çizim için yerel FLUX.2 Klein bulunamadı; yüz değiştirme ile devam ediliyor.";
   return "";
 }
+
+// R46: a redraw must keep the head's size. 14 Dec padel job: the local redraw
+// drew the head about 1.4× taller on the same body (face 95×123 → 133×168 px)
+// and the identity pass then kept that big head. The face height (forehead to
+// chin) changes little when a turned head is drawn frontal, so it is the
+// scale measure; ±15 % covers pose and pitch differences.
+export const REDRAW_HEAD_SCALE = Object.freeze({ min: 0.85, max: 1.15 });
+
+export function redrawHeadScale(source, delivered) {
+  const a = Number(source?.height), b = Number(delivered?.height);
+  if (!(a >= 32) || !(b >= 32)) return null;
+  return Math.round((b / a) * 1000) / 1000;
+}
+
+/**
+ * Which redraw candidate goes on to the identity pass. Candidates arrive best
+ * identity first; the first whose head size is kept wins. Unmeasured heads are
+ * used only when no candidate was measured within the limits; if every
+ * candidate was measured too large or too small, none is polished.
+ */
+export function chooseRedrawCandidate(candidates = [], limits = REDRAW_HEAD_SCALE) {
+  const scales = candidates.map((candidate) => (Number.isFinite(candidate?.scale) ? candidate.scale : null));
+  const within = scales.findIndex((scale) => scale !== null && scale >= limits.min && scale <= limits.max);
+  if (within >= 0) return { index: within, status: within === 0 ? "kept" : "next-candidate", scales };
+  const unmeasured = scales.findIndex((scale) => scale === null);
+  if (unmeasured >= 0) return { index: unmeasured, status: "unmeasured", scales };
+  return { index: null, status: "head-size", scales };
+}
+
+export function describeHeadScale(scale) {
+  if (!Number.isFinite(scale)) return "";
+  const percent = Math.round((scale - 1) * 100);
+  if (Math.abs(percent) < 3) return "baş boyutu korundu";
+  return percent > 0 ? `baş %${percent} büyük` : `baş %${-percent} küçük`;
+}

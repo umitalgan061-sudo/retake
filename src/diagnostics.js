@@ -2,6 +2,7 @@
 // engine can be tuned for their PC. It holds measurements only — never an
 // image, a file name, a folder path, a token or a pairing code.
 import { describeSeamAndTone, describeInputIdentity, describeGenerative, relativeIdentity } from "./quality.js";
+import { describeHeadScale } from "./generative.js";
 
 const HEALTH_KEYS = Object.freeze([
   "engine", "version", "model", "ultra_rounds", "ultra_min_seconds", "quality_depths",
@@ -14,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r45";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r46";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -159,6 +160,17 @@ export function describeStepBudget(headers) {
     "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
   }[headers["x-retake-eye-opening"]];
   if (eyes) lines.push(eyes);
+  const headScale = Number.parseFloat(headers["browser-redraw-head-scale"]);
+  if (Number.isFinite(headScale)) {
+    const choice = {
+      kept: "en yakın aday kullanıldı",
+      "next-candidate": "en yakın aday başı büyüttüğü için sonraki uygun aday kullanıldı",
+      unmeasured: "baş ölçülemedi; ölçülemeyen aday kullanıldı",
+      "head-size": "hiçbir adayda baş boyutu korunmadı; yeniden çizim uygulanmadı"
+    }[headers["browser-redraw-choice"]] || "";
+    lines.push(`Baş boyutu (yeniden çizim): ${describeHeadScale(headScale)} (oran ${headScale.toFixed(2).replace(".", ",")}; izin verilen 0,85–1,15)` +
+      (choice ? ` · ${choice}.` : "."));
+  }
   const seam = {
     "applied-matte": "Yüz kenarı: değişiklik hafif olduğu için geçiş bölgesi yüz maskesinden bulundu; kenar düzeltmesi uygulandı.",
     "invalid-region": "Yüz kenarı: geçiş bölgesi bulunamadığı için kenar düzeltmesi denenmedi."

@@ -52,7 +52,7 @@ import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   EDIT_METHODS, chooseEditRoute, describeEditRoute,
-  REDRAW_HEAD_SCALE, chooseRedrawCandidate, describeHeadScale, redrawHeadScale, redrawRunDiagnostics
+  REDRAW_HEAD_SCALE, chooseRedrawCandidate, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -2660,7 +2660,11 @@ async function runPrimaryEdit(options = {}) {
   const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
   const route = chooseEditRoute({ method: selectedEditMethod(), assessment: currentInputAssessment(), providers: info?.providers });
   if (route.route === "redraw") {
-    return runGenerativeEdit({ automatic, provider: "local", polish: true, fallbackToSwap: true, route });
+    // R49: the local redraw is free; six seeds instead of four. In the 14 Dec
+    // padel runs only one of four candidates kept the head size (2,19 · 1,11 ·
+    // 2,37 · 2,66): two more seeds give two more chances (~+1 min).
+    const candidates = Math.min(AUTO_REDRAW_CANDIDATES, Number(info?.max_candidates) || AUTO_REDRAW_CANDIDATES);
+    return runGenerativeEdit({ automatic, provider: "local", polish: true, fallbackToSwap: true, route, candidates });
   }
   const note = describeEditRoute(route);
   if (note) showToast(note);
@@ -2683,7 +2687,8 @@ async function runGenerativeEdit(options = {}) {
     showToast(`${MAX_REFERENCE_FACES} referansın tamamı yüklenmeden işlem başlatılamaz.`);
     return;
   }
-  const candidates = Number(elements.generativeCandidates.value);
+  const candidates = Number.isInteger(options.candidates) && options.candidates >= 1
+    ? options.candidates : Number(elements.generativeCandidates.value);
   const imageSize = elements.generativeSize.value;
   const instruction = elements.generativeInstruction.value.replace(/\s+/g, " ").trim().slice(0, 300);
   const local = provider === "local";
@@ -2816,7 +2821,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
       "browser-redraw-choice": decision.status,
-      ...redrawRunDiagnostics(ranked, redrawSeconds)
+      ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });
     const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale) : "");
     for (const other of [...others].reverse()) {

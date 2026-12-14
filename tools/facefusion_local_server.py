@@ -181,7 +181,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261214-r48"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261214-r49"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -554,6 +554,21 @@ def format_eye_outcomes(value: Any) -> str:
 
 
 FLUX_IDLE_STATUSES = ("worker-error", "not-attempted", "not-configured", "budget-stopped", "redraw-polish")
+
+
+def format_grain_detail(report: Any, seen: Any) -> str:
+    """R49: fixed-format grain finish evidence: wanted face/surround noise
+    ratio, the skin gain used, and the best measured grain-score change."""
+    parts = []
+    if isinstance(report, dict):
+        for key in ("want", "skin"):
+            value = report.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 < value < 10:
+                parts.append(f"{key}={value:.2f}")
+    values = [float(v) for v in (seen or []) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+    if values:
+        parts.append(f"best={max(values):+.1f}")
+    return ";".join(parts)
 
 
 def without_managed_flux(editors: Any) -> dict[str, int]:
@@ -2860,19 +2875,27 @@ def process_swap(
         # the actual delivered pixels, then batch the surviving ArcFace probes.
         def measured_finish(base, proposal, label, gain, minimum_gain):
             candidates = []
-            status = "insufficient-evidence"
+            # R49: say which gate stopped the proposal (r48 reported every
+            # rejection as "visual-rejected", gain too small included).
+            reasons = set()
             for strength, pixels in finishing_variants(base, proposal):
                 path = temp_dir / f"r31-{label}-{round(strength*100)}.png"
                 if not cv2.imwrite(str(path), pixels):
                     raise OSError("finishing candidate write failed")
-                status = "visual-rejected"
-                if (not check_detail_gate(target_path,path,metadata["faceBounds"])[0]
-                        or not finishing_visual_ok(path)):
+                if not check_detail_gate(target_path,path,metadata["faceBounds"])[0]:
+                    reasons.add("detail-rejected")
+                    continue
+                if not finishing_visual_ok(path):
+                    reasons.add("visual-rejected")
                     continue
                 improvement = gain(path,strength)
                 if improvement is not None and improvement >= minimum_gain:
                     candidates.append((path,strength,improvement))
+                else:
+                    reasons.add("gain-insufficient")
             if not candidates:
+                status = next((reason for reason in ("gain-insufficient", "visual-rejected", "detail-rejected")
+                               if reason in reasons), "insufficient-evidence")
                 return None,status
             values = score_visible([row[0] for row in candidates])
             winner = select_measured_finish([(*row,value) for row,value in zip(candidates,values)],
@@ -2883,6 +2906,8 @@ def process_swap(
         # face/surround relation (the swap smooths it; padel: grain 73).
         # Same tournament as tone: three strengths, visual and identity gates.
         grain_status = "not-attempted"
+        grain_report: dict[str, float] = {}
+        grain_seen: list[float] = []
         grain_before = visual_current.get("checks", {}).get("grain")
         if centroid and finalist_pass and grain_before is not None:
             if grain_before >= 90:
@@ -2890,10 +2915,16 @@ def process_swap(
             else:
                 try:
                     base = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
-                    pixels = grain_match_candidate(cv2.imread(str(target_path)), base, metadata["faceBounds"])
+                    # R49: a redraw target is a generated face: never smooth toward it.
+                    pixels = grain_match_candidate(cv2.imread(str(target_path)), base, metadata["faceBounds"],
+                                                   allow_smoothing=metadata.get("redrawPolish") is not True,
+                                                   report=grain_report)
                     def grain_gain(path, _strength):
                         after = finishing_measurements[path][0].get("checks", {}).get("grain")
-                        return None if after is None else after - grain_before
+                        if after is None:
+                            return None
+                        grain_seen.append(after - grain_before)
+                        return after - grain_before
                     winner, grain_status = measured_finish(base, pixels, "grain", grain_gain, 2.)
                     if winner:
                         path, strength, _, value = winner
@@ -3235,6 +3266,7 @@ def process_swap(
             "X-Retake-Eye-Opening": eye_status,
             "X-Retake-Skin-Tone": tone_status,
             "X-Retake-Grain-Match": grain_status,
+            "X-Retake-Grain-Detail": format_grain_detail(grain_report, grain_seen),
             "X-Retake-Native-Skin": texture_status["skin"],
             "X-Retake-Native-Lower-Face": texture_status["lower"],
             "X-Retake-Finishing-Floor": f"{finish_floor:.4f}",
@@ -4656,7 +4688,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Eye-Opening, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Eye-Opening, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "

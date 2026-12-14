@@ -560,7 +560,10 @@ class CachedPipelineTest(unittest.TestCase):
     def test_realism_render_is_used_when_it_keeps_the_identity(self):
         stages = []
         self.render_scores = [0.70, 0.79]
-        headers = self.run_swap(0, stages, realism={"python": Path("py"), "models": Path("m")})
+        # R48: the grain finish also runs on this finalist pass; it is tested
+        # on its own (test_r48_polish), so it proposes nothing here.
+        with patch.object(srv, "grain_match_candidate", return_value=None):
+            headers = self.run_swap(0, stages, realism={"python": Path("py"), "models": Path("m")})
         self.assertEqual([step for step, _ in stages][-2:], [srv.REALISM_STAGE, srv.SCORING_STAGE])
         self.assertEqual(headers["X-Retake-Realism"], "on")
         self.assertEqual(headers["X-Retake-Similarity"], "0.7900", "the closer render is reported")
@@ -622,6 +625,23 @@ class CachedPipelineTest(unittest.TestCase):
         self.assertEqual(headers["X-Retake-Similarity"],"0.7400")
         self.assertFalse(np.all(self.last_result[250,195,:3]==60))
 
+    def test_grain_finish_runs_on_the_standard_finalist_only(self):
+        # R48: a realism finalist at Standard depth gets the grain finish (it
+        # was Max-only); a search round (no realism, no editor) does not.
+        self.render_scores = [.70, .79]
+        realism = {"python": Path("py"), "models": Path("m")}
+        finalist = self.run_swap(0, [], realism=realism)
+        self.assertEqual(finalist["X-Retake-Realism"], "on")
+        self.assertEqual(self.scored[1], ["r31-grain-65.png", "r31-grain-100.png"])
+        self.assertEqual(finalist["X-Retake-Grain-Match"], "identity-rejected", "it keeps the identity gate")
+        self.assertEqual(finalist["X-Retake-Similarity"], "0.7900")
+        self.candidate_scores = {"r31-grain-65.png": .7895, "r31-grain-100.png": .7899}
+        finalist = self.run_swap(0, [], realism=realism)
+        self.assertEqual(finalist["X-Retake-Grain-Match"], "applied")
+        self.assertEqual(finalist["X-Retake-Similarity"], "0.7899")
+        search = self.run_swap(0, [])
+        self.assertEqual(search["X-Retake-Grain-Match"], "not-attempted")
+
     def test_realism_and_fine_refinement_share_one_identity_budget(self):
         self.render_scores=[.70,.79]
         self.candidate_scores={"retake-verified-realism.png":.7385,"retake-fine-features.png":.7359}
@@ -629,10 +649,12 @@ class CachedPipelineTest(unittest.TestCase):
                  "catchlights_restored":1,"features":{"eye_r":{"before":.61,"after":.97,"action":"restore","shift":[0,0]}}}
         mesh={"targetLandmarks":[[195.0,250.0]]*478}
         with patch.object(srv,"refine_fine_features_file",self.fine_refiner(applied)), \
-                patch.object(srv,"repair_dark_rim_file",return_value={"corrected_pixels":0}):
+                patch.object(srv,"repair_dark_rim_file",return_value={"corrected_pixels":0}), \
+                patch.object(srv,"grain_match_candidate",return_value=None):
             headers=self.run_swap(0,[],realism={"python":Path("py"),"models":Path("m")},extra_metadata=mesh)
         self.assertEqual(headers["X-Retake-Realism"],"on")
         self.assertEqual(headers["X-Retake-Fine-Features"],"identity-loss")
+        self.assertEqual(headers["X-Retake-Grain-Match"],"insufficient-evidence")
         self.assertEqual(headers["X-Retake-Similarity"],"0.7385")
         self.assertEqual(headers["X-Retake-Finishing-Floor"],"0.7360")
 

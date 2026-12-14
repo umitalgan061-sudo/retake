@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r47";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r48";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -59,16 +59,20 @@ function minutes(seconds) {
   return seconds >= 90 ? `${Math.round(seconds / 60)} dk` : `${seconds} sn`;
 }
 
-export function describeUltraTiming(value) {
+// R48: a redraw-polish result also names the redraw's own time (browser
+// measured) and counts it in the total, which is what the person waited.
+export function describeUltraTiming(value, redrawSeconds = null) {
   const timing = parseUltraTiming(value);
   const names = { search: "tur", refine: "ince ayar", realism: "gerçekçilik", extra: "ek finalist" };
   const parts = [];
+  const redraw = /^\d{1,5}$/.test(String(redrawSeconds ?? "")) ? Number(redrawSeconds) : 0;
+  if (redraw > 0) parts.push(`baştan çizim ${minutes(redraw)}`);
   for (const [key, label] of Object.entries(names)) {
     const item = timing[key];
     if (item?.count > 0) parts.push(`${item.count} ${label} × ${minutes(item.seconds)}`);
   }
   if (timing.judge?.seconds > 0) parts.push(`jüri ${minutes(timing.judge.seconds)}`);
-  if (timing.total?.seconds > 0) parts.push(`toplam ${minutes(timing.total.seconds)}`);
+  if (timing.total?.seconds > 0) parts.push(`toplam ${minutes(timing.total.seconds + redraw)}`);
   return parts.length ? `Süre: ${parts.join(" · ")}` : "";
 }
 
@@ -170,9 +174,13 @@ export function describeStepBudget(headers) {
       unmeasured: "baş ölçülemedi; ölçülemeyen aday kullanıldı",
       "head-size": "hiçbir adayda baş boyutu korunmadı; yeniden çizim uygulanmadı"
     }[headers["browser-redraw-choice"]] || "";
+    const scales = String(headers["browser-redraw-scales"] || "").split(",")
+      .filter((value) => /^(\d\.\d{2}|na)$/.test(value)).slice(0, 6)
+      .map((value) => (value === "na" ? "ölçülemedi" : value.replace(".", ",")));
     lines.push(`Baş boyutu (yeniden çizim): ${describeHeadScale(headScale)} (oran ${headScale.toFixed(2).replace(".", ",")}; izin verilen 0,85–1,15)` +
-      (choice ? ` · ${choice}.` : "."));
+      (choice ? ` · ${choice}` : "") + (scales.length > 1 ? ` · aday oranları sırayla ${scales.join(" · ")}.` : "."));
   }
+  lines.push(...describeFinishes(headers));
   const seam = {
     "applied-matte": "Yüz kenarı: değişiklik hafif olduğu için geçiş bölgesi yüz maskesinden bulundu; kenar düzeltmesi uygulandı.",
     "invalid-region": "Yüz kenarı: geçiş bölgesi bulunamadığı için kenar düzeltmesi denenmedi."
@@ -180,6 +188,33 @@ export function describeStepBudget(headers) {
   if (seam) lines.push(seam);
   const jury = describeJuryError(headers);
   if (jury) lines.push(jury);
+  return lines;
+}
+
+const FINISH_WORDS = Object.freeze({
+  accepted: "uygulandı (kimlik ve görsel kapılardan geçti)",
+  applied: "uygulandı (kimlik ve görsel kapılardan geçti)",
+  "identity-rejected": "denendi; kimlik korunamadığı için uygulanmadı",
+  "quality-rejected": "denendi; gren veya görsel ölçüler iyileşmediği için uygulanmadı",
+  "visual-rejected": "denendi; görsel kontrollerden geçemedi",
+  "insufficient-evidence": "fark ölçülemeyecek kadar küçüktü; dokunulmadı",
+  error: "hata verdi; atlandı"
+});
+
+/** R48: native skin/beard texture and tone finishes (now on every depth's finalist). */
+export function describeFinishes(headers) {
+  const lines = [];
+  const grain = FINISH_WORDS[headers["x-retake-grain-match"]];
+  if (grain) lines.push(`Cilt greni (yüzün kendi ince dokusu, fotoğrafın grenine göre): ${grain}.`);
+  const skin = FINISH_WORDS[headers["x-retake-native-skin"]];
+  if (skin) lines.push(`Cilt dokusu (alın/yanak greni fotoğrafa göre): ${skin}.`);
+  const lower = FINISH_WORDS[headers["x-retake-native-lower-face"]];
+  if (lower) lines.push(`Alt yüz/sakal dokusu: ${lower}.`);
+  const tone = FINISH_WORDS[headers["x-retake-skin-tone"]];
+  if (tone) lines.push(`Ten tonu düzeltmesi: ${tone}.`);
+  if (headers["x-retake-flux-status"] === "redraw-polish") {
+    lines.push("Yerel FLUX: hedef zaten yerel FLUX ile baştan çizildiği için kimlik pekiştirmesinde doku ve portre denemesi yapılmadı.");
+  }
   return lines;
 }
 
@@ -251,7 +286,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   ];
   if (appVersion) lines.push(`Site: ${scrub(appVersion)}`);
   if (depth) lines.push(`Seçilen derinlik: ${scrub(depth)}`);
-  const timing = describeUltraTiming(headers["x-retake-ultra-timing"]);
+  const timing = describeUltraTiming(headers["x-retake-ultra-timing"], headers["browser-redraw-seconds"]);
   if (timing) lines.push(timing);
   const reasons = String(headers["x-retake-extra-search-reasons"] || "").split(",").filter(Boolean);
   const names = {identity:"kimlik hedefi",border:"yüz kenarı",tone:"renk tonu",grain:"cilt dokusu",detail:"ayrıntı",light:"ışık","reference-appearance":"referans alt yüz uyumu"};

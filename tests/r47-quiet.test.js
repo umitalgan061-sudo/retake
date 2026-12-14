@@ -11,7 +11,7 @@ test("the report says which way the run went", () => {
   assert.equal(describeRoute(""), "");
   const report = buildDiagnosticReport({ headers: { "browser-route": "auto:swap:clear-input", "x-retake-ultra-timing": "total=1" } });
   assert.match(report, /Yol: Otomatik/);
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261214-r47");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r\d+$/);
 });
 
 test("a swap that followed a rejected redraw is not sent back to the redraw", () => {

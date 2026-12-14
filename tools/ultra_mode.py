@@ -565,6 +565,56 @@ def input_matched_realism_converged(headers, peak, attempts, stale_attempts):
             and min(checks.values()) >= 85 and natural is not None and natural >= 92)
 
 
+# R45: identity at the person's own photo level. 14 Dec Max report: the best
+# verified candidate (round 8) reached ArcFace 0.8956 against a photo level of
+# 0.8925 (%100 relative) and the next 16 grid rounds (17 min) never beat it;
+# the strict convergence rule above never fired because border (77) and
+# reference appearance (0.66) were below its bars. Above the photo level the
+# grid cannot add identity, and the remaining weak visual checks have their
+# own stages (extra search, upper seam, realism), so the grid stops.
+LEVEL_REACHED_MIN_ROUNDS = 8
+LEVEL_REACHED_STALE_ROUNDS = 4
+LEVEL_REACHED_NATURALNESS = 85.0
+LEVEL_REACHED_MIN_CHECK = 70.0
+
+
+def identity_level_reached(headers) -> bool:
+    """The verified candidate looks like the person at least as much as the
+    person's own photos look like their shared identity."""
+    if not headers:
+        return False
+    score = verified_candidate_score(headers)
+    level = photo_level_from_headers(headers)
+    return score is not None and level is not None and score >= level and is_identity_sufficient(headers)
+
+
+def level_reached_search_stop(headers, depth_name, completed, stale_rounds):
+    """Stop a deep/max grid once identity is at the photo level, has not moved
+    for four rounds and the candidate already looks natural."""
+    if depth_name not in ("deep", "max") or completed < LEVEL_REACHED_MIN_ROUNDS:
+        return False
+    if stale_rounds < LEVEL_REACHED_STALE_ROUNDS or not identity_level_reached(headers):
+        return False
+    natural = naturalness_from_headers(headers)
+    checks = naturalness_checks(headers)
+    return (natural is not None and natural >= LEVEL_REACHED_NATURALNESS
+            and set(checks) == {"border", "tone", "grain", "detail", "light"}
+            and min(checks.values()) >= LEVEL_REACHED_MIN_CHECK)
+
+
+def level_reached_realism_converged(headers, peak, attempts, stale_attempts):
+    """Realism finalists stop helping once identity is at the photo level and
+    the result is clearly natural; detail/appearance bars do not apply here."""
+    if attempts < 3 or stale_attempts < 2 or headers.get("X-Retake-Realism") != "on":
+        return False
+    if not max_peak_acceptable(headers, peak) or not identity_level_reached(headers):
+        return False
+    checks = naturalness_checks(headers)
+    natural = naturalness_from_headers(headers)
+    return (set(checks) == {"border", "tone", "grain", "detail", "light"}
+            and min(checks.values()) >= 75 and natural is not None and natural >= 92)
+
+
 def extra_search_reason(headers, depth_name, *, visual_first=False, exclude=frozenset()):
     """Aspirations schedule work; they never override candidate acceptance.
 

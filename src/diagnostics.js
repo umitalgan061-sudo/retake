@@ -14,7 +14,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261211-r44";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r45";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -159,6 +159,11 @@ export function describeStepBudget(headers) {
     "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
   }[headers["x-retake-eye-opening"]];
   if (eyes) lines.push(eyes);
+  const seam = {
+    "applied-matte": "Yüz kenarı: değişiklik hafif olduğu için geçiş bölgesi yüz maskesinden bulundu; kenar düzeltmesi uygulandı.",
+    "invalid-region": "Yüz kenarı: geçiş bölgesi bulunamadığı için kenar düzeltmesi denenmedi."
+  }[headers["x-retake-upper-seam"]];
+  if (seam) lines.push(seam);
   const jury = describeJuryError(headers);
   if (jury) lines.push(jury);
   return lines;
@@ -226,6 +231,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const searchStop = headers["x-retake-ultra-search-stop"];
   if (searchStop === "verified-convergence") lines.push("Arama: kimlik ve görsel eşikler sağlandı; yakınsama ile durduruldu.");
   else if (searchStop === "input-already-matching") lines.push("Arama: giriş yüzü zaten referans düzeyindeydi ve hiçbir aday kimliği anlamlı değiştirmedi; kalan turlar atlandı.");
+  else if (searchStop === "identity-level-reached") lines.push("Arama: kimlik kişinin kendi fotoğraflarının düzeyine ulaştı ve 4 turdur değişmedi; kalan turlar atlandı.");
   else if (searchStop === "grid-complete") lines.push("Arama: planlanan varyasyonlar tamamlandı.");
   else if (searchStop === "search-budget") lines.push("Arama: yeni tur başlatma süresi doldu.");
   else if (searchStop === "grid-or-budget") lines.push("Arama: varyasyon listesi veya süre bütçesi tamamlandı.");
@@ -290,6 +296,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const realismStop = headers["x-retake-ultra-realism-stop"];
   if (realismStop === "input-matched-convergence") {
     lines.push("Gerçekçilik: giriş yüzü zaten referans düzeyindeydi; ölçülen beş görsel kontrol yüksekti ve son finalistler kazanım getirmedi, kalanlar atlandı.");
+  } else if (realismStop === "identity-level-convergence") {
+    lines.push("Gerçekçilik: kimlik fotoğraf düzeyindeydi ve doğallık yüksekti; son finalistler kazanım getirmedi, kalanlar atlandı.");
   } else if (realismStop === "worker-launch-error") {
     lines.push("Yerel gerçekçilik süreci başlatılamadı. İş diğer adaylarla sürdü.");
   } else if (realismStop === "worker-crash") {

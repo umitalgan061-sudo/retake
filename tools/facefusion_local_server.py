@@ -58,6 +58,7 @@ try:
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
         input_identity_status, input_matched_mode, input_matched_search_stop, input_matched_realism_converged,
+        level_reached_search_stop, level_reached_realism_converged,
         input_matched_identity_met
     )
 except ImportError:
@@ -98,6 +99,7 @@ except ImportError:
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
         input_identity_status, input_matched_mode, input_matched_search_stop, input_matched_realism_converged,
+        level_reached_search_stop, level_reached_realism_converged,
         input_matched_identity_met
     )
 
@@ -179,7 +181,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261211-r44"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261214-r45"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3058,7 +3060,9 @@ def process_swap(
                             result_similarity = seam_score
                             finish_floor=advance_finishing_floor(finish_floor,result_similarity,reference_level,before_similarity)
                             verified_probe = visible_probes.get(seam_path)
-                            upper_seam_status = "applied"
+                            # R45: say when the matte outlined the edit
+                            # (an input that already resembled the person).
+                            upper_seam_status = "applied-matte" if seam_report.get("region") == "matte" else "applied"
                             advance_visual(seam_path)
                             upper_seam_gain = float(after_seam["checks"]["border"]) - float(border)
                 print(f"[Retake] Üst yüz geçişi: {upper_seam_status}; kenar kazanımı={upper_seam_gain}.", flush=True)
@@ -3672,6 +3676,13 @@ def run_ultra_search(
             print('[Ultra] Giriş yüzü zaten referans düzeyinde ve hiçbir aday kimliği anlamlı değiştirmedi; '
                   'kalan grid turları atlandı.', flush=True)
             break
+        if best_headers is not None and level_reached_search_stop(best_headers, depth.name, completed, stale_rounds):
+            # R45: identity is at the person's own photo level and stopped
+            # moving; the weak visual checks have their own later stages.
+            search_stop = 'identity-level-reached'
+            print('[Ultra] Kimlik kişinin kendi fotoğraflarının düzeyine ulaştı ve 4 turdur değişmedi; '
+                  'kalan grid turları atlandı.', flush=True)
+            break
 
     if best_result is None or best_headers is None:
         learn()
@@ -3838,6 +3849,10 @@ def run_ultra_search(
                     # naturalness checks are high and finalists stopped helping.
                     realism_stop = 'input-matched-convergence'
                     print('[Ultra] Giriş yüzü zaten referans düzeyinde; gerçekçilik finalistleri kazanım getirmedi, kalanlar atlandı.', flush=True)
+                    break
+                if depth.name == 'max' and level_reached_realism_converged(best_headers, peak_identity, position + 1, realism_stale):
+                    realism_stop = 'identity-level-convergence'
+                    print('[Ultra] Kimlik fotoğraf düzeyinde ve doğallık yüksek; gerçekçilik finalistleri kazanım getirmedi, kalanlar atlandı.', flush=True)
                     break
             except Exception as error:
                 # Realism is optional: preserve a previously verified result.

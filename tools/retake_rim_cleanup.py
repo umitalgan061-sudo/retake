@@ -225,6 +225,18 @@ def upper_seam_candidate(
     if not contours:
         return edited, report
     contour = max(contours, key=cv2.contourArea)
+    region = "changed"
+    if cv2.contourArea(contour) < .10 * width * height:
+        # R45: an input that already resembles the person changes few pixels
+        # by 5+ levels, so the changed mask is fragmented (14 Dec report:
+        # changed ratio 0.44, mean delta 9.4, "invalid-region"). The swap
+        # matte still outlines the edit; use it when it is face-sized.
+        matte = (alpha > 0).astype(np.uint8)
+        matte_contours, _ = cv2.findContours(matte, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if matte_contours:
+            candidate = max(matte_contours, key=cv2.contourArea)
+            if .25 * width * height <= cv2.contourArea(candidate) <= 1.4 * width * height:
+                contour, region = candidate, "matte"
     if not .10 * width * height <= cv2.contourArea(contour) <= 1.4 * width * height:
         report["stage"] = "invalid-region"
         return edited, report
@@ -255,7 +267,7 @@ def upper_seam_candidate(
         return edited, report
     repaired = edited.copy()
     repaired[top:bottom, left:right, :3] = proposal
-    return repaired, {"stage": "candidate", "pixels": pixels}
+    return repaired, {"stage": "candidate", "pixels": pixels, "region": region}
 
 
 def upper_seam_candidate_file(original_path: Path, composite_path: Path, candidate_path: Path,

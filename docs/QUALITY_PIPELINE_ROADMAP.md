@@ -347,3 +347,23 @@ soon as a photo is loaded, so the free redraw never ran.
 - The polish job after a redraw carries `browser-chain: redraw-polish`, so it is
   not advised back into the redraw.
 - Revision `portrait-quality-20261211-r44`; shell cache `retake-shell-v51`.
+
+## R45 — Stop when identity is at the photo level; subtle edits get the seam fix (14 Dec 2026)
+
+14 Dec Max report (input already resembling the person, cosine 0.8113): result
+0.8949 vs photo level 0.8925 (%100 relative), naturalness 93.2 — the best so
+far. Weak spots: 40 minutes and the face edge (border 77). The winner came in
+round 8; 16 more grid rounds never beat it, because the strict convergence
+rule also needs border ≥ 85 and reference appearance ≥ 0.80. The upper-seam
+fix was skipped as `invalid-region`: with a subtle edit (changed ratio 0.44,
+mean delta 9.4) the 5-level change mask is fragmented.
+
+- `level_reached_search_stop` (tools/ultra_mode.py): deep/max, ≥ 8 rounds, 4
+  stale rounds, verified identity ≥ the photo level, naturalness ≥ 85 with all
+  five checks ≥ 70 → `search-stop: identity-level-reached`.
+- `level_reached_realism_converged`: ≥ 3 finalists, 2 stale, identity at the
+  level, naturalness ≥ 92, all checks ≥ 75 → `identity-level-convergence`.
+- Upper seam: when the changed-pixel contour is under 10 % of the face box, the
+  swap matte's outline (25–140 % of the box) is used; still verified by the
+  border, naturalness, detail and identity gates. Status `applied-matte`.
+- Revision `portrait-quality-20261214-r45`; shell cache `retake-shell-v52`.

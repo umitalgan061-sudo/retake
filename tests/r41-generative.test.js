@@ -97,6 +97,6 @@ test("R42 free local provider: first in the list, no upload, no cost, polish cha
   assert.match(line, /^Yeniden üretim: bu bilgisayar \(flux2-klein-4b\)/);
   assert.match(line, /kafa bölgesi yeniden çizildi · ücretsiz$/);
   const app = await readFile("app.js", "utf8");
-  assert.match(app, /if \(polishBlob\) await polishRegenerated\(polishBlob\);/);
-  assert.match(app, /runFaceFusionEdit\(\{ automatic: true, depth: "standard", chain: "redraw-polish" \}\)/);
+  assert.match(app, /if \(polishBlob\) await polishRegenerated\(polishBlob, polishMeta\);/);
+  assert.match(app, /runFaceFusionEdit\(\{ automatic: true, depth: "standard", chain: "redraw-polish", redrawDiagnostics \}\)/);
 });

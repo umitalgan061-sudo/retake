@@ -51,7 +51,8 @@ import {
 import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
-  EDIT_METHODS, chooseEditRoute, describeEditRoute
+  EDIT_METHODS, chooseEditRoute, describeEditRoute,
+  REDRAW_HEAD_SCALE, chooseRedrawCandidate, describeHeadScale, redrawHeadScale
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -263,7 +264,10 @@ const state = {
   dialogResolve: null,
   installPrompt: null,
   autoRunScheduled: false,
-  autoRunTargetToken: null
+  autoRunTargetToken: null,
+  // R46: a redraw → identity-pass chain owns the next target; the automatic
+  // start must not race it (14 Dec: it ran a Max job instead of Standard).
+  chainPending: false
 };
 
 function scheduleAutomaticRetake() {
@@ -272,7 +276,7 @@ function scheduleAutomaticRetake() {
     Number.isInteger(state.selectedFaceIndex) && state.target.faces[state.selectedFaceIndex] &&
     readyReferences === MAX_REFERENCE_FACES && !state.targetLoading && !state.referencesLoading &&
     !state.isSwapping && !state.result && !state.benchmark?.running;
-  if (!ready || state.autoRunScheduled || state.autoRunTargetToken === state.targetLoadToken) return;
+  if (!ready || state.chainPending || state.autoRunScheduled || state.autoRunTargetToken === state.targetLoadToken) return;
   state.autoRunScheduled = true;
   window.setTimeout(() => {
     state.autoRunScheduled = false;
@@ -2687,6 +2691,8 @@ async function runGenerativeEdit(options = {}) {
   const jobEngine = { ...state.engine };
   let polishBlob = null;
   let failed = false;
+  let headSizeRejected = false;
+  let polishMeta = null;
   state.isSwapping = true;
   updateSwapAvailability();
   elements.outputTitle.textContent = "Yeniden üretim";
@@ -2775,15 +2781,39 @@ async function runGenerativeEdit(options = {}) {
         console.info("Ek aday indirilemedi:", error);
       }
     }
-    for (const other of others.reverse()) {
-      addResult(other.blob, `Yeniden üretim · ${other.rank}. aday`, {
+    const similarity = parseSimilarity(headers.get("X-Retake-Similarity"));
+    // R46: measure every candidate's head against the photo's own face.
+    const face = targetSnapshot?.faces?.[faceIndex];
+    const sourceGeometry = portraitGeometry(face?.mesh, targetSnapshot?.image?.naturalWidth, targetSnapshot?.image?.naturalHeight);
+    const ranked = [{ blob: downloaded.blob, rank: 1, similarity }, ...others];
+    for (const candidate of ranked) {
+      candidate.scale = await measureRedrawHeadScale(candidate.blob, face, sourceGeometry, targetSnapshot?.image?.naturalHeight);
+    }
+    const decision = chooseRedrawCandidate(ranked);
+    const scaleDiagnostics = (candidate) => ({
+      "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
+      "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
+      "browser-redraw-choice": decision.status
+    });
+    const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale) : "");
+    for (const other of [...others].reverse()) {
+      addResult(other.blob, label(other, `Yeniden üretim · ${other.rank}. aday`), {
         ...base, similarity: other.similarity,
-        diagnostics: { ...diagnostics, "x-retake-similarity": other.similarity === null ? "" : other.similarity.toFixed(4) }
+        diagnostics: { ...diagnostics, ...scaleDiagnostics(other), "x-retake-similarity": other.similarity === null ? "" : other.similarity.toFixed(4) }
       });
     }
-    const similarity = parseSimilarity(headers.get("X-Retake-Similarity"));
-    addResult(downloaded.blob, "Yeniden üretim · kişiye en yakın aday", { ...base, similarity, diagnostics });
-    if (polish) polishBlob = downloaded.blob;
+    addResult(downloaded.blob, label(ranked[0], "Yeniden üretim · kişiye en yakın aday"),
+      { ...base, similarity, diagnostics: { ...diagnostics, ...scaleDiagnostics(ranked[0]) } });
+    if (polish && decision.index !== null) {
+      polishBlob = ranked[decision.index].blob;
+      polishMeta = scaleDiagnostics(ranked[decision.index]);
+    }
+    if (decision.index === null) {
+      headSizeRejected = true;
+      showToast("Yeniden çizilen adayların hepsinde baş boyutu değişti; büyük baş fotoğrafa uygulanmadı.");
+    } else if (decision.status === "next-candidate") {
+      showToast(`En yakın aday başı büyüttüğü için ${ranked[decision.index].rank}. aday kullanılıyor.`);
+    }
     showToast("Yeniden üretim hazır · " + (describeSimilarity(similarity, before, level) || "kimlik ölçülemedi") + ".");
     setRuntimeStatus("Yeniden üretim tamamlandı · sonuç hazır");
   } catch (error) {
@@ -2807,25 +2837,54 @@ async function runGenerativeEdit(options = {}) {
     state.isSwapping = false;
     updateSwapAvailability();
   }
-  if (polishBlob) await polishRegenerated(polishBlob);
-  else if (failed && options.fallbackToSwap === true && state.target === targetSnapshot) {
-    showToast("Baştan çizim tamamlanamadı; yüz değiştirme ile devam ediliyor.");
+  if (polishBlob) await polishRegenerated(polishBlob, polishMeta);
+  else if ((failed || headSizeRejected) && options.fallbackToSwap === true && state.target === targetSnapshot) {
+    showToast(headSizeRejected ? "Baş boyutu korunamadı; orijinal fotoğrafta yüz değiştirme ile devam ediliyor."
+      : "Baştan çizim tamamlanamadı; yüz değiştirme ile devam ediliyor.");
     await runFaceFusionEdit({ automatic: options.automatic === true });
   }
 }
 
 // R42: the redrawn head brings hair, ears, neck and light; Retake's identity
 // pass then makes the face the person's own. The chain is the person's choice.
-async function polishRegenerated(blob) {
-  await setTargetPhoto(new File([blob], "retake-yeniden-cizim-" + Date.now() + ".png", { type: "image/png" }));
-  if (!state.target || !Number.isInteger(state.selectedFaceIndex)) {
-    showToast("Yeniden çizilen fotoğrafta yüz bulunamadı; kimlik pekiştirme atlandı.");
-    return;
+async function polishRegenerated(blob, redrawDiagnostics = null) {
+  state.chainPending = true;
+  try {
+    await setTargetPhoto(new File([blob], "retake-yeniden-cizim-" + Date.now() + ".png", { type: "image/png" }));
+    // This target belongs to the chain: never auto-run it separately.
+    state.autoRunTargetToken = state.targetLoadToken;
+    if (!state.target || !Number.isInteger(state.selectedFaceIndex)) {
+      showToast("Yeniden çizilen fotoğrafta yüz bulunamadı; kimlik pekiştirme atlandı.");
+      return;
+    }
+    showToast("Yeniden çizilen fotoğraf hedef oldu · Retake yüz kimliğini Standart derinlikte pekiştiriyor.");
+    // The redraw already brought the head; a Standard pass fixes the identity
+    // (R40 keeps small edits when the redraw already matches the person).
+    const run = runFaceFusionEdit({ automatic: true, depth: "standard", chain: "redraw-polish", redrawDiagnostics });
+    state.chainPending = false;
+    await run;
+  } finally {
+    state.chainPending = false;
   }
-  showToast("Yeniden çizilen fotoğraf hedef oldu · Retake yüz kimliğini Standart derinlikte pekiştiriyor.");
-  // The redraw already brought the head; a Standard pass fixes the identity
-  // (R40 keeps small edits when the redraw already matches the person).
-  await runFaceFusionEdit({ automatic: true, depth: "standard", chain: "redraw-polish" });
+}
+
+// R46: head size of a redraw candidate against the photo's own face.
+async function measureRedrawHeadScale(blob, face, sourceGeometry, sourceHeight) {
+  if (!sourceGeometry || !face || !state.detector || !(sourceHeight > 0)) return null;
+  let loaded = null;
+  try {
+    loaded = await loadImage(blob);
+    const width = loaded.image.naturalWidth, height = loaded.image.naturalHeight;
+    const detected = refineFaceInRegion(loaded.image, face, width, height);
+    const geometry = portraitGeometry(detected?.mesh, width, height);
+    // The scene may have been sent smaller than the photo: compare in photo pixels.
+    return geometry ? redrawHeadScale(sourceGeometry, { height: geometry.height * (sourceHeight / height) }) : null;
+  } catch (error) {
+    console.info("Yeniden çizim baş ölçüsü alınamadı:", error);
+    return null;
+  } finally {
+    if (loaded?.url) URL.revokeObjectURL(loaded.url);
+  }
 }
 
 async function runFaceFusionEdit(options = {}) {
@@ -3124,7 +3183,12 @@ async function runFaceFusionEdit(options = {}) {
       if (delivered.sourcePortraitQuality) scores.diagnostics['browser-source-quality'] = describeSourcePortraitQuality(delivered.sourcePortraitQuality);
       const inputAssessment = currentInputAssessment();
       if (inputAssessment) scores.diagnostics['browser-input-assessment'] = inputAssessment.level + (inputAssessment.reasons.length ? ": " + inputAssessment.reasons.join(",") : "");
-      if (options?.chain === "redraw-polish") scores.diagnostics['browser-chain'] = "redraw-polish";
+      if (options?.chain === "redraw-polish") {
+        scores.diagnostics['browser-chain'] = "redraw-polish";
+        for (const [key, value] of Object.entries(options.redrawDiagnostics || {})) {
+          if (/^browser-redraw-[a-z-]+$/.test(key) && typeof value === "string") scores.diagnostics[key] = value;
+        }
+      }
     }
     const qualityComparison = createQualityBaseline(await withComparisonOutput(compareContext, delivered.blob),scores.diagnostics);
     addResult(delivered.blob, resultLabel, {...scores,qualityComparison,faceEdit:delivered.faceEdit,nativeFinish:delivered.nativeFinish,portraitGeometry:delivered.portraitGeometry,sourcePortraitQuality:delivered.sourcePortraitQuality});

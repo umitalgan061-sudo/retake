@@ -503,7 +503,9 @@ with (not smoother), so R49 correctly did not smooth it — but the report said
   counts local redraws per photo (anonymous FNV-1a key of name|size|modified,
   last 40 photos, browser storage with an in-memory fallback). Attempt 0 keeps
   the original seeds; attempt n uses seeds n·6 … n·6+5, never reused. Header
-  `X-Retake-Generative-Attempt`, report line "Deneme: …".
+  `X-Retake-Generative-Attempt`, report line "Deneme: …". The browser's first
+  counted run of a photo is already attempt 1 (fresh seeds): attempt 0 is what
+  every earlier site version drew (shell cache `retake-shell-v58`).
 - **`kept-texture`**: in a redraw's polish, a face grainier than the drawing is
   kept and named; the quality summary marks "doku" as measured against the
   drawing.

@@ -199,8 +199,8 @@ export function describeRedrawAttempt(value) {
   if (!/^\d{1,3}$/.test(String(value ?? ""))) return "";
   const attempt = Number(value);
   return attempt === 0
-    ? "Deneme: bu fotoğrafın ilk baştan çizimi (ilk tohumlar; aynı fotoğraf tekrar verilirse yeni adaylar çizilir)."
-    : `Deneme: bu fotoğrafın ${attempt + 1}. baştan çizimi; öncekilerden farklı, yeni tohumlarla çizildi.`;
+    ? "Deneme: sabit ilk tohumlar (eski site sürümünün çizdiği adaylar)."
+    : `Deneme: bu fotoğrafın ${attempt}. baştan çizimi (R50'den beri); önceki denemelerden farklı, yeni tohumlarla çizildi.`;
 }
 
 /** R49: the redraw candidates' identity (cosine) in the same order as their head scales. */

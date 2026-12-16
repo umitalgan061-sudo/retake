@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r66";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r68";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -372,6 +372,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (pose) lines.push(pose);
   const light = describeLight(headers["x-retake-redraw-light"]);
   if (light) lines.push(light);
+  const proportions = describeProportions(headers["x-retake-redraw-proportions"]);
+  if (proportions) lines.push(proportions);
   const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
   if (multiMetric) lines.push(multiMetric);
   const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
@@ -616,7 +618,27 @@ export function describeTransitions(value) {
   return `Baş kenarındaki geçişler (fotoğrafa göre renk sıçraması, Lab; 0 = fark yok; yalnız rapor): ${zones}; en belirgin: ${ZONE_WORDS[match[5]]}; ${grain}.`;
 }
 
-const CHECK_NAMES = { tone: "ten rengi", transitions: "baş kenarı", pose: "baş açısı/ifade", light: "ışık" };
+/** R68 (report only): face width/height and eye span of each delivered candidate against the photo. */
+export function describeProportions(value) {
+  const text = String(value || "");
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Yüz oranları (fotoğrafa göre): ölçülemedi (${status[1]}).`;
+  const match = /^v1;photo=\d\.\d{2},(?:na|\d\.\d{2})((?:;\d:(?:na|\d{1,2}\.\d{2},(?:na|[+-]\d\.\d{2}))){0,6})$/.exec(text);
+  if (!match) return "";
+  const rows = match[1] ? match[1].slice(1).split(";").map(row => {
+    const [number, rest] = row.split(":");
+    if (rest === "na") return `${number}. aday ölçülmedi`;
+    const [aspect, eyes] = rest.split(",");
+    const notes = [];
+    if (Number(aspect) >= 1.08) notes.push(`yüz ${aspect} kat daha geniş/kısa`);
+    if (Number(aspect) <= 0.92) notes.push(`yüz ${aspect} kat daha dar/uzun`);
+    if (eyes !== "na" && Math.abs(Number(eyes)) >= 0.04) notes.push(`gözler ${Number(eyes) > 0 ? "daha aralıklı" : "daha yakın"} (${eyes})`);
+    return `${number}. aday ${notes.length ? notes.join(", ") : "fotoğrafa yakın"}`;
+  }) : [];
+  return `Yüz oranları (genişlik/yükseklik ve göz aralığı, fotoğrafa göre; yalnız rapor, baş ölçeği kapısı yalnız yüksekliğe bakar): ${rows.length ? rows.join("; ") : "aday ölçülmedi"}.`;
+}
+
+const CHECK_NAMES = { tone: "ten rengi", transitions: "baş kenarı", pose: "baş açısı/ifade", light: "ışık", proportions: "yüz oranları" };
 
 /** R67: one line that gathers the delivered redraw's report-only checks (R60, R64,
  * R65, R66), so the reader sees which dimensions differ from the photo and
@@ -627,7 +649,8 @@ export function describeRedrawCheck(headers = {}) {
     tone: String(headers["x-retake-redraw-tone"] || ""),
     transitions: String(headers["x-retake-redraw-transitions"] || ""),
     pose: String(headers["x-retake-redraw-pose"] || ""),
-    light: String(headers["x-retake-redraw-light"] || "")
+    light: String(headers["x-retake-redraw-light"] || ""),
+    proportions: String(headers["x-retake-redraw-proportions"] || "")
   };
   const flags = [];
   const unmeasured = [];
@@ -657,7 +680,14 @@ export function describeRedrawCheck(headers = {}) {
     if (Math.abs(Number(light[3])) >= 6) flags.push("yan ışık fotoğraftan farklı");
     if (Math.abs(Number(light[4])) >= 8) flags.push(Number(light[4]) > 0 ? "gölgeler daha derin" : "ışık daha düz");
   }
-  const measuredCount = 4 - unmeasured.length;
+  const shape = /^v1;photo=[^;]+;1:(na|\d{1,2}\.\d{2},(?:na|[+-]\d\.\d{2}))(?:;|$)/.exec(values.proportions);
+  if (!shape || shape[1] === "na") unmeasured.push(CHECK_NAMES.proportions);
+  else {
+    const [aspect, eyes] = shape[1].split(",");
+    if (Number(aspect) >= 1.08 || Number(aspect) <= 0.92) flags.push(`yüz oranı değişmiş (${aspect} kat)`);
+    if (eyes !== "na" && Math.abs(Number(eyes)) >= 0.04) flags.push("göz aralığı değişmiş");
+  }
+  const measuredCount = Object.keys(CHECK_NAMES).length - unmeasured.length;
   if (!measuredCount) return `Otomatik kalite özeti (yeniden çizim): ölçülemedi (${unmeasured.join(", ")}); motor r66'dan eski olabilir.`;
   const found = flags.length ? `fotoğraftan farklı: ${flags.join(", ")}` : "ölçülen boyutlarda fotoğrafa yakın";
   const missing = unmeasured.length ? `; ölçülemeyen: ${unmeasured.join(", ")}` : "";

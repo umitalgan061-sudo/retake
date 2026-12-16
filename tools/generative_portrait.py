@@ -961,6 +961,50 @@ def tone_header(drift: tuple[float, float] | None, applied: bool, after: tuple[f
     return text
 
 
+# --- R68: face proportions against the photo (report only) ------------------
+
+PROPORTION_NOTE = 0.08   # aspect change worth naming (8%)
+
+
+def face_proportions(box: Any, points: Any = None) -> dict[str, float | None] | None:
+    """Face box width / height, and eye distance / face width from the five
+    landmarks (None without landmarks). The head-scale gate looks at height
+    only; a face stretched or squeezed sideways (proportions, lens) passes it."""
+    try:
+        x0, y0, x1, y1 = (float(v) for v in box)
+    except (TypeError, ValueError):
+        return None
+    width, height = x1 - x0, y1 - y0
+    if not (math.isfinite(width) and math.isfinite(height)) or width < 8 or height < 8:
+        return None
+    eyes = None
+    try:
+        (lx, ly), (rx, ry) = [(float(p[0]), float(p[1])) for p in points[:2]]
+        span = math.hypot(rx - lx, ry - ly) / width
+        eyes = span if math.isfinite(span) and len(points) == 5 else None
+    except (TypeError, ValueError, IndexError):
+        eyes = None
+    return {"aspect": width / height, "eyes": eyes}
+
+
+def proportion_header(photo: dict | None, candidates: list[dict | None]) -> str:
+    """``v1;photo=0.82,0.42;1:1.04,+0.01;2:0.91,na;3:na`` — the photo's face
+    aspect and eye span, then each delivered candidate's aspect relative to the
+    photo (1.00 = same) and eye-span difference. Changes nothing."""
+    if photo is None:
+        return "v1;status=unmeasured:photo-face"
+    eyes = "na" if photo["eyes"] is None else f"{photo['eyes']:.2f}"
+    parts = [f"v1;photo={photo['aspect']:.2f},{eyes}"]
+    for number, found in enumerate(candidates, start=1):
+        if found is None:
+            parts.append(f"{number}:na")
+            continue
+        diff = ("na" if found["eyes"] is None or photo["eyes"] is None
+                else f"{found['eyes'] - photo['eyes']:+.2f}")
+        parts.append(f"{number}:{found['aspect'] / photo['aspect']:.2f},{diff}")
+    return ";".join(parts)
+
+
 # --- R66: light on the face against the photo (report only) -----------------
 
 LIGHT_MIN_PIXELS = 50
@@ -1547,6 +1591,18 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         except Exception as error:  # evidence must never fail the redraw
             pose_text = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers["X-Retake-Redraw-Pose"] = pose_text[:300]
+        # R68 (report only): face width/height and eye span against the photo.
+        try:
+            if gate_status != "measured":
+                proportion_text = f"v1;status={gate_status}"[:60]
+            else:
+                marks = face_points if face_points is not None else [None] * len(boxes)
+                found = [face_proportions(boxes[1:][index], marks[1:][index]) if ranked_scales[index] is not None
+                         else None for index in keep[:RESCALE_SHADOW_MAX]]
+                proportion_text = proportion_header(face_proportions(boxes[0], marks[0]), found)
+        except Exception as error:  # evidence must never fail the redraw
+            proportion_text = f"v1;status=error:{type(error).__name__}"[:60]
+        gate_headers["X-Retake-Redraw-Proportions"] = proportion_text[:300]
     best = order[0]
     if config.provider == "local":
         # R60 (Package H): skin tone drift of the delivered head, measured always;

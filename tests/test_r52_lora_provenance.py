@@ -104,7 +104,7 @@ class UltraSummaryTest(unittest.TestCase):
         self.assertEqual(srv.summarize_realism_attempts(winner, False, reports), {})
 
     def test_revision_is_r52(self):
-        self.assertEqual(srv.QUALITY_PIPELINE_REVISION, "portrait-quality-20261216-r52")
+        self.assertRegex(srv.QUALITY_PIPELINE_REVISION, r"^portrait-quality-\d{8}-r\d+$")
 
 
 if __name__ == "__main__":

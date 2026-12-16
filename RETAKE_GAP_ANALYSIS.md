@@ -23,6 +23,7 @@ bilgisayarı ve iOS cihazı **yoktu**; o sınıflar burada yeniden ölçülmedi.
 | Kişisel LoRA deneme modu (R32) | Bağımsız (eğitimde kullanılmamış) doğrulama fotoğrafı yok; `personal_model_independently_validated=false` |
 | `paired_quality_gate.py` eşli kapı | 8–32 bağımsız vaka seti hiç oluşturulmadı |
 | R52 LoRA katkı kanıtı başlıkları (#153'ten taşındı) | Birim + sahte motor testli; gerçek işte değerleri henüz görülmedi |
+| R53 fotoğraf analiz profili ve işlem planı (gölge mod) | Sentetik görüntülerde ölçer yönleri testli; gerçek fotoğraflarda yalnız değer aralığı kontrolü; gerçek işlerle kalibrasyon yok |
 | Otomatik güncelleme geri alma yolu | Birim testli; PC'de gerçek geri alma olayı raporlanmadı |
 
 ## C. Kısmen tamamlanmış
@@ -30,7 +31,7 @@ bilgisayarı ve iOS cihazı **yoktu**; o sınıflar burada yeniden ölçülmedi.
 | Sistem | Durum |
 | --- | --- |
 | İş kurtarma | Sonuç kurtarma var (`tools/job_result_store.py`, `src/job-delivery.js`); adım bazlı durum makinesi, duraklatma, adım yeniden deneme yok |
-| Çok boyutlu kalite | Kimlik, gerçeklik (ton/gren/kenar), bölgesel ayrıntı, kafa ölçeği, maske dışı ölçülüyor; poz/ifade korunumu, arka plan, diğer kişiler, aydınlatma yönü ayrı boyut olarak raporlanmıyordu → planlandı (R53) |
+| Çok boyutlu kalite | Kimlik, gerçeklik (ton/gren/kenar), bölgesel ayrıntı, kafa ölçeği, maske dışı ölçülüyor; poz/ifade korunumu, arka plan, diğer kişiler, aydınlatma yönü ayrı boyut olarak raporlanmıyordu → R53: hedef profili `measured`/`unmeasured` sözleşmesiyle; sonuç tarafı boyut tablosu açık |
 | NVIDIA görsel jüri | Hafize/NIM danışman jüri var; çok model uzlaşısı kısmi, kota yönetimi istemci tarafında sınırlı |
 | Kişisel kimlik profili | 25 referans tutarlılık/aykırı tespiti var; açı/ışık çeşitliliği puanı ve hedefe göre dinamik referans seçimi yok |
 
@@ -45,13 +46,15 @@ uçtan uca kalite kazancı kanıtlanmadı.
 | Hata | Durum |
 | --- | --- |
 | 14 public fotoğrafta GPS konumu | R51'de düzeltildi; git geçmişi onay bekliyor |
-| Kullanılmayan kişisel fotoğraflar ve README'ler Hosting'de | R51'de düzeltildi |
+| Kullanılmayan kişisel fotoğraflar ve README'ler Hosting'de | R51'de düzeltildi, **canlıya gidemedi** (aşağı) |
+| Deploy öncesi kontrol yalnız örnek dosyalara bakıyordu (R51 değişikliği "zaten yayında" sayıldı) | R51.1'de düzeltildi |
+| Firebase Hosting depolama kotası dolu → deploy HTTP 429 | Kullanıcı onayı bekliyor (eski sürüm silme) |
 | #153'ün LoRA katkı kanıtı hiç main'e girmemişti (raporlar LoRA'nın gerçekten kazanana katkı verip vermediğini söyleyemiyordu) | R52'de taşındı |
 
 ## F. Eksik / yeni geliştirilmesi gereken
 
-- Merkezi fotoğraf analiz profili ve dinamik işlem planı → planlandı (R53, önce gölge mod).
-- Adaptif aday bütçesi (zorluk, kalite, çeşitlilik) → planlandı (R53).
+- Merkezi fotoğraf analiz profili ve dinamik işlem planı → R53 gölge modda (karar değiştirmez; gerçek iş verisiyle kalibrasyon sonrası bağlanacak).
+- Adaptif aday bütçesi (zorluk, kalite, çeşitlilik) → R53 planı öneri olarak üretir (gölge).
 - LivePortrait / göz-ifade retarget: entegre değil (lisans + VRAM + A/B gerekli).
 - Native iOS gerçek inference: yok (lisanslı ağırlık ve tensor sözleşmesi yok).
 - Şifreli kişisel yedek, özel referans kasası: yok (plan `RETAKE_SECURITY_AUDIT.md` §4).

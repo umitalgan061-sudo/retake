@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r52";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r53";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -416,6 +416,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (realism) lines.push(realism);
   const provenance = describeRealismProvenance(headers);
   if (provenance) lines.push(provenance);
+  for (const line of describePhotoProfile(headers)) lines.push(line);
   const evidence = summarizeQualityEvidence(headers);
   if (evidence) lines.push(evidence);
   const finishingFloor=headers["x-retake-finishing-floor"];
@@ -712,6 +713,46 @@ export function describeRealismProvenance(headers = {}) {
     .filter(([, value]) => value).map(([name, value]) => `${name} ${value}`);
   if (best.length) line += " · en iyi ArcFace kosinüsü (yüzde değil): " + best.join(", ");
   return line + ".";
+}
+
+// R53 shadow mode: the engine's photo profile of the target crop and the plan
+// it would choose. Only fixed words and numbers are accepted; the plan is
+// labelled advisory because it does not change any decision yet.
+const PROFILE_TOKEN = /^[a-z0-9;=:./,_-]{1,400}$/;
+const PLAN_ROUTES = Object.freeze({
+  "no-change": "değişiklik yok", "minimal-fix": "yalnız küçük düzeltme", "standard-swap": "standart yüz değiştirme",
+  "high-quality-swap": "yüksek kaliteli yüz değiştirme", "pose-aware-hybrid": "poza duyarlı hibrit",
+  "regional-texture-fix": "bölgesel doku düzeltmesi"
+});
+function profileFields(value) {
+  if (typeof value !== "string" || !PROFILE_TOKEN.test(value)) return null;
+  return Object.fromEntries(value.split(";").map(part => part.split("=")).filter(pair => pair.length === 2));
+}
+export function describePhotoProfile(headers = {}) {
+  const lines = [];
+  const profile = profileFields(headers["x-retake-photo-profile"]);
+  if (profile && profile.status === "ok") {
+    const parts = [`yüz ${profile.face} px`];
+    if (profile.pose && profile.pose !== "unmeasured") {
+      const [view, angles] = profile.pose.split(":");
+      parts.push(`poz ${view} (yaw/pitch/roll ≈ ${angles} °, yaklaşık)`);
+    } else parts.push("poz ölçülmedi");
+    if (profile.light) parts.push(`ışık ${profile.light.replace(":", " · kontrast ")}`);
+    if (profile.cct && profile.cct !== "unmeasured") parts.push(`renk sıcaklığı ≈ ${profile.cct} K (yaklaşık)`);
+    if (profile.noise) parts.push(`gürültü σ ${profile.noise}`);
+    if (profile.block) parts.push(`JPEG blok ${profile.block}`);
+    if (profile.dof) parts.push(`alan derinliği ${profile.dof}`);
+    if (profile.eyes) parts.push(`gözler ${profile.eyes === "unmeasured" ? "ölçülmedi" : profile.eyes}`);
+    lines.push("Fotoğraf analizi: " + parts.join(" · ") + ". Bakış, ifade, gözlük, örtülme, sakal/saç: ölçülmedi.");
+  } else if (profile && profile.status) {
+    lines.push("Fotoğraf analizi yapılamadı (" + profile.status + ").");
+  }
+  const plan = profileFields(headers["x-retake-plan"]);
+  if (plan && Object.hasOwn(PLAN_ROUTES, plan.route)) {
+    lines.push(`Önerilen plan (gölge mod, kararları henüz değiştirmez): ${PLAN_ROUTES[plan.route]} · aday bütçesi ${plan.budget} · zorluk ${plan.difficulty}`
+      + (plan.factors && plan.factors !== "none" ? ` (${plan.factors})` : "") + ".");
+  }
+  return lines;
 }
 
 export function describeRealismDiagnostics(headers) {

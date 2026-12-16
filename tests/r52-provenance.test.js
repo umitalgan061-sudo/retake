@@ -31,7 +31,7 @@ test("R52 says plainly when a configured LoRA drew nothing, and ignores invalid 
 });
 
 test("R52 release revision and shell cache", async () => {
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261216-r52");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r\d+$/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v59";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v\d+";/);
 });

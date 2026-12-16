@@ -45,6 +45,7 @@ try:
     from .photo_realism_gate import check_render_file
     from .ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
     from .retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
+    from .image_intelligence import analyze_target
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from .neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from .portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -86,6 +87,7 @@ except ImportError:
     from photo_realism_gate import check_render_file
     from ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
     from retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
+    from image_intelligence import analyze_target
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -181,7 +183,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r52"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r53"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4571,6 +4573,22 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["stage_started"] = now
 
     terminal_status = "error"
+    # R53 shadow mode: profile the target crop and record the advisory plan.
+    # Pure CPU (~0.1 s), never fails the job, changes no decision.
+    photo_headers: dict[str, str] = {}
+    try:
+        if not (isinstance(parsed, tuple) and len(parsed) == 7 and isinstance(parsed[6], dict)):
+            raise LookupError("no parsed request")
+        metadata_for_profile = parsed[6]
+        editors = (configured_editors() if getattr(server, "dynamic_editors", False)
+                   else getattr(server, "nim_editors", None)) or {}
+        photo_headers = analyze_target(
+            parsed[0], metadata_for_profile.get("faceBounds") or {}, metadata_for_profile.get("targetLandmarks"),
+            {"realism": bool(getattr(server, "realism", None)),
+             "flux": editors.get("retake-local/flux2-klein-4b") == 0},
+            str(metadata_for_profile.get("qualityDepth") or "standard"))
+    except Exception as error:  # analysis is advisory
+        photo_headers = {"X-Retake-Photo-Profile": f"v1;status=error:{type(error).__name__}"[:80]}
     try:
         job["status"] = "running"
         result, headers = run_ultra_search(
@@ -4592,7 +4610,8 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["result"] = result
         # R40: when the result was produced, so a report generated later (a
         # recovered result after an engine update) can say how old it is.
-        job["headers"] = {**headers, "X-Retake-Finished-At": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        job["headers"] = {**headers, **photo_headers,
+                          "X-Retake-Finished-At": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         job["step"] = job["total"]
         job["minimum_remaining_seconds"] = 0.0
         job["stage"] = done_stage
@@ -4747,7 +4766,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Pixel-Boost, X-Retake-Face-Enhancer, X-Retake-Identity-Weighted-Votes, "
             "X-Retake-Variation, X-Retake-Similarity, X-Retake-Similarity-Before, X-Retake-Real-Face, "
             "X-Retake-Edit-Mode, X-Retake-Portrait-Edit, X-Retake-Portrait-Provider, X-Retake-Portrait-References, "
-            "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Realism-Source, X-Retake-LoRA-Generated, X-Retake-Generic-Generated, X-Retake-LoRA-Visual-Passed, X-Retake-LoRA-Ranked, X-Retake-LoRA-Best-Cosine, X-Retake-Generic-Best-Cosine, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
+            "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Photo-Profile, X-Retake-Plan, X-Retake-Realism-Source, X-Retake-LoRA-Generated, X-Retake-Generic-Generated, X-Retake-LoRA-Visual-Passed, X-Retake-LoRA-Ranked, X-Retake-LoRA-Best-Cosine, X-Retake-Generic-Best-Cosine, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
             "X-Retake-Identity-Source, X-Retake-Texture-Source, "
             "X-Retake-Quality-Revision, X-Retake-Identity-Pixel-Scope, X-Retake-Finishing-Floor, X-Retake-Ultra, X-Retake-Ultra-Rounds, X-Retake-Ultra-Attempted, X-Retake-Ultra-Peak-Identity, X-Retake-Ultra-Winner, X-Retake-Ultra-Elapsed, "
             "X-Retake-Detail-Score, X-Retake-Detail-Regions, X-Retake-Regional-Edit, X-Retake-Input-Preparation, X-Retake-Lower-Texture, X-Retake-Reference-Appearance, X-Retake-Neck-Status, X-Retake-Neck-Pixels, X-Retake-Neck-Evidence, X-Retake-Rim-Cleanup, X-Retake-Rim-Stage, X-Retake-Rim-Fraction, X-Retake-Upper-Seam, X-Retake-Upper-Seam-Border-Gain, "

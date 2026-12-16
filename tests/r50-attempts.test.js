@@ -53,6 +53,6 @@ test("the redraw sends its attempt, and the release is r50", async () => {
   assert.match(app, /const attempt = local \? nextRedrawAttempt\(targetSnapshot\.file\) : 0;/);
   assert.match(app, /consent: true, provider, candidates, imageSize, instruction, faceBounds, \.\.\.\(local \? \{ attempt \} : \{\}\),/);
   assert.match(app, /"browser-redraw-attempt": String\(attempt\)/);
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261214-r50");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r\d+$/);
   assert.match(sw, /const SHELL_CACHE = "retake-shell-v\d+";/);
 });

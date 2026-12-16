@@ -404,8 +404,12 @@ class CachedPipelineTest(unittest.TestCase):
                 values.append(0.74)
         return values
 
-    def fake_realism(self, realism, final_output, target_path, bounds, centroid, temp_dir, landmarks=None):
-        """Two 'renders': the result with a visibly re-rendered face."""
+    def fake_realism(self, realism, final_output, target_path, bounds, centroid, temp_dir, landmarks=None,
+                     provenance=None):
+        """Two 'renders': the result with a visibly re-rendered face.
+
+        R52: like the worker, the first is marked generic, the second personal.
+        """
         self.realism_calls = getattr(self, "realism_calls", 0) + 1
         self.realism_input_name = final_output.name
         self.assertEqual(cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED).shape[2], 3)
@@ -419,6 +423,8 @@ class CachedPipelineTest(unittest.TestCase):
             path = temp_dir / f"realism-{index}.png"
             cv2.imwrite(str(path), render)
             paths.append(path)
+            if provenance is not None:
+                provenance[path] = "personal" if index == 2 else "generic"
         return paths
 
     def fake_facefusion(self, facefusion_dir, target_path, sources, output, model, boost, weight):
@@ -568,6 +574,10 @@ class CachedPipelineTest(unittest.TestCase):
         self.assertEqual(headers["X-Retake-Realism"], "on")
         self.assertEqual(headers["X-Retake-Similarity"], "0.7900", "the closer render is reported")
         self.assertEqual(self.scored[1], ["realism-1.png", "realism-2.png"])
+        # R52: the merged render (realism-2) was the personal-LoRA one.
+        self.assertEqual(headers["X-Retake-Realism-Source"], "personal")
+        self.assertEqual((headers["X-Retake-LoRA-Generated"], headers["X-Retake-Generic-Generated"]), ("1", "1"))
+        self.assertEqual(headers["X-Retake-LoRA-Best-Cosine"], "0.7900")
         # Its re-rendered face is in the result, and covered by the matte.
         self.assertTrue(np.all(self.last_result[250, 195, :3] == 60))
         self.assertEqual(int(self.last_result[250, 195, 3]), 255)
@@ -674,6 +684,9 @@ class CachedPipelineTest(unittest.TestCase):
         self.render_scores = [0.61, 0.70]
         headers = self.run_swap(0, [], realism={"python": Path("py"), "models": Path("m")})
         self.assertEqual(headers["X-Retake-Realism"], "off")
+        # R52: a LoRA render existed but none of its pixels were delivered.
+        self.assertEqual(headers["X-Retake-Realism-Source"], "none")
+        self.assertEqual(headers["X-Retake-LoRA-Generated"], "1")
         self.assertEqual(headers["X-Retake-Similarity"], "0.7400")
         self.assertFalse(np.all(self.last_result[250, 195, :3] == 60))
 

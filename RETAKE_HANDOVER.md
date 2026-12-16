@@ -65,5 +65,8 @@ Bkz. `RETAKE_PROGRESS.md` son bölüm. Açık işler ve engeller `RETAKE_MASTER_
 - 25 referans + 128 kafa/video karesi (Hosting'de 114; 14 IMG_54xx R51'den beri yayında değil)
   kullanıcının 13 Kasım kararıyla herkese açık repoda.
   Özel kasaya taşıma planı `RETAKE_SECURITY_AUDIT.md` §4'te; uygulanması onay ister.
-- Açık PR #153 (R33 dalı): yararlı kısmı (LoRA katkı kanıtı) güncel koda taşınacak (R52);
-  PR'ın kapatılması kullanıcıya bırakılır.
+- Açık PR #153 (R33 dalı): yararlı kısmı (LoRA katkı kanıtı) R52'de güncel koda taşındı.
+  Taşınmayan kısmı: FLUX başlatma/yeniden deneme sayaçları (`attempt_count`/`retry_count`) —
+  güncel `managed_flux2.managed_diagnostics()` bu alanları tutmuyor; R33 sonrası
+  `X-Retake-FLUX-Retry` ve `X-Retake-FLUX-Time` aynı ihtiyacı karşılıyor. PR'ın kapatılması
+  kullanıcıya bırakıldı.

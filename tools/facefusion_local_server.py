@@ -181,7 +181,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261214-r50"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r52"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -1306,7 +1306,7 @@ def choose_composite(
 REALISM_WORKER_TIMEOUT_SECONDS = 15 * 60
 
 
-def realism_checkpoint(output_dir):
+def realism_checkpoint(output_dir, provenance=None):
     checkpoint = output_dir / "checkpoint.json"
     try:
         if not checkpoint.is_file() or checkpoint.stat().st_size > 64 * 1024:
@@ -1316,7 +1316,7 @@ def realism_checkpoint(output_dir):
         return []
     if not isinstance(report, dict) or report.get("ok") is not True:
         return []
-    return validated_realism_outputs(report, output_dir)
+    return validated_realism_outputs(report, output_dir, provenance)
 
 
 def realism_input_key(probe, bounds, centroid, landmarks):
@@ -1356,11 +1356,14 @@ def run_realism(
     temp_dir: Path,
     landmarks: list[list[float]] | None = None,
     seed_base: int | None = None,
-    job_state: dict | None = None
+    job_state: dict | None = None,
+    provenance: dict | None = None
 ) -> list[Path]:
     """Render photographic versions of the face in the realism environment.
 
     Informative only: any failure returns [] and the FaceFusion result stays.
+    R52: when ``provenance`` is a dict it receives path -> "personal" /
+    "generic" for every validated output, as the worker reported it.
     """
     worker = Path(__file__).with_name("retake_realism_worker.py")
     identity_file = temp_dir / "retake-realism-identity.json"
@@ -1391,7 +1394,7 @@ def run_realism(
             check=False, **subprocess_options()
         )
     except subprocess.TimeoutExpired:
-        outputs = realism_checkpoint(output_dir)
+        outputs = realism_checkpoint(output_dir, provenance)
         if job_state is not None:
             job_state["timeouts"] += 1
             job_state["recovered"] += len(outputs)
@@ -1413,13 +1416,13 @@ def run_realism(
                 report = None
             break
     if not isinstance(report, dict) or completed.returncode != 0 or report.get("ok") is not True:
-        outputs = realism_checkpoint(output_dir)
+        outputs = realism_checkpoint(output_dir, provenance)
         if job_state is not None and not isinstance(report, dict):
             job_state["disabled"] = "crash"
             job_state["recovered"] += len(outputs)
         print(f"[Gerçekçilik] Süreç sonuç veremedi (kod {completed.returncode}); {len(outputs)} ara aday.", flush=True)
         return outputs
-    outputs = validated_realism_outputs(report, output_dir)
+    outputs = validated_realism_outputs(report, output_dir, provenance)
     print(
         f"[Gerçekçilik] {len(outputs)} sürüm üretildi ({report.get('device')}, "
         f"{'kişisel model' if report.get('personal') else 'genel model + kimlik'}, "
@@ -1429,8 +1432,13 @@ def run_realism(
     return outputs
 
 
-def validated_realism_outputs(report, output_dir):
-    """Accept only distinct PNG paths inside this job's own output folder."""
+def validated_realism_outputs(report, output_dir, provenance=None):
+    """Accept only distinct PNG paths inside this job's own output folder.
+
+    R52 (from PR #153): the worker marks each output ``personal`` (rendered
+    with the person's LoRA) or not. Only a strict boolean is recorded, and
+    only for an accepted path; anything else stays unknown.
+    """
     root = output_dir.resolve()
     rows = report.get("outputs") if isinstance(report, dict) else None
     if not isinstance(rows, list):
@@ -1445,9 +1453,40 @@ def validated_realism_outputs(report, output_dir):
             if path.parent != root or path.suffix.lower() != ".png" or not path.is_file() or path in output:
                 continue
             output.append(path)
+            if provenance is not None and type(item.get("personal")) is bool:
+                provenance[path] = "personal" if item["personal"] else "generic"
         except (OSError, ValueError, RuntimeError):
             continue
     return output
+
+
+REALISM_SOURCES = ("personal", "generic", "none", "unknown")
+
+
+def realism_provenance_headers(renders, acceptable, acceptable_scores, ranked, provenance, source):
+    """R52: measurable evidence of whether the personal LoRA took part.
+
+    Counts are per finalist; summarize_realism_attempts adds them up across an
+    Ultra search. ``source`` is the provenance of the render whose pixels were
+    actually merged into the delivered face ("none" if none was).
+    """
+    provenance = provenance if isinstance(provenance, dict) else {}
+
+    def best(kind):
+        values = [float(value) for path, value in zip(acceptable, acceptable_scores)
+                  if provenance.get(path) == kind and isinstance(value, (int, float))
+                  and not isinstance(value, bool) and math.isfinite(value) and -1 <= value <= 1]
+        return f"{max(values):.4f}" if values else ""
+
+    return {
+        "X-Retake-Realism-Source": source if source in REALISM_SOURCES else "unknown",
+        "X-Retake-LoRA-Generated": str(sum(provenance.get(path) == "personal" for path in renders)),
+        "X-Retake-Generic-Generated": str(sum(provenance.get(path) == "generic" for path in renders)),
+        "X-Retake-LoRA-Visual-Passed": str(sum(provenance.get(path) == "personal" for path in acceptable)),
+        "X-Retake-LoRA-Ranked": str(sum(provenance.get(path) == "personal" for path, _ in ranked)),
+        "X-Retake-LoRA-Best-Cosine": best("personal"),
+        "X-Retake-Generic-Best-Cosine": best("generic"),
+    }
 
 
 def head_fitted_landmarks(
@@ -2537,6 +2576,8 @@ def process_swap(
         allow_render = True
         realism_digest = ""
         render_landmarks = None
+        render_provenance: dict[Path, str] = {}
+        realism_source = "none"
         if centroid and verified_probe is not None:
             # Score-visible probe is immutable opaque RGB including untouched
             # original pixels. The editor must never see hidden matte RGB.
@@ -2564,6 +2605,7 @@ def process_swap(
                     options["seed_base"] = seed
                 if realism_job is not None:
                     options["job_state"] = realism_job
+                options["provenance"] = render_provenance
                 renders = run_realism(
                     realism, verified_probe, target_path, metadata["faceBounds"], centroid,
                     temp_dir, render_landmarks, **options
@@ -2614,6 +2656,7 @@ def process_swap(
                     verified_probe=visible_probes.get(merged_render)
                     used_realism=True
                     realism_status = "accepted"
+                    realism_source = render_provenance.get(render_path, "unknown")
                     advance_visual(merged_render)
                     break
                 else:
@@ -3358,6 +3401,9 @@ def process_swap(
             "X-Retake-Realism-Outputs": str(len(renders)),
             "X-Retake-Realism-Merge-Attempts": str(realism_merge_attempts),
             "X-Retake-Realism-Input": realism_digest,
+            **realism_provenance_headers(renders, acceptable_renders, acceptable_scores,
+                                         realism_ranked, render_provenance,
+                                         realism_source if used_realism else "none"),
         }
         print(
             "İşlem tamamlandı: AlphaFace kimlik geçişi + UniFace yüksek frekanslı alt yüz detay "
@@ -3491,8 +3537,26 @@ def summarize_realism_attempts(winner, configured, reports):
                 continue
         return str(result)
     used = winner.get("X-Retake-Realism") == "on"
+
+    def peak(key):
+        values = []
+        for row in reports:
+            try:
+                value = float(row.get(key, ""))
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value) and -1 <= value <= 1:
+                values.append(value)
+        return f"{max(values):.4f}" if values else ""
+
+    source = winner.get("X-Retake-Realism-Source", "unknown")
     return {
         "X-Retake-Realism": "on" if used else "off",
+        "X-Retake-Realism-Source": (source if source in REALISM_SOURCES else "unknown") if used else "none",
+        **{key: total(key) for key in ("X-Retake-LoRA-Generated", "X-Retake-Generic-Generated",
+                                       "X-Retake-LoRA-Visual-Passed", "X-Retake-LoRA-Ranked")},
+        "X-Retake-LoRA-Best-Cosine": peak("X-Retake-LoRA-Best-Cosine"),
+        "X-Retake-Generic-Best-Cosine": peak("X-Retake-Generic-Best-Cosine"),
         "X-Retake-Realism-Status": "accepted" if used else ("local-winner" if reports else "not-attempted"),
         "X-Retake-Realism-Finalist-Statuses": ",".join(statuses),
         "X-Retake-Realism-Outputs": total("X-Retake-Realism-Outputs"),
@@ -4683,7 +4747,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Pixel-Boost, X-Retake-Face-Enhancer, X-Retake-Identity-Weighted-Votes, "
             "X-Retake-Variation, X-Retake-Similarity, X-Retake-Similarity-Before, X-Retake-Real-Face, "
             "X-Retake-Edit-Mode, X-Retake-Portrait-Edit, X-Retake-Portrait-Provider, X-Retake-Portrait-References, "
-            "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
+            "X-Retake-Realism, X-Retake-Realism-Status, X-Retake-Realism-Finalist-Statuses, X-Retake-Realism-Outputs, X-Retake-Realism-Merge-Attempts, X-Retake-Realism-Source, X-Retake-LoRA-Generated, X-Retake-Generic-Generated, X-Retake-LoRA-Visual-Passed, X-Retake-LoRA-Ranked, X-Retake-LoRA-Best-Cosine, X-Retake-Generic-Best-Cosine, X-Retake-Compositing, X-Retake-Alpha-Transport, X-Retake-Identity-Selection, "
             "X-Retake-Identity-Source, X-Retake-Texture-Source, "
             "X-Retake-Quality-Revision, X-Retake-Identity-Pixel-Scope, X-Retake-Finishing-Floor, X-Retake-Ultra, X-Retake-Ultra-Rounds, X-Retake-Ultra-Attempted, X-Retake-Ultra-Peak-Identity, X-Retake-Ultra-Winner, X-Retake-Ultra-Elapsed, "
             "X-Retake-Detail-Score, X-Retake-Detail-Regions, X-Retake-Regional-Edit, X-Retake-Input-Preparation, X-Retake-Lower-Texture, X-Retake-Reference-Appearance, X-Retake-Neck-Status, X-Retake-Neck-Pixels, X-Retake-Neck-Evidence, X-Retake-Rim-Cleanup, X-Retake-Rim-Stage, X-Retake-Rim-Fraction, X-Retake-Upper-Seam, X-Retake-Upper-Seam-Border-Gain, "

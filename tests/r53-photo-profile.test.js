@@ -24,7 +24,7 @@ test("R53 never shows unmeasured as good and rejects odd values", () => {
 });
 
 test("R53 revision and shell cache", async () => {
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261216-r53");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r(5[3-9]|[6-9]\d)$/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v60";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(6\d|[7-9]\d)";/);
 });

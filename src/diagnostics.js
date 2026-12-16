@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r53";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r54";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -171,7 +171,7 @@ export function describeStepBudget(headers) {
     const choice = {
       kept: "en yakın aday kullanıldı",
       "next-candidate": "en yakın aday başı büyüttüğü için sonraki uygun aday kullanıldı",
-      unmeasured: "baş ölçülemedi; ölçülemeyen aday kullanıldı",
+      unmeasured: "hiçbir adayda baş ölçülemedi; yeniden çizim uygulanmadı",
       "head-size": "hiçbir adayda baş boyutu korunmadı; yeniden çizim uygulanmadı"
     }[headers["browser-redraw-choice"]] || "";
     const scales = String(headers["browser-redraw-scales"] || "").split(",")
@@ -180,6 +180,10 @@ export function describeStepBudget(headers) {
     lines.push(`Baş boyutu (yeniden çizim): ${describeHeadScale(headScale)} (oran ${headScale.toFixed(2).replace(".", ",")}; izin verilen 0,85–1,15)` +
       (choice ? ` · ${choice}` : "") + (scales.length > 1 ? ` · aday oranları sırayla ${scales.join(" · ")}` : "") +
       describeRedrawIdentities(headers) + ".");
+  } else if (headers["browser-redraw-choice"] === "unmeasured" && headers["browser-chain"] === "redraw-polish") {
+    // Before R54 an unmeasured redraw head was polished; say so in old reports.
+    lines.push("Baş boyutu (yeniden çizim): kullanılan adayda baş ölçülemedi (R54 öncesi sürüm ölçülmeyen başı kabul ediyordu; " +
+      "baş büyümüş olabilir, sonucu kontrol et).");
   }
   const attempt = describeRedrawAttempt(headers["browser-redraw-attempt"]);
   if (attempt) lines.push(attempt);

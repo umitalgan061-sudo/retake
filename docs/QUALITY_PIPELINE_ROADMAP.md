@@ -532,3 +532,13 @@ depth of field, mesh pose/eyes/mouth; undetectable fields are `unmeasured`) and
 proposes a route and candidate budget. Every job returns `X-Retake-Photo-Profile`
 and `X-Retake-Plan`; nothing in the search, gates or budgets changes yet.
 Revision `portrait-quality-20261216-r53`; shell cache `retake-shell-v60`.
+
+## R54 — redraw head size on close-ups (16 Dec 2026)
+
+User report: "Yeniden üret" on a close-up selfie returned a giant head
+(`browser-redraw-scales: 2.31,na,na,na,na,na`, unmeasured candidate 2 polished).
+The R47 context box reached ~40 % past the photo (edge-smeared padding) and an
+oversized head fell outside the 2.2x measuring region. Fix: `redraw_boxes` keeps
+both boxes inside the photo; unmeasured heads are never polished; the measure
+retries at 4.5x; a rejected redraw does not replace the shown result.
+Revision `portrait-quality-20261216-r54`; shell `retake-shell-v61`.

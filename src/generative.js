@@ -122,18 +122,23 @@ export function redrawHeadScale(source, delivered) {
 
 /**
  * Which redraw candidate goes on to the identity pass. Candidates arrive best
- * identity first; the first whose head size is kept wins. Unmeasured heads are
- * used only when no candidate was measured within the limits; if every
- * candidate was measured too large or too small, none is polished.
+ * identity first; the first whose head size was measured within the limits
+ * wins. R54: an unmeasured head is never polished. 16 Dec selfie: candidate 1
+ * was measured 2.31x, the other five could not be measured (the oversized
+ * face fell outside the search region) and the unmeasured candidate 2 was
+ * polished — a giant head. A face that cannot be found where the head was is
+ * itself evidence that the head moved or grew.
  */
 export function chooseRedrawCandidate(candidates = [], limits = REDRAW_HEAD_SCALE) {
   const scales = candidates.map((candidate) => (Number.isFinite(candidate?.scale) ? candidate.scale : null));
   const within = scales.findIndex((scale) => scale !== null && scale >= limits.min && scale <= limits.max);
   if (within >= 0) return { index: within, status: within === 0 ? "kept" : "next-candidate", scales };
-  const unmeasured = scales.findIndex((scale) => scale === null);
-  if (unmeasured >= 0) return { index: unmeasured, status: "unmeasured", scales };
+  if (scales.length && scales.every((scale) => scale === null)) return { index: null, status: "unmeasured", scales };
   return { index: null, status: "head-size", scales };
 }
+
+/** R54: the wider searches used to find a redrawn head (2.2x is the usual region). */
+export const REDRAW_SEARCH_FACTORS = Object.freeze([2.2, 4.5]);
 
 /**
  * R50: which redraw of this photo this is. The local redraw used the same

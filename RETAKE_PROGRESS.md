@@ -218,7 +218,7 @@ doğallık 91,8 (kenar 79). Sonuçlar:
 | --- | --- |
 | Kimlik / öncelik | B-1 / P0 |
 | Bağımlılık | R55 (rapor biçimi, benchmark aracı) |
-| Durum | kod + test tamam; PR ve yayın aşağıda |
+| Durum | kod + test tamam; PR #185 |
 | Test | `tests/test_r56_job_telemetry.py` (sahte saat, sahte `nvidia-smi` çıktısı, hata → ölçülmedi, motor işine bağlantı, benchmark okuma), `tests/r56-telemetry.test.js` (rapor satırları, biçim dışı değerin reddi) |
 | GPU durumu | **ölçülmedi**: gerçek GPU işinde ilk değerler kullanıcının R56 raporuyla gelecek |
 | Güvenlik | başlıklarda kişisel veri yok: aşama adları, saniyeler, GPU model adı (güvenli karakterler), MB değerleri |

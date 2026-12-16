@@ -83,7 +83,7 @@ SCALAR_METRICS: dict[str, tuple[str, Callable[[str], Any]]] = {
     "browser_redraw_head_scale": ("browser-redraw-head-scale", lambda value: _number(value, 0.0, 20.0)),
 }
 HIGHER_IS_BETTER = {"identity_cosine": True, "identity_relative": True, "naturalness": True,
-                    "elapsed_seconds": False, "redraw_seconds": False, "peak_vram_mb": False,
+                    "elapsed_seconds": False, "redraw_seconds": False, "peak_vram_mb": False, "engine_seconds": False,
                     "peak_ram_mb": False}
 
 
@@ -110,6 +110,18 @@ def parse_report(text: str) -> dict[str, str]:
     return fields
 
 
+def _field(header: str, key: str) -> str:
+    """One ``key=value`` field of an R56 ``v1;…`` telemetry header ("" when absent)."""
+    parts = str(header).split(";")
+    if not parts or parts[0] != "v1":
+        return ""
+    for part in parts[1:]:
+        name, sep, value = part.partition("=")
+        if sep and name == key:
+            return value
+    return ""
+
+
 def build_record(report: str, case: str, category: str, *, peak_vram_mb: float | None = None,
                  peak_ram_mb: float | None = None, recorded_at: float | None = None) -> dict[str, Any]:
     if not CASE_ID.match(case or ""):
@@ -130,9 +142,13 @@ def build_record(report: str, case: str, category: str, *, peak_vram_mb: float |
         metrics["check_" + name] = value
     metrics["redraw_engine_scales"] = _scales(fields.get("x-retake-redraw-engine-scales", ""))
     metrics["browser_redraw_scales"] = _scales(fields.get("browser-redraw-scales", ""))
-    # Not reported by the engine yet (Package B): only a user measurement counts.
-    metrics["peak_vram_mb"] = _number(peak_vram_mb, 0.0, 1_000_000.0) if peak_vram_mb is not None else None
-    metrics["peak_ram_mb"] = _number(peak_ram_mb, 0.0, 10_000_000.0) if peak_ram_mb is not None else None
+    # R56: the engine reports device-wide peaks; a value the user measured wins.
+    resources = fields.get("x-retake-resources", "")
+    reported_vram = _number(_field(resources, "vram_peak"), 0.0, 1_000_000.0)
+    reported_ram = _number(_field(resources, "ram_peak"), 0.0, 10_000_000.0)
+    metrics["peak_vram_mb"] = (_number(peak_vram_mb, 0.0, 1_000_000.0) if peak_vram_mb is not None else reported_vram)
+    metrics["peak_ram_mb"] = (_number(peak_ram_mb, 0.0, 10_000_000.0) if peak_ram_mb is not None else reported_ram)
+    metrics["engine_seconds"] = _number(_field(fields.get("x-retake-stage-timing", ""), "total"), 0.0, 86400.0)
     depth = fields.get("@depth", "")
     engine = fields.get("@engine", "")
     return {
@@ -180,7 +196,7 @@ def compare(runs: list[dict[str, Any]], baseline: str, candidate: str) -> str:
     if not cases:
         return "\n".join(lines + ["Bu iki sürüm için kayıt yok."])
     metrics = ("identity_cosine", "identity_relative", "naturalness", "elapsed_seconds",
-               "redraw_seconds", "redraw_output_aspect", "peak_vram_mb", "peak_ram_mb")
+               "redraw_seconds", "redraw_output_aspect", "engine_seconds", "peak_vram_mb", "peak_ram_mb")
     for category, case in cases:
         side = {revision: [run for run in runs if run["case"] == case and run["revision"] == revision]
                 for revision in (baseline, candidate)}

@@ -53,8 +53,11 @@ cd C:\AI\retake
 python tools\quality_benchmark.py add --report C:\RetakePrivate\benchmark\rapor.txt --case selfie-16dec --category close-selfie --runs C:\RetakePrivate\benchmark\runs.jsonl
 ```
 
-Tepe VRAM'i `nvidia-smi --query-gpu=memory.used --format=csv -lms 500` ile ölçtüysen
-`--peak-vram-mb 14100` ekle (motor bunu henüz raporlamıyor; Paket B).
+R56'dan itibaren motor raporu `x-retake-stage-timing` (aşama süreleri, toplam) ve
+`x-retake-resources` (cihaz geneli tepe VRAM ve sistem RAM) satırlarını içerir; araç
+bunları `engine_seconds`, `peak_vram_mb`, `peak_ram_mb` olarak kaydeder. Raporda yoksa
+değer `null` (ölçülmedi) kalır. Kendin `nvidia-smi` ile ölçtüysen
+`--peak-vram-mb 14100` raporun değerinin yerine geçer.
 
 İki sürümü karşılaştırma:
 

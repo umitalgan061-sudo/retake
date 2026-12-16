@@ -121,6 +121,23 @@ class ResourceSamplerTest(unittest.TestCase):
         self.assertLessEqual(used, total)
 
 
+class BenchmarkReadsTelemetryTest(unittest.TestCase):
+    def test_engine_peaks_and_seconds_are_recorded_and_user_values_win(self):
+        from tools import quality_benchmark as qb
+        from tests.test_r55_quality_benchmark import REPORT
+        report = REPORT.replace("x-retake-skin-tone: redder\n",
+                                "x-retake-stage-timing: v1;identity=182.4x6;queue=0.0;total=643.1\n"
+                                "x-retake-resources: v1;gpu=RTX;vram_total=12282;vram_peak=11020;ram_total=32000;"
+                                "ram_peak=21000;samples=9;interval=2\n")
+        metrics = qb.build_record(report, "sofa-16dec", "small-face", recorded_at=0)["metrics"]
+        self.assertEqual((metrics["engine_seconds"], metrics["peak_vram_mb"], metrics["peak_ram_mb"]),
+                         (643.1, 11020.0, 21000.0))
+        mine = qb.build_record(report, "sofa-16dec", "small-face", peak_vram_mb=9000, recorded_at=0)["metrics"]
+        self.assertEqual(mine["peak_vram_mb"], 9000.0)
+        unmeasured = report.replace("vram_peak=11020;", "")
+        self.assertIsNone(qb.build_record(unmeasured, "sofa-16dec", "small-face", recorded_at=0)["metrics"]["peak_vram_mb"])
+
+
 class EngineWiringTest(unittest.TestCase):
     def test_a_failing_sampler_never_breaks_the_job_headers(self):
         class Broken:

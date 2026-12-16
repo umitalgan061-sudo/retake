@@ -210,3 +210,36 @@ doğallık 91,8 (kenar 79). Sonuçlar:
 - `tools/history_location_audit.py`: geçmişteki GPS'li blob'ları salt okunur listeler;
   plan yalnız metin. 16 Aralık: 199 blob, 14 konumlu, HEAD'de 0.
 - Testler: `tests/test_r55_quality_benchmark.py` (8), `tests/test_r55_history_audit.py` (2).
+- Birleşti: PR #184 (`a22b9d9`).
+
+## R56 — aşama süreleri ve kaynak ölçümü, yalnız rapor (Paket B, ilk adım)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | B-1 / P0 |
+| Bağımlılık | R55 (rapor biçimi, benchmark aracı) |
+| Durum | kod + test tamam; PR ve yayın aşağıda |
+| Test | `tests/test_r56_job_telemetry.py` (sahte saat, sahte `nvidia-smi` çıktısı, hata → ölçülmedi, motor işine bağlantı, benchmark okuma), `tests/r56-telemetry.test.js` (rapor satırları, biçim dışı değerin reddi) |
+| GPU durumu | **ölçülmedi**: gerçek GPU işinde ilk değerler kullanıcının R56 raporuyla gelecek |
+| Güvenlik | başlıklarda kişisel veri yok: aşama adları, saniyeler, GPU model adı (güvenli karakterler), MB değerleri |
+| Performans etkisi | ölçülmedi; tasarım gereği 2 sn'de bir `nvidia-smi` (5 sn zaman aşımı, Windows'ta pencere açmadan); `RETAKE_RESOURCE_SAMPLING=0` ile kapatılabilir |
+| Karar etkisi | yok (yalnız rapor); hata işi bozmaz, `unmeasured` yazar |
+
+- `tools/job_telemetry.py`: `StageClock` (aşama başına duvar saati süresi ve giriş
+  sayısı, işe başlama beklemesi, toplam) ve `ResourceSampler` (arka plan iş parçacığı:
+  `nvidia-smi` ile cihaz geneli VRAM ve GPU kullanımı, sistem RAM; tepe ve ortalama).
+- Yeni başlıklar: `X-Retake-Stage-Timing: v1;identity=182.4x6;…;queue=0.0;total=643.1`,
+  `X-Retake-Resources: v1;gpu=…;vram_total;vram_peak;vram_mean;util_mean;ram_total;ram_peak;samples;interval`
+  veya `vram=unmeasured:<neden>`. Takas ve yeniden çizim işlerine eklendi; CORS'ta açık.
+- Tanı raporu iki Türkçe satır ekler: "Aşama süreleri (motor ölçümü): …" ve
+  "Kaynaklar (cihaz geneli, iş süresince, n örnek): …".
+- Ölçülmeyenler, açıkça: model yükleme süresi aşama alt sürecinin içinde, ayrı
+  ölçülmedi; VRAM işlem bazında değil cihaz genelidir (başka programlar da sayılır);
+  RAM sistem genelidir. Yoğun kuyruk yok (motor meşgulken iş reddedilir), bu yüzden
+  "bekleme" yalnız istekten işçinin başlamasına kadar geçen süredir.
+- `tools/quality_benchmark.py` bu başlıkları okur (`engine_seconds`, `peak_vram_mb`,
+  `peak_ram_mb`); kullanıcının kendi ölçümü verilirse o geçerlidir.
+- Sürüm: `portrait-quality-20261216-r56`, kabuk `retake-shell-v63`.
+- Paket B'nin kalanı (sonraki adımlar): GPU zamanlayıcı/OOM kurtarma, erken durdurma
+  (gölge), Fast/Standard/Ultra/Max eğrileri. Hepsi R56 ölçümlerini bekler; ölçümsüz
+  hız iddiası yok.

@@ -76,7 +76,15 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_FILES = (".env", "functions/.env", ".dev.vars")
 # Fixed words for the diagnostics header; never a provider message.
 ERROR_CLASSES = ("auth", "quota", "bad-request", "server", "timeout", "network", "safety",
-                 "no-image", "invalid-image", "too-large", "error")
+                 "no-image", "invalid-image", "too-large", "head-size", "error")
+
+# R55: the engine's own head-size check of a local redraw — a second line of
+# defence behind the browser's R46/R54 check, so an older site version can not
+# polish an oversized head either. Same limits as src/generative.js
+# REDRAW_HEAD_SCALE; the face is searched in a 4.5x region (R54).
+REDRAW_HEAD_SCALE = (0.85, 1.15)
+HEAD_SEARCH_FACTOR = 4.5
+HEAD_CENTRE_TOLERANCE = 0.6     # face heights the found face may sit from the chosen face
 
 PROMPT = (
     "Image 1 is the scene. The other images are reference photographs of one real person. "
@@ -555,8 +563,13 @@ def redraw_seeds(count: int, attempt: int = 0) -> list[int]:
 
 def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mapping[str, float], count: int,
                    prompt: str, request: Callable[..., Any] | None = None, limit: int | None = None,
-                   attempt: int = 0) -> list[bytes]:
-    """One FLUX.2 klein load on this computer, `count` seeds; returns full-photo PNGs."""
+                   attempt: int = 0, report: dict[str, Any] | None = None) -> list[bytes]:
+    """One FLUX.2 klein load on this computer, `count` seeds; returns full-photo PNGs.
+
+    R55: ``report`` (a dict) receives ``output_aspect``, the largest relative
+    difference between the aspect ratio FLUX returned and the one it was sent.
+    head_patch stretches the output onto the context box, so a different
+    aspect would change the head's proportions (R54 hypothesis 3)."""
     from PIL import Image
     if request is None or limit is None:
         try:
@@ -602,17 +615,99 @@ def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mappi
     if not isinstance(rows, list) or len(rows) != count:
         raise GenerativeError("no-image", "Yerel FLUX görsel döndürmedi.")
     outputs = []
+    aspect_error = 0.0
     for row in rows:
         try:
             raw = base64.b64decode(row["b64_json"], validate=True)
             with Image.open(io.BytesIO(raw)) as opened:
+                aspect_error = max(aspect_error, aspect_difference(sent.size, opened.size))
                 composite = composite_region(scene, head_patch(opened, context, box), box)
         except Exception as error:
             raise GenerativeError("invalid-image", "Yerel FLUX çıktısı okunamadı.") from error
         buffer = io.BytesIO()
         composite.save(buffer, "PNG")
         outputs.append(buffer.getvalue())
+    if report is not None:
+        report["output_aspect"] = round(aspect_error, 4)
     return outputs
+
+
+def aspect_difference(sent: tuple[int, int], returned: tuple[int, int]) -> float:
+    """|returned aspect / sent aspect - 1|; 0 for the same shape."""
+    try:
+        ratio = (returned[0] / returned[1]) / (sent[0] / sent[1])
+    except (TypeError, ZeroDivisionError, IndexError):
+        return 0.0
+    return abs(ratio - 1.0) if math.isfinite(ratio) else 0.0
+
+
+# --- R55: engine-side head-size gate ---------------------------------------
+
+def head_search_box(width: int, height: int, bounds: Mapping[str, float],
+                    factor: float = HEAD_SEARCH_FACTOR) -> tuple[int, int, int, int] | None:
+    """Square region around the chosen face (factor x its larger side), inside
+    the photo; the same region is cut from the scene and from every candidate."""
+    try:
+        x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (x, y, w, h)) or w <= 0 or h <= 0:
+        return None
+    cx, cy, side = x + w / 2, y + h / 2, max(w, h) * factor
+    box = (max(0, round(cx - side / 2)), max(0, round(cy - side / 2)),
+           min(width, round(cx + side / 2)), min(height, round(cy + side / 2)))
+    return box if box[2] - box[0] >= 32 and box[3] - box[1] >= 32 else None
+
+
+def head_scales(source: list[float] | None, found: list[list[float] | None],
+                bounds: Mapping[str, float], crop: tuple[int, int, int, int]) -> tuple[str, list[float | None]]:
+    """(status, scale per candidate). Face height (forehead to chin) is the
+    scale measure, as in the browser. A face found away from the chosen face
+    (another person in a group photo) is not the head and counts as unmeasured.
+    status: "measured", or "unmeasured:<reason>" when the photo's own face
+    could not be measured — then nothing is judged."""
+    def centre_ok(box: list[float], reference: tuple[float, float], height: float) -> bool:
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        return math.hypot(cx - reference[0], cy - reference[1]) <= HEAD_CENTRE_TOLERANCE * height
+    try:
+        x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    except (KeyError, TypeError, ValueError):
+        return "unmeasured:no-bounds", [None] * len(found)
+    chosen = (x + w / 2 - crop[0], y + h / 2 - crop[1])
+    if source is None:
+        return "unmeasured:photo-face", [None] * len(found)
+    source_height = source[3] - source[1]
+    if source_height < 16 or not centre_ok(source, chosen, max(h, source_height)):
+        return "unmeasured:photo-face", [None] * len(found)
+    origin = ((source[0] + source[2]) / 2, (source[1] + source[3]) / 2)
+    scales: list[float | None] = []
+    for box in found:
+        if box is None or not centre_ok(box, origin, source_height):
+            scales.append(None)
+        else:
+            scales.append(round((box[3] - box[1]) / source_height, 3))
+    return "measured", scales
+
+
+def head_gate(status: str, scales: list[float | None],
+              limits: tuple[float, float] = REDRAW_HEAD_SCALE) -> tuple[list[int], dict[str, int]]:
+    """Indices that may go on. With a measured photo face, a candidate passes
+    only with a measured head inside the limits (unmeasured is not good:
+    16 Dec, the unmeasured candidate was the giant head). When the photo's own
+    face was not measured nothing is judged and every candidate goes on, to the
+    browser's own check."""
+    if status != "measured":
+        return list(range(len(scales))), {"unmeasured": len(scales)}
+    keep = [index for index, scale in enumerate(scales)
+            if scale is not None and limits[0] <= scale <= limits[1]]
+    counts = {"passed": len(keep),
+              "rejected": sum(1 for scale in scales if scale is not None and not limits[0] <= scale <= limits[1]),
+              "unmeasured": sum(1 for scale in scales if scale is None)}
+    return keep, counts
+
+
+def format_head_scales(scales: list[float | None]) -> str:
+    return ",".join("na" if scale is None else f"{scale:.2f}" for scale in scales)
 
 
 def decode_generated(raw: bytes) -> tuple[bytes, tuple[int, int]]:
@@ -692,7 +787,8 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
                         call: Callable[[bytes, list[bytes], str, str, str], bytes] | None = None,
                         local_call: Callable[..., list[bytes]] | None = None,
                         release_gpu: Callable[[], None] = lambda: None,
-                        workers: int = 3) -> GenerativeResult:
+                        workers: int = 3,
+                        measure_faces: Callable[[list[float], list[Path]], Any] | None = None) -> GenerativeResult:
     from concurrent.futures import ThreadPoolExecutor
 
     count = int(request["candidates"])
@@ -744,6 +840,7 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
     errors: list[str] = []
     images: list[bytes] = []
     finished = 0
+    local_report: dict[str, Any] = {}
 
     def one(_index: int) -> bytes:
         return call(scene_jpeg, references, prompt, aspect, size)
@@ -754,7 +851,9 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         local = local_call or generate_local
         release_gpu()  # the ArcFace scorer must not hold VRAM FLUX needs
         attempt = int(request.get("attempt") or 0)
-        extra = {"attempt": attempt} if attempt else {}
+        extra: dict[str, Any] = {"attempt": attempt} if attempt else {}
+        if local_call is None:
+            extra["report"] = local_report
         for png in local(scene_jpeg, list(request["generative_references"]), bounds, count, prompt, **extra):
             images.append(decode_generated(png)[0])
         progress(1 + count, f"yerel · {count} aday tamamlandı")
@@ -787,6 +886,38 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
     order = rank_candidates(scores)
     if all(scores[index] is None for index in order):
         raise RuntimeError("Üretilen adayların hiçbirinde yüz doğrulanamadı.")
+    gate_headers: dict[str, str] = {}
+    if config.provider == "local":
+        gate_status, ranked_scales = "unmeasured:no-measure", [None] * len(order)
+        crop = head_search_box(scene_w, scene_h, bounds)
+        if crop is None:
+            gate_status = "unmeasured:no-bounds"
+        elif measure_faces is not None:
+            probes = []
+            for index, png in [(-1, None), *[(i, images[i]) for i in order]]:
+                path = temp_dir / ("head-photo.png" if index < 0 else f"head-candidate-{index + 1}.png")
+                with Image.open(scene_path if png is None else io.BytesIO(png)) as image:
+                    image.convert("RGB").crop(crop).save(path, "PNG")
+                probes.append(path)
+            try:
+                answer = measure_faces(centroid, probes)
+            except Exception:  # a measuring problem must not fail the redraw itself
+                answer = None
+            if answer is not None and len(answer) == 2 and len(answer[1]) == len(probes):
+                boxes = list(answer[1])
+                gate_status, ranked_scales = head_scales(boxes[0], boxes[1:], bounds, crop)
+        keep, counts = head_gate(gate_status, ranked_scales)
+        gate_headers = {
+            "X-Retake-Redraw-Engine-Scales": format_head_scales(ranked_scales),
+            "X-Retake-Redraw-Engine-Gate": (gate_status if gate_status != "measured" else "measured")
+            + ";" + ",".join(f"{name}:{value}" for name, value in counts.items()),
+            "X-Retake-Redraw-Output-Aspect": (f"{local_report['output_aspect']:.4f}"
+                                              if isinstance(local_report.get("output_aspect"), float) else ""),
+        }
+        if not keep:
+            raise GenerativeError("head-size", "Yeniden çizilen adayların hiçbirinde baş fotoğraf ölçeğinde değildi; "
+                                  "ekrandaki sonuç korunuyor.")
+        order = [order[index] for index in keep]
     best = order[0]
     level = report.get("photo_level_similarity")
     price = price_per_image(config.provider, config.model, size)
@@ -795,7 +926,7 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         "X-Retake-Generative-Provider": config.provider,
         "X-Retake-Generative-Model": config.model,
         "X-Retake-Generative-Requested": str(count),
-        "X-Retake-Generative-Delivered": str(len(images)),
+        "X-Retake-Generative-Delivered": str(len(order)),
         "X-Retake-Generative-Scores": format_scores([scores[index] for index in order]),
         "X-Retake-Generative-Errors": format_errors(errors),
         "X-Retake-Generative-References": str(len(references)),
@@ -811,5 +942,6 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         "X-Retake-Identity-Photo-Level": "" if level is None else str(level),
         "X-Retake-Identity-Median-Similarity": str(report.get("median_similarity", "")),
         "X-Retake-Identity-Pixel-Scope": "generated-full-image",
+        **gate_headers,
     }
     return GenerativeResult(images[best], headers, [(images[index], scores[index]) for index in order])

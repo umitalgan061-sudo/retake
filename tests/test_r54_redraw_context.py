@@ -69,7 +69,7 @@ class RedrawBoxesTest(unittest.TestCase):
             self.assertEqual(image.size, PHOTO)
 
     def test_revision(self):
-        self.assertEqual(server.QUALITY_PIPELINE_REVISION, "portrait-quality-20261216-r54")
+        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-\d{8}-r(5[4-9]|[6-9]\d)$")
 
 
 if __name__ == "__main__":

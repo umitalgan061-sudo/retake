@@ -23,6 +23,7 @@ bilgisayarı ve iOS cihazı **yoktu**; o sınıflar burada yeniden ölçülmedi.
 | Kişisel LoRA deneme modu (R32) | Bağımsız (eğitimde kullanılmamış) doğrulama fotoğrafı yok; `personal_model_independently_validated=false` |
 | `paired_quality_gate.py` eşli kapı | 8–32 bağımsız vaka seti hiç oluşturulmadı |
 | R52 LoRA katkı kanıtı başlıkları (#153'ten taşındı) | Birim + sahte motor testli; gerçek işte değerleri henüz görülmedi |
+| R54/R55 yeniden çizim baş ölçeği (tarayıcı + motor kapısı) | Birim + sahte motor testli; gerçek FLUX adaylarında ölçülmedi (kullanıcı raporu bekleniyor) |
 | R53 fotoğraf analiz profili ve işlem planı (gölge mod) | Sentetik görüntülerde ölçer yönleri testli; gerçek fotoğraflarda yalnız değer aralığı kontrolü; gerçek işlerle kalibrasyon yok |
 | Otomatik güncelleme geri alma yolu | Birim testli; PC'de gerçek geri alma olayı raporlanmadı |
 

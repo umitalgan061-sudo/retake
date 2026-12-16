@@ -52,10 +52,10 @@ import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   EDIT_METHODS, chooseEditRoute, describeEditRoute,
-  REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
+  REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt
 } from "./src/generative.js";
-import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
+import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
 import {
   bestResultIndex,
@@ -374,11 +374,14 @@ function updateGenerativeAvailability(enabled, hasTarget) {
   // R43: when the current face-swap result hit the swapper's limit, say so here.
   const advice = state.result && !state.result.generative
     ? recommendNextStep(state.result.diagnostics || {}, { generative: info }) : "";
+  // R55: on a close, frontal face say why redraw is not the next step.
+  const caution = !advice && state.result && !state.result.generative
+    ? redrawCaution(state.result.diagnostics || {}, { generative: info }) : "";
   elements.generativeRow.classList.toggle("is-recommended", Boolean(advice) && providers.length > 0);
   elements.generativeNote.textContent = !providers.length
     ? "Ücretsiz yeniden çizim için bu bilgisayarda yerel FLUX.2 Klein gerekli (tools\\setup_retake_flux2.ps1). İstersen ücretli Gemini de eklenebilir (tools\\setup_retake_gemini.ps1)."
     : !hasTarget ? "Önce hedef fotoğrafı ve yüzü seç."
-    : advice ? advice.replace(/^Önerilen sonraki adım: /, "Önerilen: ") : "";
+    : advice ? advice.replace(/^Önerilen sonraki adım: /, "Önerilen: ") : caution;
 }
 
 function updateSwapAvailability() {
@@ -2907,6 +2910,8 @@ async function runGenerativeEdit(options = {}) {
 // R42: the redrawn head brings hair, ears, neck and light; Retake's identity
 // pass then makes the face the person's own. The chain is the person's choice.
 async function polishRegenerated(blob, redrawDiagnostics = null) {
+  const saved = snapshotShownResults(state.results, state.result, state.target, state.selectedFaceIndex);
+  let outcome = null;
   state.chainPending = true;
   try {
     await setTargetPhoto(new File([blob], "retake-yeniden-cizim-" + Date.now() + ".png", { type: "image/png" }));
@@ -2921,7 +2926,29 @@ async function polishRegenerated(blob, redrawDiagnostics = null) {
     // (R40 keeps small edits when the redraw already matches the person).
     const run = runFaceFusionEdit({ automatic: true, depth: "standard", chain: "redraw-polish", redrawDiagnostics });
     state.chainPending = false;
-    await run;
+    outcome = await run;
+  } finally {
+    state.chainPending = false;
+  }
+  if (needsChainRestore(saved, outcome, state.result)) await restoreShownResults(saved);
+}
+
+// R55: a failed identity pass must not cost the person the photo and results on screen.
+async function restoreShownResults(saved) {
+  state.chainPending = true;
+  try {
+    await setTargetPhoto(saved.file);
+    state.autoRunTargetToken = state.targetLoadToken;
+    if (state.target?.file !== saved.file) return;
+    if (Number.isInteger(saved.faceIndex) && state.target.faces[saved.faceIndex]) {
+      state.selectedFaceIndex = saved.faceIndex;
+      drawTargetPreview();
+      renderFaceChips();
+    }
+    state.results = saved.items.map((item) => ({ ...item, url: createObjectURL(item.blob) }));
+    selectResult(saved.shownIndex);
+    updateSwapAvailability();
+    showToast("Kimlik pekiştirme tamamlanamadı; önceki fotoğraf ve sonuçlar geri yüklendi.");
   } finally {
     state.chainPending = false;
   }

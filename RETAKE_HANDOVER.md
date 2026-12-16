@@ -1,6 +1,6 @@
 # Retake — devir notu (sonraki ajan buradan başlar)
 
-Son güncelleme: 16 Aralık 2026, R51 geliştirme oturumu.
+Son güncelleme: 16 Aralık 2026, R55 programı (Paket A sürüyor).
 
 ## 1. Önce oku (bu sırayla)
 
@@ -56,6 +56,12 @@ gerçek GPU/fotoğraf kalitesi testi değildir.
 
 Bkz. `RETAKE_PROGRESS.md` son bölüm. Açık işler ve engeller `RETAKE_MASTER_PLAN.md`
 "Sıradaki paketler" ve "Engellenenler" bölümlerinde.
+
+Kısa durum (R55): canlı web R54'tü; R55 motor tarafı baş ölçeği kapısını, yakın/önden
+yüzde yeniden çizim önerisinin kaldırılmasını ve yeniden çizim → pekiştirme zincirinde
+sonucun korunmasını getirir. Paket tablosu (A–W) `RETAKE_MASTER_PLAN.md`'de. R54/R55'in
+gerçek GPU kanıtı yok: kullanıcının aynı selfie ile "Yeniden üret" tanı raporu
+bekleniyor (rapor motor sürümü r55 göstermeli).
 
 ## 5. Kullanıcı onayı bekleyen kararlar
 

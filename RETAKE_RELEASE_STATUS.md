@@ -5,9 +5,9 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R64** (`5b71a6d`, `retake-shell-v69`); R65 → v70, R66 → v71, R67 → v72, R68 → v73 birleşince | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
-| Service Worker | canlıda `retake-shell-v69` (R64) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
-| Kalite hattı (motor) | `portrait-quality-20261216-r68` (R68 PR'ı birleşince; R67 yalnız web; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
+| Web (Hosting) | **Canlıda R68** (`6da2109`, `retake-shell-v73`) | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
+| Service Worker | canlıda `retake-shell-v73` (R68) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
+| Kalite hattı (motor) | `portrait-quality-20261216-r68` (main; R67 yalnız web; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
 | Yerel motor (PC) | **R54** (`f6674be`, 16 Aralık 14:41 raporu) | Otomatik güncelleme açık; R55 kurulduğu ancak raporda "Şu an bağlı motorun kalite sürümü" r55 görünce kabul edilir |
 | Kişisel LoRA | deneme modu (raporlara göre) | Bağımsız doğrulanmadı |
 | Referans bankası | 25 + 35 + 93 görüntü | `publish_policy.json` sayıları; R51'de 14 kullanılmayan fotoğraftan GPS kaldırıldı |
@@ -35,7 +35,7 @@ güncellendiği anlamına gelmez.
 | R62 | #191 | `94a72d0` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R63 | #192 | `6b70484` | yeşil | otomatik yayın (motor işçisi; web değişmez) | Paket B: FLUX bellek hatasında aynı tohumla yeniden deneme |
 | R64 | #193 | `5b71a6d` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
-| R65 | #194 | — | — | — | Paket C/N: baş açısı ve ifade (yalnız rapor) |
-| R66 | #195 | — | — | — | Paket H: yüzdeki ışık (yalnız rapor) |
-| R67 | #196 | — | — | — | Paket C/V: otomatik kalite özeti (yalnız web) |
-| R68 | — | — | — | — | Paket C: yüz oranları (yalnız rapor) |
+| R65 | #194 | `d2c9123` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+| R66 | #195 | `f244353` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+| R67 | #196 | `2540d8f` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+| R68 | #197 | `6da2109` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |

@@ -72,6 +72,8 @@ R58 (gölge, karar değiştirmez): yerel yeniden çizimde ölçek dışı büyü
 ölçeğine küçültülüp baş ölçeği, kimlik ve doğallık önce/sonra ölçülür
 (`X-Retake-Redraw-Rescale-Shadow`, `/health` → `last_redraw_evidence`). Bekleyen GPU
 doğrulaması: kullanıcının ayna fotoğrafında motor r58 iken bir "Yeniden üret" raporu.
+R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğallık birlikte
+seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 
 ## 5. Kullanıcı onayı bekleyen kararlar
 

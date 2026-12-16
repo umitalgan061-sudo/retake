@@ -5,7 +5,7 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R64** (`5b71a6d`, `retake-shell-v69`); R65 → v70, R66 → v71 birleşince | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
+| Web (Hosting) | **Canlıda R64** (`5b71a6d`, `retake-shell-v69`); R65 → v70, R66 → v71, R67 → v72 birleşince | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
 | Service Worker | canlıda `retake-shell-v69` (R64) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
 | Kalite hattı (motor) | `portrait-quality-20261216-r66` (R66 PR'ı birleşince; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
 | Yerel motor (PC) | **R54** (`f6674be`, 16 Aralık 14:41 raporu) | Otomatik güncelleme açık; R55 kurulduğu ancak raporda "Şu an bağlı motorun kalite sürümü" r55 görünce kabul edilir |
@@ -36,4 +36,5 @@ güncellendiği anlamına gelmez.
 | R63 | #192 | `6b70484` | yeşil | otomatik yayın (motor işçisi; web değişmez) | Paket B: FLUX bellek hatasında aynı tohumla yeniden deneme |
 | R64 | #193 | `5b71a6d` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R65 | #194 | — | — | — | Paket C/N: baş açısı ve ifade (yalnız rapor) |
-| R66 | — | — | — | — | Paket H: yüzdeki ışık (yalnız rapor) |
+| R66 | #195 | — | — | — | Paket H: yüzdeki ışık (yalnız rapor) |
+| R67 | — | — | — | — | Paket C/V: otomatik kalite özeti (yalnız web) |

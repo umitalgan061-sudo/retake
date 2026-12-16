@@ -324,6 +324,23 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R67 — yeniden çizim için otomatik kalite özeti (web; Paket C/V, yalnız rapor)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | C-5 / P1 |
+| Durum | uygulandı; yalnız tanı raporu, motor ve seçim değişmez (sürüm r66 kalır) |
+| Test | `tests/r67-redraw-check.test.js` (4) |
+| GPU durumu | **ölçülmedi** — satır gerçek raporda motor r66 iken dolu görünecek |
+
+- R60, R64, R65 ve R66 dört ayrı satırda rapor veriyordu; okuyanın hangisinin sorun olduğunu
+  ayıklaması gerekiyordu. R67 yerel yeniden çizim raporlarına tek bir "Otomatik kalite özeti"
+  satırı ekler: ten rengi, baş kenarı, baş açısı/ifade ve ışıktan hangisinin teslim edilen
+  sonuçta fotoğraftan farklı olduğunu ve hangisinin ölçülemediğini söyler.
+- Ölçülemeyen boyut "fotoğrafa yakın" sayılmaz, ayrıca adlandırılır. Hepsi ölçülemediyse
+  satır motorun r66'dan eski olabileceğini söyler. Kimlik puanı bu boyutları içermez.
+- Kabuk `retake-shell-v72`.
+
 ## R66 — yüzdeki ışık: parlaklık, yan ışık ve gölge derinliği (yalnız rapor; Paket H)
 
 | Alan | Değer |

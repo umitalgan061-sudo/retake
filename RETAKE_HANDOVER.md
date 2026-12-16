@@ -59,6 +59,11 @@ Bkz. `RETAKE_PROGRESS.md` son bölüm. Açık işler ve engeller `RETAKE_MASTER_
 
 ## 5. Kullanıcı onayı bekleyen kararlar
 
+- **Firebase Hosting depolama kotası dolu** (16 Aralık): R51.1/R52 deploy'ları HTTP 429.
+  Kullanıcının bilgisayarında (Firebase CLI oturumuyla) önce kuru çalışma:
+  `node tools/firebase_hosting_storage.cjs prune --keep 2`, sonra `--yes`. Kalıcı silme.
+  Ardından "Retake verified hosting" iş akışı `workflow_dispatch` ile yeniden çalıştırılır.
+
 - Git geçmişinde GPS konumu içeren 14 fotoğrafın eski sürümleri duruyor
   (R51 yalnız güncel dosyaları temizledi). Geçmişi yeniden yazmak (force-push)
   geri döndürülemez; kullanıcı onayı olmadan yapılmaz. Bkz. `RETAKE_SECURITY_AUDIT.md`.

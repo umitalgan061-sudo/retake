@@ -19,12 +19,12 @@ Test türleri ayrı sayılır. "Sahte motor" testi gerçek GPU testi değildir.
 
 | Senaryo | Kapsayan test | Tür |
 | --- | --- | --- |
-| Önden / yana dönük / tam profil | `head-geometry`, `face-shape` JS | birim |
+| Önden / yana dönük / tam profil | `test_r53_image_intelligence` (mesh pozu), `head-geometry`, `face-shape` JS | birim |
 | Küçük ve uzak yüz | `core.test.js` kırpım sınırları | birim |
 | Grup fotoğrafı | `face-only.test.js` (yalnız seçilen yüz) | birim |
 | Gözlük, sakal | `test_lower_face_transfer`, `test_retake_rim_cleanup` (sakal ≠ kontur) | birim |
 | Farklı ışık / gece | `test_photo_naturalness` | birim |
-| Düşük çözünürlük, bulanıklık, JPEG artefaktı | `test_photo_naturalness` (gren/keskinlik); planlandı: R53 ölçerleri | birim |
+| Düşük çözünürlük, bulanıklık, JPEG artefaktı | `test_photo_naturalness`, `test_r53_image_intelligence` | birim |
 | Bozuk dosya | `test_engine_server` (multipart/görüntü doğrulama) | birim |
 | Yetersiz referans | `test_identity_sufficiency`, `validate_reference_count` | birim |
 | GPU bellek yetersizliği | `run_with_memory_fallback` testleri, FLUX `gpu-memory` sınıfı | birim (sahte) |
@@ -34,6 +34,6 @@ Test türleri ayrı sayılır. "Sahte motor" testi gerçek GPU testi değildir.
 | Motor yeniden başlaması | `test_engine_lifecycle` | birim |
 | PWA eski önbellek | `service-worker.test.js` | birim |
 | Web/motor sürüm uyuşmazlığı | `diagnostics.test.js` (revizyon eşleşmesi) | birim |
-| Firebase yayın hatası | `firebase-hosting-*.test.js`, `test_hosting_manifest` | birim |
+| Firebase yayın hatası | `firebase-hosting-*.test.js`, `test_hosting_manifest`, `test_verify_live_hosting` (parmak izi) | birim; gerçek: 16 Aralık kota 429'u |
 | Otomatik güncelleme başarısızlığı | `test_auto_update` | birim |
 | Kişisel veri sızıntısı | `test_publish_guard`, doctor kullanıcı adı kontrolü | birim + CI |

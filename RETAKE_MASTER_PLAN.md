@@ -26,9 +26,9 @@ dönüştürmek. Değişmez şartlar `HAFIZE.md`'dedir ve bu plandan üstündür
 | ID | İş | Durum |
 | --- | --- | --- |
 | P1-1 | LoRA katkısının ölçülebilir kanıtı (#153'ün güncel koda taşınması) (R52) | **Tamam (birim + sahte motor)**; gerçek işte gözlenmeli |
-| P1-2 | Fotoğraf analiz profili (Image Intelligence) (R53) | Planlandı |
-| P1-3 | İşlem planı / orkestrasyon önerisi, adaptif aday bütçesi (R53) | Planlandı |
-| P1-4 | Çok boyutlu kalite sözleşmesi, ölçülemeyen = `unmeasured` (R53) | Planlandı |
+| P1-2 | Fotoğraf analiz profili (Image Intelligence) (R53) | **Gölge mod** (sentetik testli; gerçek iş verisi bekleniyor) |
+| P1-3 | İşlem planı / orkestrasyon önerisi, adaptif aday bütçesi (R53) | **Gölge mod** |
+| P1-4 | Çok boyutlu kalite sözleşmesi, ölçülemeyen = `unmeasured` (R53) | Kısmen: profil alanları `unmeasured` sözleşmesiyle; sonuç tarafı boyut tablosu açık |
 | P1-5 | Planı motora bağlama (aday bütçesi, erken durdurma) | Bekliyor: P1-2..4 GPU kalibrasyonu |
 | P1-6 | Hedef poza göre referans seçimi (açı bankasından) | Planlandı |
 | P1-7 | Kişisel LoRA bağımsız doğrulama seti | Kullanıcı yeni oturum fotoğrafları çekmeli |
@@ -39,7 +39,7 @@ dönüştürmek. Değişmez şartlar `HAFIZE.md`'dedir ve bu plandan üstündür
 
 | ID | İş | Durum |
 | --- | --- | --- |
-| P2-1 | Analiz profilini ve planı sonuç raporunda gösterme (R53) | Planlandı |
+| P2-1 | Analiz profilini ve planı sonuç raporunda gösterme (R53) | **Tamam** (rapor satırları) |
 | P2-2 | Sürüklenebilir önce/sonra, senkron yakınlaştırma | Kısmen var (sonuç stüdyosu); denetlenecek |
 | P2-3 | Çok aday karşılaştırma, toplu işleme | Planlandı |
 | P2-4 | Şifreli kişisel yedek | Planlandı |
@@ -48,13 +48,15 @@ dönüştürmek. Değişmez şartlar `HAFIZE.md`'dedir ve bu plandan üstündür
 ## Sıradaki paketler (öneri sırası)
 
 1. ~~R52~~ tamam.
-2. R53: fotoğraf analiz profili + işlem planı (gölge mod), çok boyutlu kalite sözleşmesi.
+2. ~~R53~~ tamam (gölge mod).
 3. R53 gölge mod verisini kullanıcının gerçek işlerinden topla → eşikleri kalibre et.
 4. P1-5: plan → aday bütçesi (yalnız ölçülmüş süre/kalite kazancıyla).
 5. P1-8 GPU paneli, P1-6 poz duyarlı referans seçimi.
 6. P2-3 çok aday karşılaştırma.
 
 ## Engellenenler (erişim/donanım)
+
+- **Firebase Hosting depolama kotası doldu (16 Aralık):** R51.1'den beri her deploy HTTP 429 ile reddediliyor; canlı site R50.1'de kaldı (GPS'li 14 fotoğraf dahil). Çözüm: eski Hosting sürümlerini silmek (`node tools/firebase_hosting_storage.cjs prune --keep 2`, önce kuru çalışma) — kalıcı silme olduğu için kullanıcı onayı gerekir. Ücretli Blaze planı kural dışı.
 
 - Gerçek GPU testleri: bulut oturumunda GPU yok, kullanıcı bilgisayarı bağlı değildi.
 - iOS: Xcode/simülatör/cihaz yok; lisanslı yüz değiştirme ağırlığı yok.

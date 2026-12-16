@@ -62,3 +62,36 @@ sahte motor uçtan uca: `test_engine_server` iki testte kaynak ve sayılar doğr
 
 **Sınır**: Bu, LoRA'nın *katıldığını* ölçer; LoRA'nın kaliteyi artırdığını kanıtlamaz.
 Bağımsız doğrulama seti hâlâ yok (`docs/PERSONAL_LORA_VALIDATION.md`).
+
+## Firebase Hosting kotası (16 Aralık) — engel
+
+R51.1 merge sonrası deploy gerçekten denendi ve Firebase "Hosting storage quota exceeded"
+(HTTP 429) ile reddetti. Canlı site R50.1'de; GPS'li 14 fotoğraf hâlâ canlı. Buluttan
+Hosting API'sine kimlik doğrulaması yok (401) ve eski sürümleri silmek kalıcı olduğu için
+yapılmadı. Kullanıcı onayı bekleniyor (`RETAKE_HANDOVER.md` §5).
+
+## R53 — Image Intelligence (gölge mod)
+
+**Yapılanlar**
+- `tools/image_intelligence.py`: hedef kırpımın yapılandırılmış profili — yüz piksel boyutu,
+  keskinlik, gürültü (Immerkær σ), JPEG blok oranı, yönlü (hareket) bulanıklık, pozlama ve
+  kırpılma, yaklaşık renk sıcaklığı (McCamy), yatay ışık yönü ve gölge kontrastı, alan
+  derinliği, 478 noktalı mesh'ten yaklaşık yaw/pitch/roll, göz açıklığı, ağız açıklığı.
+  Bakış, ifade, gözlük, örtülme, sakal/saç, diğer kişiler: açıkça `unmeasured`.
+- Zorluk puanı + önerilen rota (`no-change`, `minimal-fix`, `standard-swap`,
+  `high-quality-swap`, `pose-aware-hybrid`, `regional-texture-fix`), aday bütçesi,
+  pixel boost, aşamalar; motorda kurulu olmayan aşama asla planlanmaz.
+- Motor her işte `X-Retake-Photo-Profile` ve `X-Retake-Plan` döndürür; tanı raporu iki
+  satır gösterir ("gölge mod, kararları henüz değiştirmez").
+- **Karar değiştirmez**: arama, kapılar, bütçeler aynı. Analiz hatası işi asla bozmaz.
+- Revizyon `portrait-quality-20261216-r53`, kabuk `retake-shell-v60`.
+
+**Kanıt**: `test_r53_image_intelligence` (15), `test_r53_engine_profile` (4),
+`r53-photo-profile.test.js` (3). Python 810/810, JS 277/277 (yerel). Depodaki 5 gerçek
+fotoğrafta değer aralığı kontrolü (CPU 45–110 ms); bu kontrol dikey ışık ölçümünün
+yanıltıcı olduğunu gösterdi ve düzeltildi.
+
+**Neden henüz adaptif değil**: planı motor kararlarına bağlamak (P1-5) gerçek GPU işlerinde
+profil ↔ kazanan sonuç eşleşmesi gerektirir. Otomatik güncelleme merge edilen motoru
+kullanıcının PC'sine kendiliğinden kurduğu için, kalibre edilmemiş bir karar mekanizması
+doğrudan kullanıcının fotoğraflarını etkilerdi. Önce gölge veri toplanacak.

@@ -523,3 +523,12 @@ source of the merged realism render and LoRA/generic counts at each gate
 (`X-Retake-Realism-Source`, `X-Retake-LoRA-*`, `X-Retake-Generic-*`). Selection,
 gates and budgets are unchanged. Revision `portrait-quality-20261216-r52`; shell
 cache `retake-shell-v59`.
+
+## R53 — photo profile and advisory plan, shadow mode (16 Dec 2026)
+
+`tools/image_intelligence.py` profiles the target crop (face size, sharpness,
+noise, JPEG blocks, motion blur, exposure, approximate CCT, horizontal key light,
+depth of field, mesh pose/eyes/mouth; undetectable fields are `unmeasured`) and
+proposes a route and candidate budget. Every job returns `X-Retake-Photo-Profile`
+and `X-Retake-Plan`; nothing in the search, gates or budgets changes yet.
+Revision `portrait-quality-20261216-r53`; shell cache `retake-shell-v60`.

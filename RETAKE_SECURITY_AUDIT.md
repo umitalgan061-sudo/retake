@@ -17,6 +17,7 @@ yayın kümesi, yerel motor HTTP yüzeyi, gizli anahtar yönetimi, CI/CD.
 | S8 | Bilgi | Ağırlık/embedding dosyası (`*.onnx`, `*.safetensors`, `*.npy`, `*.pt` …) izlenmiyor. | Guard her CI'da doğrular. |
 | S9 | Bilgi | Deploy: yalnız yeşil `main`, en güncel commit, git-izli dosyalar; canlı baytlar SHA-256 ile doğrulanır; servis hesabı geçici dosyada 0600 ve iş sonunda silinir. | Mevcut (R27/R35/R37). |
 | S11 | **P0** | R51'in yayından çıkarma değişikliği canlıya hiç gitmedi: deploy öncesi kontrol yalnız örnek dosyalara bakıyordu (yeşil CI, eski canlı sürüm). | R51.1: tüm yayın kümesinin parmak izi (`retake-release.json`) yayınlanır ve karşılaştırılır. |
+| S12 | **P0** | Firebase Hosting depolama kotası dolu: deploy'lar HTTP 429 ile reddediliyor, GPS düzeltmesi canlıya ulaşamıyor. | Kullanıcı onayıyla eski sürümleri silmek (`tools/firebase_hosting_storage.cjs prune`). |
 | S10 | Bilgi | Otomatik güncelleme: yalnız `main`, fast-forward, tam SHA'da yeşil CI, motor boştayken; başarısızsa geri alma. İmza doğrulaması yok — güven kökü GitHub + CI. | Açık iş: imzalı etiket/commit doğrulaması (MASTER_PLAN P1-SEC-3). |
 
 ## 2. Guard'ın kontrolleri (`tools/publish_guard.py`)

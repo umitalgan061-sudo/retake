@@ -18,6 +18,11 @@ edilmiş değerler "normalize" olarak etiketlenir.
 
 - Kalite/performans: **gerçek GPU ölçümü yok** (GPU erişimi yoktu). Hiçbir hız veya
   kalite kazancı iddia edilmiyor.
+- R53 ölçerleri sentetik görüntülerde doğru yönde (bulanıklık, gürültü σ ±%35, JPEG blok,
+  yönlü bulanıklık, renk sıcaklığı, yatay ışık, alan derinliği, mesh pozu/göz/ağız).
+  Depodaki 5 gerçek fotoğrafta değer aralığı kontrolü: 45–110 ms/kırpım (CPU). Bu kontrol
+  dikey ışık yönünün yüz yapısıyla (kaş, sakal) karıştığını gösterdi; yalnız yatay eksen
+  kullanılıyor. Bu bir kalite ölçümü değildir.
 
 ## Karşılaştırma protokolü (sonraki GPU oturumu)
 
@@ -27,3 +32,5 @@ edilmiş değerler "normalize" olarak etiketlenir.
 3. Kaydet: ArcFace (medyan, alt %10), gerçeklik ve alt kontroller, bölgesel ayrıntı,
    kafa ölçeği, maske dışı değişen piksel oranı, toplam süre, tepe VRAM ve RAM
    (`nvidia-smi --query-gpu=memory.used --format=csv -lms 500`).
+4. Her işte `X-Retake-Photo-Profile` ve `X-Retake-Plan` (R53) kaydedilir; planın önerdiği
+   rota/bütçe ile gerçek kazanan turu karşılaştırılır → eşik kalibrasyonu → P1-5.

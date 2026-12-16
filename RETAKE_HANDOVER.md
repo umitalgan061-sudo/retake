@@ -68,6 +68,11 @@ RAM tepesini yalnız raporda bildirir (`tools/job_telemetry.py`). Karar değişt
 ölçemezse "ölçülmedi" yazar. Gerçek GPU değerleri ilk R56 raporuyla gelecek. R57: `/health` cihaz GPU belleğini
 (15 sn önbellek) ve son işin kaynak satırını da bildirir.
 
+R58 (gölge, karar değiştirmez): yerel yeniden çizimde ölçek dışı büyük başlar fotoğraf
+ölçeğine küçültülüp baş ölçeği, kimlik ve doğallık önce/sonra ölçülür
+(`X-Retake-Redraw-Rescale-Shadow`, `/health` → `last_redraw_evidence`). Bekleyen GPU
+doğrulaması: kullanıcının ayna fotoğrafında motor r58 iken bir "Yeniden üret" raporu.
+
 ## 5. Kullanıcı onayı bekleyen kararlar
 
 - ~~**Firebase Hosting depolama kotası dolu**~~ — **çözüldü 16 Aralık** (eski sürümler silindi, R54 yayında). Kota yeniden dolarsa aynı adımlar: R51.1/R52 deploy'ları HTTP 429 vermişti.

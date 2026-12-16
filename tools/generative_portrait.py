@@ -109,9 +109,11 @@ PROMPT = (
 class GenerativeError(RuntimeError):
     """A provider call failed; `kind` is one of ERROR_CLASSES (header-safe)."""
 
-    def __init__(self, kind: str, message: str = ""):
+    def __init__(self, kind: str, message: str = "", headers: Mapping[str, str] | None = None):
         super().__init__(message or kind)
         self.kind = kind if kind in ERROR_CLASSES else "error"
+        # R58: measurement headers of a redraw that delivered nothing (evidence only).
+        self.headers = dict(headers or {})
 
 
 # --- keys and configuration (no value is ever returned to a caller that logs) ---
@@ -710,6 +712,98 @@ def format_head_scales(scales: list[float | None]) -> str:
     return ",".join("na" if scale is None else f"{scale:.2f}" for scale in scales)
 
 
+# --- R58: shadow test of shrinking an oversized redrawn head ----------------
+
+RESCALE_SHADOW_MAX = 6
+
+
+def rescale_head(scene, candidate, head_box: tuple[int, int, int, int],
+                 source_centre: tuple[float, float], candidate_centre: tuple[float, float], scale: float):
+    """The candidate's redrawn head region shrunk by 1/scale about its face centre,
+    moved onto the photo's face centre and blended into the untouched photo with
+    the same soft head mask, scaled alike. Shadow evidence only (R58): the photo
+    outside the shrunk mask is the original, so nothing of the large head is left."""
+    import numpy as np
+    from PIL import Image
+    left, top, right, bottom = head_box
+    factor = 1.0 / float(scale)
+    patch = candidate.convert("RGB").crop(head_box)
+    width = max(8, round(patch.width * factor))
+    height = max(8, round(patch.height * factor))
+    small = np.asarray(patch.resize((width, height), Image.LANCZOS)).astype(np.float32)
+    mask = head_mask((width, height))
+    # where the patch's top-left corner lands so that the candidate face centre maps onto the photo's
+    x0 = round(source_centre[0] + (left - candidate_centre[0]) * factor)
+    y0 = round(source_centre[1] + (top - candidate_centre[1]) * factor)
+    result = np.asarray(scene.convert("RGB")).astype(np.float32).copy()
+    full_h, full_w = result.shape[:2]
+    ax0, ay0, ax1, ay1 = max(0, x0), max(0, y0), min(full_w, x0 + width), min(full_h, y0 + height)
+    if ax1 <= ax0 or ay1 <= ay0:
+        return scene.convert("RGB")
+    region = small[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0]
+    alpha = mask[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0, None]
+    result[ay0:ay1, ax0:ax1] = result[ay0:ay1, ax0:ax1] * (1 - alpha) + region * alpha
+    return Image.fromarray(np.clip(np.rint(result), 0, 255).astype(np.uint8))
+
+
+def rescale_shadow_header(scales: list[float | None], before: list[float | None],
+                          after_scales: list[float | None], after: list[float | None],
+                          keep: list[int], limits: tuple[float, float] = REDRAW_HEAD_SCALE,
+                          natural_before: list[float | None] | None = None,
+                          natural_after: list[float | None] | None = None) -> str:
+    """``v1;1:2.06>1.02@0.787>0.751~86.2>90.4;2:skip;…;better=1;natural=1`` per
+    ranked candidate: head scale (anatomy) before > after shrinking, identity on
+    the head crop before > after, photo naturalness (0-100, R33 checks against
+    the untouched photo) before > after. ``better`` counts shrunk candidates
+    back inside the limits whose identity beats the first candidate the gate
+    keeps (the one used today) without losing naturalness; ``natural`` counts
+    shrunk candidates whose naturalness did not drop. No single number decides:
+    a candidate only counts as better when scale, identity and naturalness agree."""
+    def number(value: float | None, digits: int) -> str:
+        return "na" if value is None else f"{value:.{digits}f}"
+    natural_before = natural_before or [None] * len(scales)
+    natural_after = natural_after or [None] * len(scales)
+    parts, better, natural = ["v1"], 0, 0
+    used = before[keep[0]] if keep and before[keep[0]] is not None else None
+    for index, scale in enumerate(scales):
+        if after[index] is None and after_scales[index] is None:
+            parts.append(f"{index + 1}:skip")
+            continue
+        old_natural, new_natural = natural_before[index], natural_after[index]
+        parts.append(f"{index + 1}:{number(scale, 2)}>{number(after_scales[index], 2)}"
+                     f"@{number(before[index], 3)}>{number(after[index], 3)}"
+                     f"~{number(old_natural, 1)}>{number(new_natural, 1)}")
+        kept_natural = old_natural is not None and new_natural is not None and new_natural >= old_natural - 1.0
+        natural += kept_natural
+        fixed = after_scales[index]
+        if (fixed is not None and limits[0] <= fixed <= limits[1] and after[index] is not None
+                and (used is None or after[index] > used) and kept_natural):
+            better += 1
+    parts.append(f"better={better}")
+    parts.append(f"natural={natural}")
+    return ";".join(parts)
+
+
+def crop_naturalness(scene, image, crop: tuple[int, int, int, int], bounds: Mapping[str, float]) -> float | None:
+    """R33 naturalness (0-100) of ``image`` against the untouched photo on the head
+    search crop, or None when it cannot be measured (never a default good value)."""
+    try:
+        import numpy as np
+        try:
+            from . import photo_naturalness
+        except ImportError:
+            import photo_naturalness  # type: ignore
+        if image.size != scene.size:
+            return None
+        bgr = lambda picture: np.ascontiguousarray(np.asarray(picture.convert("RGB").crop(crop))[:, :, ::-1])
+        region = (float(bounds["x"]) - crop[0], float(bounds["y"]) - crop[1],
+                  float(bounds["width"]), float(bounds["height"]))
+        score = photo_naturalness.naturalness(bgr(image), bgr(scene), region=region).get("score")
+        return None if score is None else float(score)
+    except Exception:  # evidence only
+        return None
+
+
 def decode_generated(raw: bytes) -> tuple[bytes, tuple[int, int]]:
     """Validate a generated image and return it as PNG with its size."""
     from PIL import Image
@@ -778,6 +872,53 @@ def face_probe(scene_png_path: Path, bounds: Mapping[str, Any], out_path: Path) 
             return None
         image.convert("RGB").crop(box).save(out_path, "PNG")
     return out_path
+
+
+def rescale_shadow(scene_path: Path, images: list[bytes], order: list[int], scales: list[float | None],
+                   boxes: list[list[float] | None], crop_scores: list[float | None], crop: tuple[int, int, int, int],
+                   bounds: Mapping[str, float], scene_w: int, scene_h: int, keep: list[int],
+                   centroid: list[float], temp_dir: Path, measure_faces: Callable[..., Any]) -> str:
+    """R58 shadow: shrink every candidate whose head is too large back to the
+    photo's scale and measure identity and scale again on the same head crop.
+    Changes no choice; one extra ArcFace call."""
+    from PIL import Image
+    limits = REDRAW_HEAD_SCALE
+    head_box = redraw_boxes(scene_w, scene_h, bounds)[0]
+    source = boxes[0]
+    centre = lambda box: (crop[0] + (box[0] + box[2]) / 2, crop[1] + (box[1] + box[3]) / 2)
+    targets: list[int] = []
+    probes: list[Path] = []
+    natural_before: list[float | None] = [None] * len(order)
+    natural_after: list[float | None] = [None] * len(order)
+    with Image.open(scene_path) as opened:
+        scene = opened.convert("RGB")
+    for rank, index in enumerate(order[:RESCALE_SHADOW_MAX]):
+        scale, box = scales[rank], boxes[rank + 1]
+        if scale is None or box is None or scale <= limits[1]:
+            continue
+        with Image.open(io.BytesIO(images[index])) as opened:
+            original = opened.convert("RGB")
+        fixed = rescale_head(scene, original, head_box, centre(source), centre(box), scale)
+        natural_before[rank] = crop_naturalness(scene, original, crop, bounds)
+        natural_after[rank] = crop_naturalness(scene, fixed, crop, bounds)
+        path = temp_dir / f"rescaled-{rank + 1}.png"
+        fixed.crop(crop).save(path, "PNG")
+        targets.append(rank)
+        probes.append(path)
+    after = [None] * len(order)
+    after_scales: list[float | None] = [None] * len(order)
+    if probes:
+        photo = temp_dir / "head-photo.png"
+        answer = measure_faces(centroid, [photo, *probes])
+        if answer is None or len(answer) != 2 or len(answer[1]) != len(probes) + 1:
+            return "v1;status=unmeasured"
+        status, measured = head_scales(answer[1][0], list(answer[1][1:]), bounds, crop)
+        if status != "measured":
+            return "v1;status=" + status
+        for slot, rank in enumerate(targets):
+            after[rank] = answer[0][slot + 1] if len(answer[0]) == len(probes) + 1 else None
+            after_scales[rank] = measured[slot]
+    return rescale_shadow_header(scales, crop_scores, after_scales, after, keep, limits, natural_before, natural_after)
 
 
 def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, temp_dir: Path,
@@ -906,17 +1047,27 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
             if answer is not None and len(answer) == 2 and len(answer[1]) == len(probes):
                 boxes = list(answer[1])
                 gate_status, ranked_scales = head_scales(boxes[0], boxes[1:], bounds, crop)
+                crop_scores = list(answer[0])[1:] if len(answer[0]) == len(probes) else [None] * len(order)
         keep, counts = head_gate(gate_status, ranked_scales)
+        rescale_header = ""
+        if (gate_status == "measured" and measure_faces is not None
+                and os.environ.get("RETAKE_REDRAW_RESCALE_SHADOW", "1") != "0"):
+            try:
+                rescale_header = rescale_shadow(scene_path, images, order, ranked_scales, boxes, crop_scores, crop,
+                                                bounds, scene_w, scene_h, keep, centroid, temp_dir, measure_faces)
+            except Exception as error:  # shadow evidence must never fail the redraw
+                rescale_header = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers = {
             "X-Retake-Redraw-Engine-Scales": format_head_scales(ranked_scales),
             "X-Retake-Redraw-Engine-Gate": (gate_status if gate_status != "measured" else "measured")
             + ";" + ",".join(f"{name}:{value}" for name, value in counts.items()),
             "X-Retake-Redraw-Output-Aspect": (f"{local_report['output_aspect']:.4f}"
                                               if isinstance(local_report.get("output_aspect"), float) else ""),
+            "X-Retake-Redraw-Rescale-Shadow": rescale_header[:300],
         }
         if not keep:
             raise GenerativeError("head-size", "Yeniden çizilen adayların hiçbirinde baş fotoğraf ölçeğinde değildi; "
-                                  "ekrandaki sonuç korunuyor.")
+                                  "ekrandaki sonuç korunuyor.", headers=gate_headers)
         order = [order[index] for index in keep]
     best = order[0]
     level = report.get("photo_level_similarity")

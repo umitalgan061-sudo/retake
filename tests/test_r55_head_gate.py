@@ -97,7 +97,7 @@ class GenerateAndVerifyGateTest(unittest.TestCase):
         seen = {}
 
         def measure_faces(centroid, paths):
-            seen["names"] = [path.name for path in paths]
+            seen.setdefault("names", [path.name for path in paths])   # the gate's call (R58 adds a shadow call)
             if answer_override is not None:
                 return answer_override
             crop = gp.head_search_box(width, height, bounds)

@@ -9,13 +9,13 @@ const HEALTH_KEYS = Object.freeze([
   "ultra_default_depth", "fine_features", "identity_scorer", "pass_cache", "nvidia_judge",
   "openai_portrait_configured", "nim_editors_configured", "pixel_boost", "face_enhancer_enabled", "face_enhancer_model",
   "realism", "personal_model", "personal_model_mode", "personal_model_independently_validated", "cuda", "ultra_learning", "self_test_benchmark",
-  "neck_harmonization", "last_job_cleanup", "gpu", "last_job_telemetry", "quality_revision", "regional_edit_evidence",
+  "neck_harmonization", "last_job_cleanup", "gpu", "last_job_telemetry", "last_redraw_evidence", "quality_revision", "regional_edit_evidence",
   "lower_face_texture_evidence", "native_input_recovery", "reference_appearance_tiebreak",
   "finishing_identity_guard", "cumulative_finishing_guard", "flux_texture_alternatives", "distinct_extra_search", "jury_local_quality_guard", "visible_identity_verification", "job_local_identity_score_cache", "head_view_route", "head_view_mask_guard", "busy", "async_jobs", "background_mode", "job_result_ttl_seconds", "local_result_recovery", "local_result_ttl_seconds", "max_peak_identity_guard", "max_peak_loss", "profile_references", "local_portrait_references", "managed_flux2", "managed_flux2_diagnostics", "multi_angle_identity_ensemble", "maximum_angular_candidates", "auto_update", "step_budget", "input_identity_awareness", "generative"
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r57";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r58";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -360,6 +360,17 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const engineGate = describeEngineHeadGate(headers);
   if (engineGate) lines.push(engineGate);
+  const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
+  if (rescale) lines.push(rescale);
+  else {
+    // R58: a redraw that delivered nothing has no result headers; its evidence is in /health.
+    const evidence = health && typeof health === "object" ? health.last_redraw_evidence : null;
+    if (!headers["x-retake-edit-mode"] && evidence && typeof evidence === "object" && evidence.outcome === "head-size") {
+      const late = describeRescaleShadow(evidence.rescale_shadow);
+      lines.push("Son yeniden çizim hiçbir aday teslim etmedi (bütün başlar ölçek dışı)."
+        + (late ? " " + late : ""));
+    }
+  }
   const stageTiming = describeStageTiming(headers["x-retake-stage-timing"]);
   if (stageTiming) lines.push(stageTiming);
   const resources = describeResources(headers["x-retake-resources"]);
@@ -550,6 +561,37 @@ export function describeEngineHeadGate(headers = {}) {
   if (match[1] !== "measured") return `Motorun baş ölçeği kontrolü: fotoğraftaki yüz ölçülemedi, karar tarayıcı kontrolüne bırakıldı${shown}.`;
   return `Motorun baş ölçeği kontrolü: ${counts.passed ?? 0} aday geçti, ${counts.rejected ?? 0} aday ölçek dışı, `
     + `${counts.unmeasured ?? 0} aday ölçülemedi${shown}.`;
+}
+
+/** R58 (shadow, changes no choice): oversized redrawn heads shrunk back to the
+ * photo's scale, with head scale, identity and naturalness before > after. */
+export function describeRescaleShadow(value) {
+  const text = String(value || "");
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Küçültme deneyi (gölge, seçimi değiştirmez): ölçülemedi (${status[1]}).`;
+  const num = "(na|\\d\\.\\d{1,3})";
+  const item = new RegExp(`^(\\d):${num}>${num}@${num}>${num}(?:~(na|\\d{1,3}\\.\\d)>(na|\\d{1,3}\\.\\d))?$`);
+  const parts = text.split(";");
+  if (parts[0] !== "v1" || parts.length < 3 || parts.length > 12) return "";
+  const shown = [];
+  let better = null;
+  let natural = null;
+  for (const part of parts.slice(1)) {
+    let match;
+    if ((match = /^better=(\d{1,2})$/.exec(part))) better = Number(match[1]);
+    else if ((match = /^natural=(\d{1,2})$/.exec(part))) natural = Number(match[1]);
+    else if (/^\d:skip$/.test(part)) continue;
+    else if ((match = item.exec(part))) {
+      const na = value => (value === undefined || value === "na" ? "ölçülmedi" : value);
+      shown.push(`aday ${match[1]} baş ${na(match[2])}→${na(match[3])}, kimlik ${na(match[4])}→${na(match[5])}`
+        + (match[6] === undefined ? "" : `, doğallık ${na(match[6])}→${na(match[7])}`));
+    } else return "";
+  }
+  if (better === null) return "";
+  if (!shown.length) return "Küçültme deneyi (gölge, seçimi değiştirmez): ölçek dışı büyük baş yoktu.";
+  return `Küçültme deneyi (gölge, seçimi değiştirmez): ${shown.join(" · ")}. `
+    + `Ölçek sınırına dönüp kimliği seçilen adaydan yüksek kalan ve doğallığı düşmeyen: ${better}`
+    + (natural === null ? "." : `; doğallığı düşmeyen: ${natural}.`);
 }
 
 const STAGE_NAMES = {

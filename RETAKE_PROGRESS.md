@@ -299,3 +299,27 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
 - Yöntem varsayılan değildir. Karar moduna almak için gerçek GPU raporlarında
   `better` sayısının ve görsel karşılaştırmanın kullanıcıyla birlikte değerlendirilmesi gerekir.
 - Sürüm `portrait-quality-20261216-r58`, kabuk `retake-shell-v65`.
+
+## R59 — tek ölçüte bağlı kalmayan aday seçimi (gölge; Paket C)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | C-2 / P0 |
+| Bağımlılık | R55 kapısı, R58 doğallık ölçümü |
+| Durum | kod + test tamam; **karar değiştirmez** (gölge, `RETAKE_REDRAW_MULTI_METRIC_SHADOW=0` kapatır) |
+| Test | `tests/test_r59_multi_metric.py`, `tests/r59-multi-metric.test.js` |
+| GPU durumu | **ölçülmedi — ayna fotoğrafı raporu bekliyor** (R58 ile aynı rapor yeter) |
+| Performans | teslim edilen aday başına bir doğallık ölçümü (CPU); süre **ölçülmedi** |
+
+- Bugün kapıdan geçen adaylar arasında seçimi yalnız kimlik puanı yapıyor; 16 Aralık
+  raporlarında kimlik başla birlikte büyüdüğü için sınırdaki (1,15'e yakın) baş avantajlı.
+- R59, teslim edilen adaylar için üç ölçütü birlikte değerlendirir: 25 referans kimliği,
+  baş ölçeğinin fotoğraftakine uzaklığı (büyük baş hiçbir zaman "daha iyi" sayılmaz) ve
+  R33 doğallığı. Ağırlık uydurulmaz: başka bir aday tarafından her ölçütte geçilen aday
+  elenir, kimliği en iyiden 0,03'ten fazla düşük aday seçilemez, kalanlar arasında sıra
+  toplamı en düşük olan seçilir; eşitlikte kimlik karar verir. Ölçülmeyen ölçüt iyi sayılmaz, kullanılmaz.
+- Başlık `X-Retake-Redraw-Multi-Metric`, rapor satırı "Çok ölçütlü seçim (gölge, seçimi
+  değiştirmez …)": çok ölçütlü seçimin hangi aday olacağı ve bugünkü seçimle aynı olup olmadığı.
+- Karar moduna alma ölçütü: birkaç gerçek GPU raporunda çok ölçütlü seçimin farklı olduğu
+  durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
+- Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.

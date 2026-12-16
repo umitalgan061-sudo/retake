@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r58";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r59";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -360,6 +360,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const engineGate = describeEngineHeadGate(headers);
   if (engineGate) lines.push(engineGate);
+  const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
+  if (multiMetric) lines.push(multiMetric);
   const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
   if (rescale) lines.push(rescale);
   else {
@@ -561,6 +563,29 @@ export function describeEngineHeadGate(headers = {}) {
   if (match[1] !== "measured") return `Motorun baş ölçeği kontrolü: fotoğraftaki yüz ölçülemedi, karar tarayıcı kontrolüne bırakıldı${shown}.`;
   return `Motorun baş ölçeği kontrolü: ${counts.passed ?? 0} aday geçti, ${counts.rejected ?? 0} aday ölçek dışı, `
     + `${counts.unmeasured ?? 0} aday ölçülemedi${shown}.`;
+}
+
+const METRIC_NAMES = { identity: "kimlik", scale: "baş ölçeği", naturalness: "doğallık" };
+
+/** R59 (shadow, changes no choice): which delivered candidate a choice on
+ * identity, head scale and naturalness together would take. */
+export function describeMultiMetric(value) {
+  const text = String(value || "");
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Çok ölçütlü seçim (gölge, seçimi değiştirmez): ölçülemedi (${status[1]}).`;
+  const head = /^v1;used=1;pick=(\d);agree=([01]);metrics=((?:identity|scale|naturalness)(?:,(?:identity|scale|naturalness)){0,2})((?:;\d:(?:na|\d\.\d{3}),(?:na|\d\.\d{2}),(?:na|\d{1,3}\.\d)){1,6})$/.exec(text);
+  if (!head) return "";
+  const metrics = head[3].split(",").map(name => METRIC_NAMES[name]).join(", ");
+  const rows = head[4].slice(1).split(";").map(row => {
+    const [index, rest] = row.split(":");
+    const [identity, scale, natural] = rest.split(",").map(item => (item === "na" ? "ölçülmedi" : item));
+    return { index: Number(index), identity, scale, natural };
+  });
+  const pick = rows.find(row => row.index === Number(head[1]));
+  if (!pick) return "";
+  const describe = row => `aday ${row.index} (kimlik ${row.identity}, baş ${row.scale}, doğallık ${row.natural})`;
+  const verdict = head[2] === "1" ? "bugünkü seçimle aynı" : `bugünkü seçim ${describe(rows[0])}`;
+  return `Çok ölçütlü seçim (gölge, seçimi değiştirmez; ölçütler: ${metrics}): ${describe(pick)} — ${verdict}.`;
 }
 
 /** R58 (shadow, changes no choice): oversized redrawn heads shrunk back to the

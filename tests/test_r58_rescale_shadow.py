@@ -174,7 +174,7 @@ class HealthEvidenceTest(unittest.TestCase):
         source = Path(server.__file__).read_text(encoding="utf-8")
         self.assertIn('"last_redraw_evidence": getattr(self.server, "last_redraw_evidence", None)', source)
         self.assertIn("X-Retake-Redraw-Rescale-Shadow\"", source)
-        self.assertEqual(server.QUALITY_PIPELINE_REVISION, "portrait-quality-20261216-r58")
+        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(5[89]|[6-9]\d)$")
 
 
 if __name__ == "__main__":

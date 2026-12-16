@@ -804,6 +804,68 @@ def crop_naturalness(scene, image, crop: tuple[int, int, int, int], bounds: Mapp
         return None
 
 
+# --- R59: multi-metric choice among heads at photo scale (shadow) -----------
+
+MULTI_METRIC_NAMES = ("identity", "scale", "naturalness")
+# Identity differences inside this band are treated as noise between candidates
+# (ArcFace scores of one candidate vary by about 0.01-0.02 between runs); a
+# candidate further below the best identity is never chosen for its other metrics.
+MULTI_METRIC_IDENTITY_BAND = 0.03
+# Values equal after rounding share a rank (1.01x and 0.99x are equally good).
+MULTI_METRIC_ROUNDING = {"identity": 3, "scale": 2, "naturalness": 0}
+
+
+def multi_metric_pick(identities: list[float | None], scales: list[float | None],
+                      naturals: list[float | None]) -> tuple[int | None, list[str]]:
+    """(index of the candidate a three-metric choice would take, metrics used).
+
+    No single number decides and no weights are invented: a metric is used
+    only when it was measured for every candidate (unmeasured is not good);
+    dominated candidates and candidates more than MULTI_METRIC_IDENTITY_BAND
+    below the best identity drop out; among the rest the lowest rank sum over
+    the used metrics wins, ties to identity. A larger head is never better:
+    the scale metric is the distance from the photo's own head size."""
+    count = len(identities)
+    if count == 0:
+        return None, []
+    columns: dict[str, list[float]] = {}
+    for name, values, better_high in (("identity", identities, True), ("scale", scales, False),
+                                      ("naturalness", naturals, True)):
+        if all(isinstance(value, (int, float)) and math.isfinite(value) for value in values):
+            columns[name] = [round(float(value) if better_high else -abs(float(value) - 1.0),
+                                   MULTI_METRIC_ROUNDING[name]) for value in values]
+    if "identity" not in columns:
+        return None, list(columns)
+    used = [name for name in MULTI_METRIC_NAMES if name in columns]
+
+    def dominated(a: int) -> bool:
+        return any(all(columns[n][b] >= columns[n][a] for n in used) and any(columns[n][b] > columns[n][a] for n in used)
+                   for b in range(count) if b != a)
+    best_identity = max(columns["identity"])
+    eligible = [index for index in range(count) if not dominated(index)
+                and columns["identity"][index] >= best_identity - MULTI_METRIC_IDENTITY_BAND - 1e-9]
+
+    def rank(name: str, index: int) -> int:   # shared rank for equal values
+        return sum(1 for other in range(count) if columns[name][other] > columns[name][index])
+    pick = min(eligible, key=lambda index: (sum(rank(name, index) for name in used), -columns["identity"][index], index))
+    return pick, used
+
+
+def multi_metric_header(identities: list[float | None], scales: list[float | None],
+                        naturals: list[float | None]) -> str:
+    """``v1;used=1;pick=2;agree=0;metrics=identity,scale,naturalness;1:0.820,1.14,86.0;…``
+    Candidates in delivered order; ``used`` is today's choice (identity first)."""
+    def number(value: float | None, digits: int) -> str:
+        return "na" if not (isinstance(value, (int, float)) and math.isfinite(value)) else f"{value:.{digits}f}"
+    pick, used = multi_metric_pick(identities, scales, naturals)
+    if pick is None:
+        return "v1;status=unmeasured"
+    parts = ["v1", "used=1", f"pick={pick + 1}", f"agree={int(pick == 0)}", "metrics=" + ",".join(used)]
+    for index in range(len(identities)):
+        parts.append(f"{index + 1}:{number(identities[index], 3)},{number(scales[index], 2)},{number(naturals[index], 1)}")
+    return ";".join(parts)
+
+
 def decode_generated(raw: bytes) -> tuple[bytes, tuple[int, int]]:
     """Validate a generated image and return it as PNG with its size."""
     from PIL import Image
@@ -1069,6 +1131,22 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
             raise GenerativeError("head-size", "Yeniden çizilen adayların hiçbirinde baş fotoğraf ölçeğinde değildi; "
                                   "ekrandaki sonuç korunuyor.", headers=gate_headers)
         order = [order[index] for index in keep]
+        multi_header = ""
+        if (gate_status == "measured" and crop is not None
+                and os.environ.get("RETAKE_REDRAW_MULTI_METRIC_SHADOW", "1") != "0"):
+            try:
+                with Image.open(scene_path) as opened:
+                    scene_image = opened.convert("RGB")
+                naturals = []
+                for index in order[:RESCALE_SHADOW_MAX]:
+                    with Image.open(io.BytesIO(images[index])) as opened:
+                        naturals.append(crop_naturalness(scene_image, opened.convert("RGB"), crop, bounds))
+                kept = keep[:RESCALE_SHADOW_MAX]
+                multi_header = multi_metric_header([scores[index] for index in order[:RESCALE_SHADOW_MAX]],
+                                                   [ranked_scales[index] for index in kept], naturals)
+            except Exception as error:  # shadow evidence must never fail the redraw
+                multi_header = f"v1;status=error:{type(error).__name__}"[:60]
+        gate_headers["X-Retake-Redraw-Multi-Metric"] = multi_header[:300]
     best = order[0]
     level = report.get("photo_level_similarity")
     price = price_per_image(config.provider, config.model, size)

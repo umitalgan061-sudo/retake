@@ -221,3 +221,66 @@ export function snapshotShownResults(results, shown, target, selectedFaceIndex) 
 export function needsChainRestore(snapshot, outcome, currentResult) {
   return Boolean(snapshot?.items?.length) && !(outcome && currentResult);
 }
+
+// R69: product rule "pixels outside the selected face's mask stay exactly as
+// they were". The engine redraws a copy of at most SCENE_MAX_EDGE (sent as
+// JPEG), so its whole-photo result is resized and re-encoded. The browser
+// pastes only the redrawn head box, through the engine's own soft ellipse,
+// into the photo at its own resolution.
+// Without a size change it is only lossless (default); with an enlargement
+// the head is softer than the photo around it, so it is an extra comparison
+// view until the person's A/B says it looks right.
+export const NATIVE_COMPOSITE_DEFAULT_FACTOR = 1.05;
+export const NATIVE_COMPOSITE_MAX_FACTOR = 4;
+
+export function parseRedrawBox(value) {
+  const match = /^v1;scene=(\d{2,5})x(\d{2,5});box=(-?\d{1,5}),(-?\d{1,5}),(-?\d{1,5}),(-?\d{1,5});mask=ellipse$/.exec(String(value || ""));
+  if (!match) return null;
+  const [sceneWidth, sceneHeight, left, top, right, bottom] = match.slice(1).map(Number);
+  if (!(left >= 0 && top >= 0 && right <= sceneWidth && bottom <= sceneHeight && right - left >= 16 && bottom - top >= 16)) return null;
+  return { sceneWidth, sceneHeight, left, top, right, bottom };
+}
+
+/**
+ * How to paste a redraw candidate into the photo at its own size:
+ * `{ mode, factor, source, patch, protect }` (source in the candidate's pixels,
+ * patch and protected faces in the photo's) or `{ mode: "off", reason }`.
+ * mode "replace" (no enlargement: lossless) or "compare" (enlarged head).
+ */
+export function nativeCompositePlan(box, candidateSize, naturalSize, protectFaces = []) {
+  if (!box) return { mode: "off", reason: "no-box" };
+  const sizes = [candidateSize?.width, candidateSize?.height, naturalSize?.width, naturalSize?.height];
+  if (!sizes.every((value) => Number.isFinite(value) && value > 0)) return { mode: "off", reason: "no-size" };
+  if (candidateSize.width !== box.sceneWidth || candidateSize.height !== box.sceneHeight) return { mode: "off", reason: "size-mismatch" };
+  const factorX = naturalSize.width / box.sceneWidth;
+  const factorY = naturalSize.height / box.sceneHeight;
+  if (Math.abs(factorX - factorY) > 0.01 * Math.max(factorX, factorY)) return { mode: "off", reason: "aspect" };
+  const factor = (factorX + factorY) / 2;
+  if (factor < 0.99 || factor > NATIVE_COMPOSITE_MAX_FACTOR) return { mode: "off", reason: "scale" };
+  const clampX = (value) => Math.max(0, Math.min(naturalSize.width, Math.round(value)));
+  const clampY = (value) => Math.max(0, Math.min(naturalSize.height, Math.round(value)));
+  const x = clampX(box.left * factorX), y = clampY(box.top * factorY);
+  const patch = { x, y, width: clampX(box.right * factorX) - x, height: clampY(box.bottom * factorY) - y };
+  if (patch.width < 16 || patch.height < 16) return { mode: "off", reason: "small" };
+  // Other people's faces (sent in the candidate's pixels): the photo's own pixels go back.
+  const protect = (Array.isArray(protectFaces) ? protectFaces : []).map((face) => {
+    if (![face?.x, face?.y, face?.width, face?.height].every(Number.isFinite)) return null;
+    const left = clampX(face.x * factorX), top = clampY(face.y * factorY);
+    const right = clampX((face.x + face.width) * factorX), bottom = clampY((face.y + face.height) * factorY);
+    const overlaps = right > patch.x && left < patch.x + patch.width && bottom > patch.y && top < patch.y + patch.height;
+    return overlaps && right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
+  }).filter(Boolean).slice(0, 8);
+  return {
+    mode: factor <= NATIVE_COMPOSITE_DEFAULT_FACTOR ? "replace" : "compare",
+    factor: Math.round(factor * 1000) / 1000,
+    source: { x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top },
+    patch,
+    protect
+  };
+}
+
+/** Report value: `replace;factor=1.000;faces=0` or `off:size-mismatch`. */
+export function nativeCompositeDiagnostic(plan, done = true) {
+  if (!plan || plan.mode === "off") return `off:${plan?.reason || "no-plan"}`;
+  return `${done ? plan.mode : "error"};factor=${plan.factor.toFixed(3)};faces=${plan.protect.length}`;
+}

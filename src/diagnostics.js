@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r68";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r69";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -374,6 +374,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (light) lines.push(light);
   const proportions = describeProportions(headers["x-retake-redraw-proportions"]);
   if (proportions) lines.push(proportions);
+  const outside = describeRedrawOutside(headers);
+  if (outside) lines.push(outside);
   const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
   if (multiMetric) lines.push(multiMetric);
   const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
@@ -616,6 +618,42 @@ export function describeTransitions(value) {
     grain = `kenardaki cilt dokusu ${match[6]} kat, ${word}`;
   }
   return `Baş kenarındaki geçişler (fotoğrafa göre renk sıçraması, Lab; 0 = fark yok; yalnız rapor): ${zones}; en belirgin: ${ZONE_WORDS[match[5]]}; ${grain}.`;
+}
+
+/**
+ * R69: whether the pixels outside the redrawn head stayed the photo's own.
+ * The engine proves its copy (`x-retake-redraw-outside`); the browser says
+ * whether it pasted the head into the photo at its own resolution.
+ */
+export function describeRedrawOutside(headers = {}) {
+  if (headers["x-retake-edit-mode"] !== "generative" || headers["x-retake-generative-provider"] !== "local") return "";
+  const parts = [];
+  const outside = String(headers["x-retake-redraw-outside"] || "");
+  const measured = /^v1;candidates=(\d{1,2});changed=(\d{1,9});max=(\d{1,3})$/.exec(outside);
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(outside);
+  if (measured) {
+    parts.push(measured[2] === "0"
+      ? `motorun kopyasında baş kutusu dışında hiçbir piksel değişmedi (${measured[1]} aday)`
+      : `motorun kopyasında baş kutusu dışında ${measured[2]} piksel değişti (en büyük fark ${measured[3]}/255); bu kural ihlali`);
+  } else if (status) {
+    parts.push(`motor kutu dışını ölçemedi (${status[1]})`);
+  } else {
+    parts.push("motor kutu dışını ölçmedi (motor r69'dan eski olabilir)");
+  }
+  const native = String(headers["browser-redraw-native"] || "");
+  const plan = /^(replace|compare|error);factor=(\d\.\d{3});faces=(\d)$/.exec(native);
+  const off = /^off:([a-z-]{1,20})$/.exec(native);
+  if (plan?.[1] === "replace") {
+    parts.push("sonuç fotoğrafın kendi çözünürlüğünde; yalnız yeniden çizilen baş yerleştirildi, dışı birebir fotoğrafın kendi pikselleri");
+  } else if (plan?.[1] === "compare") {
+    parts.push(`fotoğraf motora ${plan[2]} kat küçültülerek gönderildi; varsayılan sonuç bu küçük kopya (dışı yeniden kodlandı), tam çözünürlüklü karşılaştırma görünümü eklendi, varsayılan olması karşılaştırmanı bekliyor`);
+  } else if (plan?.[1] === "error") {
+    parts.push("tam çözünürlüklü yerleştirme denendi ama oluşturulamadı; sonuç motorun kopyası");
+  } else if (off) {
+    parts.push(off[1] === "no-box" ? "tam çözünürlüklü yerleştirme yapılmadı (motor baş kutusunu bildirmedi)"
+      : `tam çözünürlüklü yerleştirme yapılmadı (${off[1]}); sonuç motorun kopyası`);
+  }
+  return `Maske dışı koruma: ${parts.join("; ")}.`;
 }
 
 /** R68 (report only): face width/height and eye span of each delivered candidate against the photo. */

@@ -95,3 +95,39 @@ yanıltıcı olduğunu gösterdi ve düzeltildi.
 profil ↔ kazanan sonuç eşleşmesi gerektirir. Otomatik güncelleme merge edilen motoru
 kullanıcının PC'sine kendiliğinden kurduğu için, kalibre edilmemiş bir karar mekanizması
 doğrudan kullanıcının fotoğraflarını etkilerdi. Önce gölge veri toplanacak.
+
+## R54 — "Yeniden üret" büyük kafa hatası (16 Aralık, kullanıcı raporu)
+
+**Belirti**: Yakın çekim selfie'de "Kişiyi baştan çiz → Yeniden üret" çıktısında baş
+fotoğrafın çoğunu kaplayan dev bir kafa oldu. Tanı raporu: `browser-redraw-scales:
+2.31,na,na,na,na,na`, `browser-redraw-choice: unmeasured`, `browser-redraw-chosen: 2`.
+
+**Kök neden (iki hata üst üste)**
+1. Motor (R47 bağlam kutusu): FLUX'a gönderilen bölge yüz boyutunun katlarıyla
+   hesaplanıyordu; yakın çekim bir yüzde fotoğrafın ~%40 dışına taşıyor, taşan kısım
+   kenar piksellerinin uzatılmasıyla dolduruluyordu. Model bu bulanık çerçevede başı
+   2,3 kat büyük çizdi.
+2. Tarayıcı (R46 seçimi): 1. aday 2,31× ölçüldü; diğer 5 adayda baş, arama bölgesi
+   (eski yüzün 2,2 katı) dışına taştığı için **bulunamadı**. Kural "ölçülemeyen aday,
+   ölçülen uygun aday yoksa kullanılır" idi → ölçülmemiş dev baş kimlik pekiştirmesine
+   gitti. Yani "ölçülmedi" burada "çok büyük" demekti.
+
+**Düzeltme**
+- `generative_portrait.redraw_boxes`: bağlam kutusu fotoğrafın içine kaydırılır, sığmazsa
+  fotoğraf boyutunda kesilir; baş kutusu bağlamın içinde kalır. Model yalnız gerçek
+  piksel görür. Fotoğrafın içinde kalan kutular (14 Aralık padel) aynen korunur.
+- `chooseRedrawCandidate`: ölçülmemiş baş **asla** pekiştirmeye gitmez.
+- Baş ölçümü önce 2,2×, bulamazsa 4,5× genişlikte bölgede aranır.
+- Reddedilen yeniden çizim geçmişe eklenir ama ekrandaki önceki sonucun yerine geçmez.
+- Eski raporlarda (R54 öncesi) "ölçülmeyen baş kabul edildi" uyarısı gösterilir.
+- Revizyon `portrait-quality-20261216-r54`, kabuk `retake-shell-v61`.
+
+**Kanıt**: `tests/r54-redraw-head.test.js` (4), `tests/test_r54_redraw_context.py` (6) —
+raporlanan ölçeklerle birebir senaryo. **GPU'da doğrulanmadı**: FLUX'un fotoğraf içi
+bağlamla başı doğru boyutta çizip çizmediği gerçek bir çalıştırmayla görülmeli. Çizmezse
+artık dev baş uygulanmaz; aday geçmişte "baş %… büyük" etiketiyle görünür.
+
+**Bilinen sınır**: "Önerilen sonraki adım" bu selfie için baştan çizimi önermişti
+(doğallık %86 < 85 eşiği değil, kimlik yetersiz). Yakın çekim, önden bir yüzde baştan
+çizim yüz değiştirmeye göre risklidir; öneri kuralı gölge mod verisiyle (R53 profili:
+yüz boyutu, poz) yeniden ayarlanacak.

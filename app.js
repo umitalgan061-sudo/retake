@@ -52,7 +52,7 @@ import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   EDIT_METHODS, chooseEditRoute, describeEditRoute,
-  REDRAW_HEAD_SCALE, chooseRedrawCandidate, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
+  REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
@@ -619,10 +619,10 @@ function faceFromLandmarks(landmarks, sourceWidth, sourceHeight) {
 // FaceLandmarker's built-in detector is tuned for faces that fill the frame.
 // For a face the first pass missed, zoom into the region BlazeFace found and
 // run the 478-point mesh there, then map the mesh back to the full photo.
-function refineFaceInRegion(image, box, sourceWidth, sourceHeight) {
+function refineFaceInRegion(image, box, sourceWidth, sourceHeight, factor = 2.2) {
   const centerX = (box.x + box.width / 2) * sourceWidth;
   const centerY = (box.y + box.height / 2) * sourceHeight;
-  const side = Math.max(box.width * sourceWidth, box.height * sourceHeight) * 2.2;
+  const side = Math.max(box.width * sourceWidth, box.height * sourceHeight) * factor;
   const left = clamp(Math.round(centerX - side / 2), 0, sourceWidth - 1);
   const top = clamp(Math.round(centerY - side / 2), 0, sourceHeight - 1);
   const regionWidth = Math.min(sourceWidth - left, Math.round(side));
@@ -2842,7 +2842,9 @@ async function runGenerativeEdit(options = {}) {
       ...(local ? { "browser-redraw-attempt": String(attempt) } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });
-    const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale) : "");
+    const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale)
+      : decision.index === null ? " · baş ölçülemedi" : "");
+    const shownBefore = state.result;
     for (const other of [...others].reverse()) {
       addResult(other.blob, label(other, `Yeniden üretim · ${other.rank}. aday`), {
         ...base, similarity: other.similarity,
@@ -2856,9 +2858,14 @@ async function runGenerativeEdit(options = {}) {
       polishMeta = scaleDiagnostics(ranked[decision.index]);
     }
     if (decision.index === null) {
+      // R54: a rejected redraw stays in the history but does not replace the shown result.
+      const keep = shownBefore ? state.results.indexOf(shownBefore) : -1;
+      if (keep >= 0) selectResult(keep);
       headSizeRejected = true;
       rejectedScales = decision.scales;
-      showToast("Yeniden çizilen adayların hepsinde baş boyutu değişti; büyük baş fotoğrafa uygulanmadı.");
+      showToast(decision.status === "unmeasured"
+        ? "Yeniden çizilen adaylarda baş boyutu ölçülemedi; ölçülmeyen baş fotoğrafa uygulanmadı."
+        : "Yeniden çizilen adayların hepsinde baş boyutu değişti; büyük baş fotoğrafa uygulanmadı.");
     } else if (decision.status === "next-candidate") {
       showToast(`En yakın aday başı büyüttüğü için ${ranked[decision.index].rank}. aday kullanılıyor.`);
     }
@@ -2927,8 +2934,12 @@ async function measureRedrawHeadScale(blob, face, sourceGeometry, sourceHeight) 
   try {
     loaded = await loadImage(blob);
     const width = loaded.image.naturalWidth, height = loaded.image.naturalHeight;
-    const detected = refineFaceInRegion(loaded.image, face, width, height);
-    const geometry = portraitGeometry(detected?.mesh, width, height);
+    // R54: a head drawn much larger no longer fits the usual search region; look wider.
+    let geometry = null;
+    for (const factor of REDRAW_SEARCH_FACTORS) {
+      geometry = portraitGeometry(refineFaceInRegion(loaded.image, face, width, height, factor)?.mesh, width, height);
+      if (geometry) break;
+    }
     // The scene may have been sent smaller than the photo: compare in photo pixels.
     return geometry ? redrawHeadScale(sourceGeometry, { height: geometry.height * (sourceHeight / height) }) : null;
   } catch (error) {

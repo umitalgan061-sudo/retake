@@ -465,6 +465,33 @@ def context_region(width: int, height: int, bounds: Mapping[str, float]) -> tupl
     return (round(cx - half_w), round(cy - 1.6 * h), round(cx + half_w), round(cy + 3.4 * h))
 
 
+def fit_inside(box: tuple[int, int, int, int], width: int, height: int) -> tuple[int, int, int, int]:
+    """R54: the box moved into the photo, and cut to the photo where it is larger.
+    16 Dec selfie: the R47 context of a close-up face reached about 40 % past the
+    photo; FLUX.2 Klein saw edge-smeared padding and drew the head 2.3x too big."""
+    def axis(low: int, high: int, size: int) -> tuple[int, int]:
+        if high - low >= size:
+            return 0, size
+        if low < 0:
+            return 0, high - low
+        if high > size:
+            return size - (high - low), size
+        return low, high
+    left, right = axis(int(box[0]), int(box[2]), int(width))
+    top, bottom = axis(int(box[1]), int(box[3]), int(height))
+    return left, top, right, bottom
+
+
+def redraw_boxes(width: int, height: int, bounds: Mapping[str, float]) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
+    """(head box, context box), both inside the photo; the head box inside the context."""
+    context = fit_inside(context_region(width, height, bounds), width, height)
+    head = head_region(width, height, bounds)
+    head = (max(head[0], context[0]), max(head[1], context[1]), min(head[2], context[2]), min(head[3], context[3]))
+    if head[2] - head[0] < 16 or head[3] - head[1] < 16:
+        raise GenerativeError("invalid-image", "Seçilen yüz fotoğrafın dışında kalıyor.")
+    return head, context
+
+
 def head_patch(context_out, context_box, box):
     """The head box cut from the model's output of the larger context box."""
     from PIL import Image
@@ -543,8 +570,7 @@ def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mappi
         model = "retake-local/flux2-klein-4b"
     with Image.open(io.BytesIO(scene_jpeg)) as opened:
         scene = opened.convert("RGB")
-    box = head_region(scene.width, scene.height, bounds)
-    context = context_region(scene.width, scene.height, bounds)
+    box, context = redraw_boxes(scene.width, scene.height, bounds)
     region = Image.fromarray(crop_padded(scene, context))
     scale = min(1.0, LOCAL_REGION_EDGE / max(region.size))
     sent = region.resize((max(16, round(region.width * scale)), max(16, round(region.height * scale))), Image.LANCZOS) \

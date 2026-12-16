@@ -18,7 +18,8 @@ test("the closest candidate that keeps the head size goes on to the identity pas
   assert.deepEqual(chooseRedrawCandidate([{ scale: 1.05 }, { scale: 1.0 }]), { index: 0, status: "kept", scales: [1.05, 1.0] });
   assert.deepEqual(chooseRedrawCandidate([{ scale: 1.37 }, { scale: 1.12 }, { scale: 1.0 }]).index, 1);
   assert.equal(chooseRedrawCandidate([{ scale: 1.37 }, { scale: 1.12 }]).status, "next-candidate");
-  assert.deepEqual(chooseRedrawCandidate([{ scale: 1.37 }, { scale: null }]), { index: 1, status: "unmeasured", scales: [1.37, null] });
+  // R54: an unmeasured head is never polished.
+  assert.deepEqual(chooseRedrawCandidate([{ scale: 1.37 }, { scale: null }]), { index: null, status: "head-size", scales: [1.37, null] });
   assert.deepEqual(chooseRedrawCandidate([{ scale: 1.37 }, { scale: 0.7 }]), { index: null, status: "head-size", scales: [1.37, 0.7] });
   assert.equal(chooseRedrawCandidate([]).status, "head-size");
 });

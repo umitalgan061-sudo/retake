@@ -212,6 +212,16 @@ doğallık 91,8 (kenar 79). Sonuçlar:
 - Testler: `tests/test_r55_quality_benchmark.py` (8), `tests/test_r55_history_audit.py` (2).
 - Birleşti: PR #184 (`a22b9d9`).
 
+## R54.1 — her commit'te CI (otomatik güncelleme takılması)
+
+16 Aralık 14:41 raporunda `auto_update.last_result: ci-pending`. Neden: main yalnız belge
+commit'leriyle bitiyordu; "Web quality" yol filtreli olduğu için bu commit'lerde koşu yoktu
+ve güncelleyici yalnız kendi push koşusu başarılı olan main commit'ini kurar. Kod
+commit'inden sonra belge commit'i gelirse PC kodu hiç almayabilirdi; ayrıca belge PR'larında
+yayın koruyucusu (sır/GPS taraması) çalışmıyordu. Düzeltme: yol filtreleri kaldırıldı, her
+PR ve main push'u test edilir. Yayın kümesi değişmediyse Hosting yeniden yüklenmez (tam
+parmak izi karşılaştırması), kota kullanılmaz. Test: `tests/test_r54_1_ci_every_commit.py`.
+
 ## R56 — aşama süreleri ve kaynak ölçümü, yalnız rapor (Paket B, ilk adım)
 
 | Alan | Değer |

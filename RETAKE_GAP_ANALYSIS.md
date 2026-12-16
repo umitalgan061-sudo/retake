@@ -48,7 +48,7 @@ uçtan uca kalite kazancı kanıtlanmadı.
 | 14 public fotoğrafta GPS konumu | R51'de düzeltildi; git geçmişi onay bekliyor |
 | Kullanılmayan kişisel fotoğraflar ve README'ler Hosting'de | R51'de düzeltildi, **canlıya gidemedi** (aşağı) |
 | Deploy öncesi kontrol yalnız örnek dosyalara bakıyordu (R51 değişikliği "zaten yayında" sayıldı) | R51.1'de düzeltildi |
-| Firebase Hosting depolama kotası dolu → deploy HTTP 429 | Kullanıcı onayı bekliyor (eski sürüm silme) |
+| Firebase Hosting depolama kotası dolu → deploy HTTP 429 | Çözüldü 16 Aralık (eski sürümler silindi, R54 canlıda) |
 | #153'ün LoRA katkı kanıtı hiç main'e girmemişti (raporlar LoRA'nın gerçekten kazanana katkı verip vermediğini söyleyemiyordu) | R52'de taşındı |
 
 ## F. Eksik / yeni geliştirilmesi gereken

@@ -68,3 +68,6 @@ test-results/
 
 !.dev.vars.example
 __pycache__/
+
+# Written by the deploy job only (publish-set fingerprint)
+/retake-release.json

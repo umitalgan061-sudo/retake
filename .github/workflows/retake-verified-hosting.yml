@@ -66,6 +66,9 @@ jobs:
       - name: Publish only allowlisted, location-free, secret-free files
         if: steps.current.outputs.current == 'true'
         run: python3 tools/publish_guard.py
+      - name: Write the publish-set fingerprint (retake-release.json)
+        if: steps.current.outputs.current == 'true'
+        run: python3 tools/verify_live_hosting.py --write-marker
       - name: Check existing release
         id: live
         if: steps.current.outputs.current == 'true'

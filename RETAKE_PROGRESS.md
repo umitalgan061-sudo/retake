@@ -26,3 +26,19 @@ JS 271/271 (yerel). CI ve canlı doğrulama sonucu `RETAKE_RELEASE_STATUS.md`'de
 **Sorunlar**: Eski commit'lerde GPS'li sürümler duruyor (onay bekliyor).
 
 **Sonraki**: R52 (#153 LoRA katkı kanıtı), R53 (fotoğraf analiz profili, gölge mod).
+
+## R51.1 — "yeşil ama yayınlanmamış" deploy hatası
+
+**Bulgu**: R51 merge edildi, "Retake verified hosting" başarılı bitti, ama canlı sitede
+GPS'li `head-references/IMG_5473.jpeg` eski baytlarıyla (1 879 731 B) duruyordu. Deploy
+öncesi "canlı sürüm zaten eşleşiyor mu" kontrolü yalnız kabuk dosyalarını ve manifestteki
+fotoğrafları örnekliyordu; `firebase.json` ignore değişikliği bu örnekte görünmediği için
+deploy atlanmıştı.
+
+**Düzeltme**: deploy işi artık tüm yayın kümesinin (her yol + SHA-256) parmak izini
+`retake-release.json` olarak yayınlıyor; `verify_live_hosting.py` canlı parmak izi
+checkout'unkine eşit değilse sürümü "eşleşmiyor" sayar → deploy çalışır.
+
+**Kanıt**: `tests/test_verify_live_hosting.py` +4 test (örneklenmeyen dosyanın yayından
+çıkması deploy'u zorlar; işaretsiz sürüm eşleşme sayılmaz). Yerelde canlıya karşı:
+157/157 örnek dosya eşleşiyor, parmak izi eşleşmiyor → doğru karar "yayınla".

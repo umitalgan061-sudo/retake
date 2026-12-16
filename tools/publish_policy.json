@@ -9,6 +9,7 @@
     "manifest.webmanifest",
     "head-studio.html",
     "head-studio.css",
+    "retake-release.json",
     "src/*.js",
     "icons/*",
     "assets/fonts/*",

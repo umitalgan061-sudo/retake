@@ -1,0 +1,61 @@
+# Retake — ana geliştirme planı
+
+Amaç: Retake'i, izinli kişisel referansları anlayan, fotoğrafı analiz edip doğru yöntemi
+seçen, yalnız seçilen bölgeyi değiştiren yerel ve ücretsiz bir kişisel portre stüdyosuna
+dönüştürmek. Değişmez şartlar `HAFIZE.md`'dedir ve bu plandan üstündür.
+
+## Çalışma kuralları
+
+- Paketler bağımlılık sırasıyla, her biri ayrı PR, test edilmiş, CI yeşil.
+- Motor davranışını değiştiren her paket ya yalnız raporlar (gölge mod) ya da gerçek GPU
+  A/B kanıtıyla gelir — otomatik güncelleme merge edilen motoru kullanıcının PC'sine taşır.
+- Ücret doğuran, kişisel veri paylaşan, geri döndürülemez işlem yok (onaysız).
+
+## P0 — güvenlik, kararlılık, doğrulama
+
+| ID | İş | Durum |
+| --- | --- | --- |
+| P0-1 | Yayın allowlist'i, GPS/sır/ağırlık taraması, foto envanteri (R51) | **Tamam** |
+| P0-2 | Public fotoğraflardaki GPS temizliği (R51) | **Tamam** (geçmiş: onay bekliyor) |
+| P0-3 | Kalıcı devir belgeleri (`RETAKE_*.md`) | **Tamam**, her pakette güncellenir |
+| P0-4 | Git geçmişini temizleme | **Onay bekliyor** |
+| P0-5 | Public kişisel verilerin özel kasaya taşınması | **Plan hazır, onay bekliyor** |
+
+## P1 — yapay zekâ, model, kalite, performans
+
+| ID | İş | Durum |
+| --- | --- | --- |
+| P1-1 | LoRA katkısının ölçülebilir kanıtı (#153'ün güncel koda taşınması) (R52) | Planlandı |
+| P1-2 | Fotoğraf analiz profili (Image Intelligence) (R53) | Planlandı |
+| P1-3 | İşlem planı / orkestrasyon önerisi, adaptif aday bütçesi (R53) | Planlandı |
+| P1-4 | Çok boyutlu kalite sözleşmesi, ölçülemeyen = `unmeasured` (R53) | Planlandı |
+| P1-5 | Planı motora bağlama (aday bütçesi, erken durdurma) | Bekliyor: P1-2..4 GPU kalibrasyonu |
+| P1-6 | Hedef poza göre referans seçimi (açı bankasından) | Planlandı |
+| P1-7 | Kişisel LoRA bağımsız doğrulama seti | Kullanıcı yeni oturum fotoğrafları çekmeli |
+| P1-8 | GPU kaynak paneli (VRAM/RAM tepe, model yükleme süreleri) `/health`'te | Planlandı |
+| P1-SEC-3 | Otomatik güncellemede imzalı etiket doğrulaması | Planlandı |
+
+## P2 — kullanıcı deneyimi
+
+| ID | İş | Durum |
+| --- | --- | --- |
+| P2-1 | Analiz profilini ve planı sonuç raporunda gösterme (R53) | Planlandı |
+| P2-2 | Sürüklenebilir önce/sonra, senkron yakınlaştırma | Kısmen var (sonuç stüdyosu); denetlenecek |
+| P2-3 | Çok aday karşılaştırma, toplu işleme | Planlandı |
+| P2-4 | Şifreli kişisel yedek | Planlandı |
+| P2-5 | MediaPipe CDN varlıklarını kendi Hosting'imizden sunma (tedarik zinciri) | Planlandı |
+
+## Sıradaki paketler (öneri sırası)
+
+1. R52: #153 LoRA katkı kanıtını güncel koda taşı.
+2. R53: fotoğraf analiz profili + işlem planı (gölge mod), çok boyutlu kalite sözleşmesi.
+3. R53 gölge mod verisini kullanıcının gerçek işlerinden topla → eşikleri kalibre et.
+4. P1-5: plan → aday bütçesi (yalnız ölçülmüş süre/kalite kazancıyla).
+5. P1-8 GPU paneli, P1-6 poz duyarlı referans seçimi.
+6. P2-3 çok aday karşılaştırma.
+
+## Engellenenler (erişim/donanım)
+
+- Gerçek GPU testleri: bulut oturumunda GPU yok, kullanıcı bilgisayarı bağlı değildi.
+- iOS: Xcode/simülatör/cihaz yok; lisanslı yüz değiştirme ağırlığı yok.
+- NVIDIA API yetenek doğrulaması: anahtar yok, kişisel fotoğraf gönderimi onay ister.

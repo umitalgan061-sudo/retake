@@ -349,6 +349,8 @@ Eski adres https://retake06.web.app (`hafize-23465` projesi, `.firebaserc` için
 
 Yüz profili ve çıkarım yerel bilgisayarda yapılır; kırpılmış profil görselleri ve ağırlıklar tarayıcının IndexedDB alanında cihazda saklanır. Ancak 25 orijinal referans JPEG'i public GitHub deposunda ve Firebase Hosting alanında bulunabilir; eski Git commit'lerinde de kalmış olabilir. Yerel profil önbelleği bu kaynak fotoğrafları public olmaktan çıkarmaz. Bunları gizli kabul etme. Fotoğrafları public depodan çıkarmak ve Git geçmişini temizlemek ayrı bir güvenlik çalışmasıdır; yalnızca yeni commit'ten silmek geçmiş kopyaları ortadan kaldırmaz.
 
+R51'den beri her CI koşusu ve her Hosting yayını `tools/publish_guard.py`'den geçer: yayınlanan dosyalar `tools/publish_policy.json` allowlist'inde olmalı, yayınlanan fotoğraflar bir referans manifestinde listelenmeli, kişisel fotoğraf klasörlerinin sayısı politikadakine eşit olmalı, hiçbir görüntü GPS konumu taşımamalı ve izlenen dosyalarda ağırlık, embedding ya da gizli anahtar bulunmamalı. Yeni bir yüz fotoğrafı ancak politika dosyası bilinçli olarak düzenlenerek yayınlanabilir. Ayrıntı ve migrasyon planı: `RETAKE_SECURITY_AUDIT.md`.
+
 Model ağırlıklarının lisansları farklıdır. FaceFusion kataloğunda `hyperswap_1b_256` ResearchRAIL, `alphaface_256` Non-Commercial, `uniface_256` ise Unknown olarak listelenir. Ticari kullanım hakkı olduğunu varsayma; iki modelin ve yardımcı ağırlıkların lisansını ayrı ayrı doğrula.
 
 ## Testler

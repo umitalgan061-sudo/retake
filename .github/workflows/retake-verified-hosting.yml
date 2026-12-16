@@ -63,6 +63,9 @@ jobs:
       - name: Publish only git-tracked files
         if: steps.current.outputs.current == 'true'
         run: python3 tools/hosting_manifest.py
+      - name: Publish only allowlisted, location-free, secret-free files
+        if: steps.current.outputs.current == 'true'
+        run: python3 tools/publish_guard.py
       - name: Check existing release
         id: live
         if: steps.current.outputs.current == 'true'

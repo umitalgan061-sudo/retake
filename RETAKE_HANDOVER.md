@@ -1,0 +1,69 @@
+# Retake — devir notu (sonraki ajan buradan başlar)
+
+Son güncelleme: 16 Aralık 2026, R51 geliştirme oturumu.
+
+## 1. Önce oku (bu sırayla)
+
+1. `HAFIZE.md` — değişmez şartlar. Bunlar bu belgelerin hepsinden üstündür.
+2. Bu dosya — nerede kaldığımız.
+3. `RETAKE_PROGRESS.md` — paket paket yapılanlar ve kanıtları.
+4. `RETAKE_GAP_ANALYSIS.md` — her sistemin gerçek durumu (doğrulanmış / GPU'da denenmemiş / eksik).
+5. `RETAKE_MASTER_PLAN.md` — P0/P1/P2 sırası ve sıradaki paketler.
+6. İhtiyaca göre: `RETAKE_ARCHITECTURE.md`, `RETAKE_MODEL_REGISTRY.md`,
+   `RETAKE_QUALITY_BENCHMARK.md`, `RETAKE_TEST_MATRIX.md`,
+   `RETAKE_SECURITY_AUDIT.md`, `RETAKE_RELEASE_STATUS.md`.
+7. Ayrıntılı tarihçe: `docs/QUALITY_PIPELINE_ROADMAP.md` (R33–R50 her sürümün gerekçesi).
+
+## 2. Çalışma ortamı gerçekleri
+
+- Depo herkese açık: `umitalgan061-sudo/retake`, varsayılan dal `main`.
+- `main`'e merge → "Web quality" CI → yeşilse "Retake verified hosting" iş akışı
+  Firebase'e (`retake06-ua.web.app`) yayınlar ve canlı baytları SHA-256 ile doğrular.
+  Elle deploy gerekmez; merge sonrası iş akışının sonucunu kontrol et.
+- Kullanıcının Windows GPU bilgisayarı (RTX A4000 16 GB) isteğe bağlı otomatik
+  güncelleme kullanıyor (`docs/AUTO_UPDATE.md`): yeşil `main` commit'ini motor boştayken
+  kurar. **Yani motor (Python) değişiklikleri merge'den sonra kullanıcının GPU'suna
+  kendiliğinden gider.** Motor davranışını değiştiren kod bu yüzden ya yalnız
+  raporlayıcı olmalı ya da gerçek GPU A/B kanıtıyla gelmeli.
+- Bulut oturumlarında GPU yok, kullanıcının bilgisayarı bağlı değil, Xcode yok.
+  Bu ortamda "gerçek GPU testi", "iOS cihaz testi" yapılamaz; yapılmış gibi yazma.
+- Kalite revizyonu iki yerde eşleşmeli: `tools/facefusion_local_server.py`
+  `QUALITY_PIPELINE_REVISION` ve `src/diagnostics.js` `EXPECTED_QUALITY_REVISION`.
+  Web kabuğu değişince `sw.js` `SHELL_CACHE` artırılır.
+
+## 3. Testleri çalıştırma
+
+```bash
+npm test
+```
+
+```bash
+python3 -m pip install numpy opencv-python-headless Pillow
+```
+
+```bash
+python3 -m unittest discover -s tests -p "test_*.py"
+```
+
+```bash
+python3 tools/validate_assets.py && python3 tools/publish_guard.py && python3 tools/hosting_manifest.py
+```
+
+Python takımı ~4,5 dk sürer (CPU). Bunlar birim ve sahte motor testleridir;
+gerçek GPU/fotoğraf kalitesi testi değildir.
+
+## 4. Nerede kaldık
+
+Bkz. `RETAKE_PROGRESS.md` son bölüm. Açık işler ve engeller `RETAKE_MASTER_PLAN.md`
+"Sıradaki paketler" ve "Engellenenler" bölümlerinde.
+
+## 5. Kullanıcı onayı bekleyen kararlar
+
+- Git geçmişinde GPS konumu içeren 14 fotoğrafın eski sürümleri duruyor
+  (R51 yalnız güncel dosyaları temizledi). Geçmişi yeniden yazmak (force-push)
+  geri döndürülemez; kullanıcı onayı olmadan yapılmaz. Bkz. `RETAKE_SECURITY_AUDIT.md`.
+- 25 referans + 128 kafa/video karesi (Hosting'de 114; 14 IMG_54xx R51'den beri yayında değil)
+  kullanıcının 13 Kasım kararıyla herkese açık repoda.
+  Özel kasaya taşıma planı `RETAKE_SECURITY_AUDIT.md` §4'te; uygulanması onay ister.
+- Açık PR #153 (R33 dalı): yararlı kısmı (LoRA katkı kanıtı) güncel koda taşınacak (R52);
+  PR'ın kapatılması kullanıcıya bırakılır.

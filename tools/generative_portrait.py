@@ -961,6 +961,63 @@ def tone_header(drift: tuple[float, float] | None, applied: bool, after: tuple[f
     return text
 
 
+# --- R66: light on the face against the photo (report only) -----------------
+
+LIGHT_MIN_PIXELS = 50
+
+
+def face_light(image, box) -> dict[str, float] | None:
+    """Lab lightness of the skin-like pixels in the face core: median brightness,
+    side light (right half minus left half), top minus bottom, and shadow depth
+    (90th minus 10th percentile). None when too little skin is visible."""
+    import numpy as np
+    import cv2
+    region = np.ascontiguousarray(np.asarray(image.convert("RGB").crop(box))[:, :, ::-1])
+    if region.shape[0] < 12 or region.shape[1] < 12:
+        return None
+    lum = cv2.cvtColor(region, cv2.COLOR_BGR2LAB)[:, :, 0].astype(np.float32)
+    keep = (lum > 25) & (lum < 245)
+    if keep.sum() < LIGHT_MIN_PIXELS:
+        return None
+    half_w, half_h = lum.shape[1] // 2, lum.shape[0] // 2
+    parts = {"left": (slice(None), slice(0, half_w)), "right": (slice(None), slice(half_w, None)),
+             "top": (slice(0, half_h), slice(None)), "bottom": (slice(half_h, None), slice(None))}
+    medians = {}
+    for name, (rows, cols) in parts.items():
+        values = lum[rows, cols][keep[rows, cols]]
+        if values.size < LIGHT_MIN_PIXELS // 4:
+            return None
+        medians[name] = float(np.median(values))
+    values = lum[keep]
+    return {"brightness": float(np.median(values)), "side": medians["right"] - medians["left"],
+            "vertical": medians["top"] - medians["bottom"],
+            "contrast": float(np.percentile(values, 90) - np.percentile(values, 10))}
+
+
+def light_drift(scene, candidate, bounds: Mapping[str, float]) -> tuple[dict, dict] | None:
+    """(photo, candidate) light on the same face core box; None when unmeasured."""
+    if candidate.size != scene.size:
+        return None
+    box = face_core_box(bounds, *scene.size)
+    if box is None:
+        return None
+    before, after = face_light(scene, box), face_light(candidate, box)
+    if before is None or after is None:
+        return None
+    return before, after
+
+
+def light_header(found: tuple[dict, dict] | None) -> str:
+    """``v1;side=-12.0;dL=+4.2;dside=+3.1;dvert=-1.0;dcontrast=+5.0`` — the photo's
+    own side light, then how the delivered face differs (Lab L units). Changes nothing."""
+    if found is None:
+        return "v1;status=unmeasured"
+    photo, candidate = found
+    return (f"v1;side={photo['side']:+.1f};dL={candidate['brightness'] - photo['brightness']:+.1f};"
+            f"dside={candidate['side'] - photo['side']:+.1f};dvert={candidate['vertical'] - photo['vertical']:+.1f};"
+            f"dcontrast={candidate['contrast'] - photo['contrast']:+.1f}")
+
+
 # --- R65: pose and expression against the photo (report only) ---------------
 
 POSE_YAW_NOTE = 0.05    # head turn difference worth naming (fraction of face width)
@@ -1522,6 +1579,12 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         except Exception as error:  # evidence must never fail the redraw
             transition_text = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers["X-Retake-Redraw-Transitions"] = transition_text
+        # R66 (report only): brightness, side light and shadow depth on the face against the photo.
+        try:
+            light_text = light_header(light_drift(scene_image, delivered, bounds))
+        except Exception as error:  # evidence must never fail the redraw
+            light_text = f"v1;status=error:{type(error).__name__}"[:60]
+        gate_headers["X-Retake-Redraw-Light"] = light_text
     level = report.get("photo_level_similarity")
     price = price_per_image(config.provider, config.model, size)
     headers = {

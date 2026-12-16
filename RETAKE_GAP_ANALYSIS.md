@@ -23,7 +23,11 @@ bilgisayarı ve iOS cihazı **yoktu**; o sınıflar burada yeniden ölçülmedi.
 | Kişisel LoRA deneme modu (R32) | Bağımsız (eğitimde kullanılmamış) doğrulama fotoğrafı yok; `personal_model_independently_validated=false` |
 | `paired_quality_gate.py` eşli kapı | 8–32 bağımsız vaka seti hiç oluşturulmadı |
 | R52 LoRA katkı kanıtı başlıkları (#153'ten taşındı) | Birim + sahte motor testli; gerçek işte değerleri henüz görülmedi |
-| R54/R55 yeniden çizim baş ölçeği (tarayıcı + motor kapısı) | Birim + sahte motor testli; gerçek FLUX adaylarında ölçülmedi (kullanıcı raporu bekleniyor) |
+| R54/R55 yeniden çizim baş ölçeği (tarayıcı + motor kapısı) | Kullanıcının r54 raporlarında tarayıcı ölçümü görüldü (ölçekler 1,06–2,63); motor kapısı (r55+) PC'de henüz çalışmadı |
+| R58 büyük başı küçültme gölge deneyi, R59 çok ölçütlü seçim (gölge) | Birim + sahte motor; ayna fotoğrafıyla r58+ raporu bekleniyor; varsayılan karar değişmedi |
+| R60 ten kayması (düzeltme bayrakta kapalı), R64 kenar geçişleri, R65 baş açısı/ifade, R66 yüzdeki ışık | Yalnız rapor; gerçek işte değerleri henüz görülmedi |
+| R62 diğer kişilerin yüzlerini koruma | Sahte motorla piksel eşitliği testli; gerçek ayna fotoğrafında görülmedi |
+| R61 otomatik güncelleme (testten geçmiş ara sürüm, meşgul motoru bekleme), R63 FLUX bellek hatasında yeniden deneme | Birim testli; PC hâlâ R54 bildiriyordu (14:41), kurulum doğrulanmadı |
 | R53 fotoğraf analiz profili ve işlem planı (gölge mod) | Sentetik görüntülerde ölçer yönleri testli; gerçek fotoğraflarda yalnız değer aralığı kontrolü; gerçek işlerle kalibrasyon yok |
 | Otomatik güncelleme geri alma yolu | Birim testli; PC'de gerçek geri alma olayı raporlanmadı |
 
@@ -32,7 +36,7 @@ bilgisayarı ve iOS cihazı **yoktu**; o sınıflar burada yeniden ölçülmedi.
 | Sistem | Durum |
 | --- | --- |
 | İş kurtarma | Sonuç kurtarma var (`tools/job_result_store.py`, `src/job-delivery.js`); adım bazlı durum makinesi, duraklatma, adım yeniden deneme yok |
-| Çok boyutlu kalite | Kimlik, gerçeklik (ton/gren/kenar), bölgesel ayrıntı, kafa ölçeği, maske dışı ölçülüyor; poz/ifade korunumu, arka plan, diğer kişiler, aydınlatma yönü ayrı boyut olarak raporlanmıyordu → R53: hedef profili `measured`/`unmeasured` sözleşmesiyle; sonuç tarafı boyut tablosu açık |
+| Çok boyutlu kalite | Kimlik, gerçeklik (ton/gren/kenar), bölgesel ayrıntı, kafa ölçeği, maske dışı ölçülüyor; poz/ifade korunumu, arka plan, diğer kişiler, aydınlatma yönü ayrı boyut olarak raporlanmıyordu → R53: hedef profili; yeniden çizimde R62 diğer kişiler (koruma), R64 kenar geçişleri, R65 poz/ifade, R66 ışık yönü ölçülüyor (yalnız rapor). Hâlâ açık: arka plan değişimi ve lens/perspektif tutarlılığı ayrı boyut değil; ölçümler karar vermiyor |
 | NVIDIA görsel jüri | Hafize/NIM danışman jüri var; çok model uzlaşısı kısmi, kota yönetimi istemci tarafında sınırlı |
 | Kişisel kimlik profili | 25 referans tutarlılık/aykırı tespiti var; açı/ışık çeşitliliği puanı ve hedefe göre dinamik referans seçimi yok |
 
@@ -61,3 +65,5 @@ uçtan uca kalite kazancı kanıtlanmadı.
 - Şifreli kişisel yedek, özel referans kasası: yok (plan `RETAKE_SECURITY_AUDIT.md` §4).
 - GPU kuyruğu/duraklatma/ETA'lı iş durum makinesi: yok.
 - Toplu işleme, çok aday yan yana karşılaştırma: yok.
+- Yeni ölçümleri (R64–R66) seçime bağlamak: gerçek GPU işlerinden veri ve kullanıcı A/B'si olmadan yapılmayacak.
+- Yeniden çizimde erken durdurma (yeterli aday bulununca kalan tohumları atlama): yok; GPU süresi ölçülmeden açılmayacak.

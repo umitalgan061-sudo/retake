@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r65";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r66";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -368,6 +368,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (transitions) lines.push(transitions);
   const pose = describePose(headers["x-retake-redraw-pose"]);
   if (pose) lines.push(pose);
+  const light = describeLight(headers["x-retake-redraw-light"]);
+  if (light) lines.push(light);
   const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
   if (multiMetric) lines.push(multiMetric);
   const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
@@ -610,6 +612,26 @@ export function describeTransitions(value) {
     grain = `kenardaki cilt dokusu ${match[6]} kat, ${word}`;
   }
   return `Baş kenarındaki geçişler (fotoğrafa göre renk sıçraması, Lab; 0 = fark yok; yalnız rapor): ${zones}; en belirgin: ${ZONE_WORDS[match[5]]}; ${grain}.`;
+}
+
+/** R66 (report only): brightness, side light and shadow depth on the redrawn face against the photo. */
+export function describeLight(value) {
+  const text = String(value || "");
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Yüzdeki ışık (fotoğrafa göre): ölçülemedi (${status[1]}).`;
+  const match = /^v1;side=([+-]\d{1,3}\.\d);dL=([+-]\d{1,3}\.\d);dside=([+-]\d{1,3}\.\d);dvert=([+-]\d{1,3}\.\d);dcontrast=([+-]\d{1,3}\.\d)$/.exec(text);
+  if (!match) return "";
+  const [side, dL, dside, dvert, dcontrast] = match.slice(1).map(Number);
+  const from = Math.abs(side) < 6 ? "önden" : side > 0 ? "sağdan" : "soldan";
+  const notes = [];
+  if (Math.abs(dL) >= 6) notes.push(`yüz ${dL > 0 ? "daha aydınlık" : "daha karanlık"} (${match[2]})`);
+  if (Math.abs(dside) >= 6) {
+    notes.push(Math.sign(dside) === -Math.sign(side) && Math.abs(side) >= 6 && Math.abs(dside) < 2 * Math.abs(side)
+      ? `yan ışık zayıf (${match[3]})` : `ışık yönü farklı (${match[3]})`);
+  }
+  if (Math.abs(dvert) >= 6) notes.push(`üst-alt ışık dengesi farklı (${match[4]})`);
+  if (Math.abs(dcontrast) >= 8) notes.push(dcontrast > 0 ? `gölgeler daha derin (${match[5]})` : `ışık daha düz, gölgeler silik (${match[5]})`);
+  return `Yüzdeki ışık (fotoğrafa göre, Lab L; yalnız rapor): fotoğrafta ışık ${from}; ${notes.length ? notes.join(", ") : "parlaklık, yön ve gölge fotoğrafa yakın"}.`;
 }
 
 /** R65 (report only): head turn, tilt and expression of each delivered candidate against the photo. */

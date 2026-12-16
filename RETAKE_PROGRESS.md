@@ -324,6 +324,24 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R66 — yüzdeki ışık: parlaklık, yan ışık ve gölge derinliği (yalnız rapor; Paket H)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | H-3 / P1 |
+| Durum | uygulandı; yalnız rapor, hiçbir seçimi veya pikseli değiştirmez |
+| Test | `tests/test_r66_face_light.py` (6), `tests/r66-light.test.js` (2) |
+| GPU durumu | **ölçülmedi** — gerçek yeniden çizim raporunda "Yüzdeki ışık" satırı görünecek |
+
+- R60 ten rengini (Lab a/b) ölçüyordu; ışığın yönü ve sertliği ölçülmüyordu. FLUX yandan ışıklı bir
+  yüzü düz önden ışıkla yeniden çizebilir; renk aynı kalsa bile yüz "yapıştırılmış" görünür.
+- R66, R60'ın yüz çekirdeği kutusunda (yanaklar, burun, alın; saç ve sakal dışı) Lab L üzerinden
+  dört değer ölçer: ortanca parlaklık, sağ yarı − sol yarı (yan ışık), üst − alt, %90 − %10
+  (gölge derinliği). Fotoğrafın yan ışığı ve teslim edilen yüzün farkları verilir.
+- Başlık `X-Retake-Redraw-Light`; rapor satırı "Yüzdeki ışık"; `/health` →
+  `last_redraw_evidence.light`. Eşik veya düzeltme yok: önce gerçek işlerden veri toplanacak.
+- Sürüm `portrait-quality-20261216-r66`, kabuk `retake-shell-v71`.
+
 ## R65 — baş açısı ve ifade: adaylar fotoğraftaki pozu koruyor mu? (yalnız rapor; Paket C/N)
 
 | Alan | Değer |

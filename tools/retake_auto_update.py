@@ -42,6 +42,15 @@ HISTORY_LIMIT = 20
 BAD_LIMIT = 50
 LOCK_STALE_SECONDS = 3 * 60 * 60
 UPDATE_TIMEOUT_SECONDS = 25 * 60
+# R61: a check that lands during a photo waits for it to finish (polling the
+# engine) instead of giving up for 30 minutes; the task's 45-minute limit
+# leaves room for the 25-minute update script after this wait.
+BUSY_WAIT_SECONDS = 15 * 60
+BUSY_POLL_SECONDS = 60
+# R61: when the newest main commit's CI is still running (or failed), install
+# the newest earlier main commit that passed CI, so frequent merges do not keep
+# the PC on an old engine. Looked at newest first, at most this many.
+FALLBACK_COMMITS = 10
 
 DECISIONS = frozenset({
     "up-to-date", "not-main", "dirty-worktree", "fetch-failed", "not-fast-forward",
@@ -235,11 +244,25 @@ def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
         if not git.ok("merge-base", "--is-ancestor", head, target):
             return finish("not-fast-forward")
         bad = [sha for sha in state.get("bad", []) if isinstance(sha, str) and SHA.match(sha)]
-        if target in bad:
-            return finish("known-bad", target=target[:12])
-        ci = ci_status(*origin, target, fetch=fetch)
+        newest = target
+        ci = "known-bad" if target in bad else ci_status(*origin, target, fetch=fetch)
+        fallback = False
         if ci != "success":
-            return finish({"pending": "ci-pending", "failure": "ci-failed"}.get(ci, "ci-unknown"), target=target[:12])
+            # R61: newest earlier commit on main that passed CI (first-parent: merges of main only).
+            listed = git("rev-list", "--first-parent", f"--max-count={FALLBACK_COMMITS + 1}", target, "^" + head,
+                         check=False).split()
+            for candidate in listed:
+                if candidate == target or not SHA.match(candidate) or candidate in bad:
+                    continue
+                if ci_status(*origin, candidate, fetch=fetch) == "success":
+                    target, fallback = candidate, True
+                    break
+        if not fallback and ci != "success":
+            if ci == "known-bad":
+                return finish("known-bad", target=newest[:12])
+            return finish({"pending": "ci-pending", "failure": "ci-failed"}.get(ci, "ci-unknown"), target=newest[:12])
+        if fallback and not git.ok("merge-base", "--is-ancestor", head, target):
+            return finish("not-fast-forward")
         current = engine_health(fetch)
         # An engine that is not running cannot prove the new commit works,
         # and a failed start would wrongly blame (and roll back) the commit.
@@ -247,6 +270,13 @@ def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
             return finish("engine-offline", target=target[:12])
         if current.get("background_mode") is not True:
             return finish("manual-engine")
+        waited = 0
+        while current is not None and current.get("busy") is not False and waited < BUSY_WAIT_SECONDS:
+            sleep(BUSY_POLL_SECONDS)   # R61: let the photo finish, then install
+            waited += BUSY_POLL_SECONDS
+            current = engine_health(fetch)
+        if current is None:
+            return finish("engine-offline", target=target[:12])
         if current.get("busy") is not False:
             return finish("busy")
         flags = ["-TargetCommit", target] + ([] if publish_web else ["-SkipDeploy"])
@@ -262,7 +292,9 @@ def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
             state["installed"] = target
             state["previous"] = head
             return finish("updated" if code == 0 or not publish_web else "updated-web-failed",
-                          target=target[:12], revision=expected)
+                          target=target[:12], revision=expected,
+                          **({"fallback": True, "newest": newest[:12]} if fallback else {}),
+                          **({"waited": waited} if waited else {}))
         # Restore the last verified commit; never retry this SHA automatically.
         state["bad"] = (bad + [target])[-BAD_LIMIT:]
         back = update("-RollbackTo", head, "-SkipDeploy")

@@ -20,7 +20,8 @@ test("R62 protected faces line says whether the redraw had touched other people"
 
 test("R62 the redraw request lists the other detected faces, never the chosen one", async () => {
   const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
-  assert.match(app, /protectFaces: targetSnapshot\.faces\.map\(\(face, index\) => \(index === faceIndex \? null/);
+  assert.match(app, /protectFaces(?::| =) targetSnapshot\.faces\.map\(\(face, index\) => \(index === faceIndex \? null/);
+  assert.match(app, /faceBounds, \.\.\.\(local \? \{ attempt \} : \{\}\),\s+protectFaces,/, "the list goes into the request");
 });
 
 test("R62 release pins its revision and shell cache", async () => {

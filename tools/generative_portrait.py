@@ -1285,6 +1285,42 @@ def protect_other_faces(scene, images: list[bytes], bounds: Mapping[str, float],
                  + f";restored={restored}")
 
 
+def outside_change(scene, candidate, box: tuple[int, int, int, int]) -> tuple[int, int] | None:
+    """R69: pixels of a delivered candidate outside the redraw box that differ
+    from the photo the engine received: (changed pixel count, largest channel
+    difference 0-255). Product rule: both are 0. None when the sizes differ."""
+    import numpy as np
+    original = np.asarray(scene.convert("RGB")).astype(np.int16)
+    found = np.asarray(candidate.convert("RGB")).astype(np.int16)
+    if original.shape != found.shape:
+        return None
+    height, width = original.shape[:2]
+    left, top, right, bottom = box
+    outside = np.ones((height, width), bool)
+    outside[max(0, top):min(height, bottom), max(0, left):min(width, right)] = False
+    diff = np.abs(found - original).max(axis=2)[outside]
+    if diff.size == 0:
+        return 0, 0
+    return int(np.count_nonzero(diff)), int(diff.max())
+
+
+def redraw_box_header(scene_w: int, scene_h: int, box: tuple[int, int, int, int]) -> str:
+    """R69: the head box the engine redrew, in the coordinates of the photo it
+    received, so the browser can paste only that region into the photo at its
+    own resolution: ``v1;scene=2048x1536;box=l,t,r,b;mask=ellipse``."""
+    left, top, right, bottom = (int(value) for value in box)
+    return f"v1;scene={int(scene_w)}x{int(scene_h)};box={left},{top},{right},{bottom};mask=ellipse"
+
+
+def outside_header(changes: list[tuple[int, int] | None]) -> str:
+    """R69: ``v1;candidates=N;changed=0;max=0`` over every delivered candidate,
+    or ``v1;status=unmeasured:size`` when a candidate had another size."""
+    if not changes or any(change is None for change in changes):
+        return "v1;status=unmeasured:size"
+    return (f"v1;candidates={len(changes)};changed={sum(change[0] for change in changes)}"
+            f";max={max(change[1] for change in changes)}")
+
+
 def decode_generated(raw: bytes) -> tuple[bytes, tuple[int, int]]:
     """Validate a generated image and return it as PNG with its size."""
     from PIL import Image
@@ -1641,6 +1677,18 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         except Exception as error:  # evidence must never fail the redraw
             light_text = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers["X-Retake-Redraw-Light"] = light_text
+        # R69 (report only): the redrawn box for the browser's full-resolution paste,
+        # and proof that nothing outside it changed in any delivered candidate.
+        try:
+            head_box = redraw_boxes(scene_w, scene_h, bounds)[0]
+            gate_headers["X-Retake-Redraw-Box"] = redraw_box_header(scene_w, scene_h, head_box)
+            changes = []
+            for index in order:
+                with Image.open(io.BytesIO(images[index])) as opened:
+                    changes.append(outside_change(scene_image, opened.convert("RGB"), head_box))
+            gate_headers["X-Retake-Redraw-Outside"] = outside_header(changes)
+        except Exception as error:  # evidence must never fail the redraw
+            gate_headers["X-Retake-Redraw-Outside"] = f"v1;status=error:{type(error).__name__}"[:60]
     level = report.get("photo_level_similarity")
     price = price_per_image(config.provider, config.model, size)
     headers = {

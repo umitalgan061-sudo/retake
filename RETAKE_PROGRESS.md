@@ -324,6 +324,35 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R69 — yeniden çizimde maske dışı piksellerin korunması (Paket I; ürün kuralı §4.2)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | I-3 / P0 (ürün kuralı) |
+| Durum | uygulandı; aday seçimi değişmez. Küçültme yoksa varsayılan; büyütme gerekiyorsa yalnız karşılaştırma görünümü |
+| Test | `tests/test_r69_outside_preserved.py` (6), `tests/r69-native-composite.test.js` (6), R62 istek testi güncellendi |
+| GPU durumu | **ölçülmedi** — motor kutu dışını ölçer; tarayıcıdaki yerleştirme yalnız birim testli (canvas tarayıcıda denenmedi) |
+
+- Bulunan sorun: tarayıcı fotoğrafı en uzun kenarı 2048 olacak şekilde küçültüp JPEG olarak
+  gönderiyordu, motor yeniden JPEG'e çeviriyordu ve sonuç bu küçük kopyanın tamamıydı. Telefon
+  fotoğrafında (4032×3024) teslim edilen fotoğrafın tamamı yarı çözünürlüğe iniyordu; 2048'den
+  küçük fotoğraflarda bile maske dışı pikseller iki kez JPEG kaybına uğruyordu. Bu, "maske dışı
+  pikseller birebir korunur" kuralına aykırıydı.
+- Motor: yeniden çizdiği baş kutusunu `X-Retake-Redraw-Box` (`v1;scene=WxH;box=l,t,r,b;mask=ellipse`)
+  ile bildirir ve teslim ettiği her adayda kutu dışında değişen piksel sayısını ve en büyük farkı
+  `X-Retake-Redraw-Outside` ile ölçer (`v1;candidates=N;changed=0;max=0`; `/health` →
+  `last_redraw_evidence.outside`). Değişen piksel varsa rapor bunu kural ihlali olarak yazar.
+- Tarayıcı: adaylar yine motorun kopyasında ölçülür ve seçilir (seçim değişmez). Sonra yalnız baş
+  kutusu, motorun kendi yumuşak elipsiyle (iç %90 tam, kenara doğru sıfır) fotoğrafın kendi
+  boyutuna yerleştirilir; diğer kişilerin yüzleri fotoğrafın kendi piksellerinden geri konur.
+  - Ölçek farkı yoksa (fotoğraf ≤ 2048): bütün adaylar bu yerleştirmeyle değiştirilir; kimlik
+    pekiştirme de bu fotoğraftan başlar. Kayıpsız iyileştirme olduğu için varsayılan.
+  - Fotoğraf küçültülerek gönderildiyse: baş, çevresinden daha yumuşak kalabilir. Bu yüzden
+    varsayılan sonuç değişmez; seçilen aday için "tam çözünürlük karşılaştırması" görünümü
+    eklenir. Varsayılan yapılması kullanıcının karşılaştırmasını bekler.
+- Rapor satırı "Maske dışı koruma"; tarayıcı değeri `browser-redraw-native`.
+- Sürüm `portrait-quality-20261216-r69`, kabuk `retake-shell-v74`.
+
 ## R68 — yüz oranları: genişlik/yükseklik ve göz aralığı (yalnız rapor; Paket C)
 
 | Alan | Değer |

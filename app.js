@@ -53,7 +53,8 @@ import {
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   EDIT_METHODS, chooseEditRoute, describeEditRoute,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
-  REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt
+  REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
+  parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -2776,11 +2777,12 @@ async function runGenerativeEdit(options = {}) {
       const fitted = fitWithin(image.naturalWidth, image.naturalHeight, REFERENCE_MAX_EDGE);
       form.append("generative_reference", await drawToJpeg(image, fitted.width, fitted.height), `retake-source-${order + 1}.jpg`);
     }
+    // R62: the engine puts the photo's own pixels back on every other detected face.
+    const protectFaces = targetSnapshot.faces.map((face, index) => (index === faceIndex ? null
+      : generativeFaceBounds(face, natural.width, natural.height, scene.scale))).filter(Boolean).slice(0, 8);
     form.append("metadata", JSON.stringify({
       consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt } : {}),
-      // R62: the engine puts the photo's own pixels back on every other detected face.
-      protectFaces: targetSnapshot.faces.map((face, index) => (index === faceIndex ? null
-        : generativeFaceBounds(face, natural.width, natural.height, scene.scale))).filter(Boolean).slice(0, 8),
+      protectFaces,
       targetSize: { width: scene.width, height: scene.height }
     }));
     const readEngine = (path, opts = {}) => fetch(jobEngine.origin + path, {
@@ -2840,24 +2842,51 @@ async function runGenerativeEdit(options = {}) {
       candidate.scale = await measureRedrawHeadScale(candidate.blob, face, sourceGeometry, targetSnapshot?.image?.naturalHeight);
     }
     const decision = chooseRedrawCandidate(ranked);
+    // R69: only the redrawn head goes into the photo at its own resolution
+    // (measured and chosen above on the engine's copy, so the choice is unchanged).
+    let nativeValue = "";
+    let nativeCompare = null;
+    if (local) {
+      const plan = await planNativeRedraw(downloaded.blob, headers.get("X-Retake-Redraw-Box"), protectFaces, targetSnapshot.image);
+      let done = plan.mode !== "off";
+      if (plan.mode === "replace") {
+        for (const candidate of ranked) {
+          const native = await composeNativeRedraw(candidate.blob, plan, targetSnapshot.image).catch(() => null);
+          if (native) candidate.blob = native;
+          else done = false;
+        }
+      } else if (plan.mode === "compare" && decision.index !== null) {
+        nativeCompare = await composeNativeRedraw(ranked[decision.index].blob, plan, targetSnapshot.image).catch(() => null);
+        done = Boolean(nativeCompare);
+      }
+      nativeValue = nativeCompositeDiagnostic(plan, done);
+    }
     const redrawSeconds = Math.max(0, Math.round((Date.now() - redrawStarted) / 1000));
     const scaleDiagnostics = (candidate) => ({
       "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
       "browser-redraw-choice": decision.status,
-      ...(local ? { "browser-redraw-attempt": String(attempt) } : {}),
+      ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": nativeValue } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });
     const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale)
       : decision.index === null ? " · baş ölçülemedi" : "");
     const shownBefore = state.result;
+    if (nativeCompare) {
+      // An extra view to compare against: the person's A/B decides whether it becomes the default.
+      const chosen = ranked[decision.index];
+      addResult(nativeCompare, label(chosen, `Yeniden üretim · ${chosen.rank}. aday · tam çözünürlük karşılaştırması`), {
+        ...base, similarity: chosen.similarity,
+        diagnostics: { ...diagnostics, ...scaleDiagnostics(chosen), "x-retake-similarity": chosen.similarity === null ? "" : chosen.similarity.toFixed(4) }
+      });
+    }
     for (const other of [...others].reverse()) {
       addResult(other.blob, label(other, `Yeniden üretim · ${other.rank}. aday`), {
         ...base, similarity: other.similarity,
         diagnostics: { ...diagnostics, ...scaleDiagnostics(other), "x-retake-similarity": other.similarity === null ? "" : other.similarity.toFixed(4) }
       });
     }
-    addResult(downloaded.blob, label(ranked[0], "Yeniden üretim · kişiye en yakın aday"),
+    addResult(ranked[0].blob, label(ranked[0], "Yeniden üretim · kişiye en yakın aday"),
       { ...base, similarity, diagnostics: { ...diagnostics, ...scaleDiagnostics(ranked[0]) } });
     if (polish && decision.index !== null) {
       polishBlob = ranked[decision.index].blob;
@@ -2954,6 +2983,60 @@ async function restoreShownResults(saved) {
     showToast("Kimlik pekiştirme tamamlanamadı; önceki fotoğraf ve sonuçlar geri yüklendi.");
   } finally {
     state.chainPending = false;
+  }
+}
+
+// R69: how a redraw candidate goes back into the photo at its own resolution.
+async function planNativeRedraw(blob, boxHeader, protectFaces, original) {
+  const box = parseRedrawBox(boxHeader);
+  if (!box) return nativeCompositePlan(null);
+  let loaded = null;
+  try {
+    loaded = await loadImage(blob);
+    return nativeCompositePlan(box, { width: loaded.image.naturalWidth, height: loaded.image.naturalHeight },
+      { width: original?.naturalWidth, height: original?.naturalHeight }, protectFaces);
+  } catch {
+    return { mode: "off", reason: "decode" };
+  } finally {
+    if (loaded) URL.revokeObjectURL(loaded.url);
+  }
+}
+
+// R69: the photo itself, with only the redrawn head box pasted through the
+// engine's own soft ellipse (head_mask: full inside 0.9, fading to 0 at the edge),
+// and other people's faces put back from the photo.
+async function composeNativeRedraw(blob, plan, original) {
+  const loaded = await loadImage(blob);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = original.naturalWidth;
+    canvas.height = original.naturalHeight;
+    const context = canvas.getContext("2d");
+    const piece = document.createElement("canvas");
+    piece.width = plan.patch.width;
+    piece.height = plan.patch.height;
+    const patch = piece.getContext("2d");
+    if (!context || !patch) return null;
+    context.drawImage(original, 0, 0);
+    patch.imageSmoothingQuality = "high";
+    const { source } = plan;
+    patch.drawImage(loaded.image, source.x, source.y, source.width, source.height, 0, 0, piece.width, piece.height);
+    patch.globalCompositeOperation = "destination-in";
+    patch.translate(piece.width / 2, piece.height * 0.5);
+    patch.scale(piece.width * 0.47, piece.height * 0.49);
+    const fade = patch.createRadialGradient(0, 0, 0, 0, 0, 1);
+    fade.addColorStop(0, "rgba(0,0,0,1)");
+    fade.addColorStop(0.9, "rgba(0,0,0,1)");
+    fade.addColorStop(1, "rgba(0,0,0,0)");
+    patch.fillStyle = fade;
+    patch.fillRect(-3, -3, 6, 6);
+    context.drawImage(piece, plan.patch.x, plan.patch.y);
+    for (const face of plan.protect) {
+      context.drawImage(original, face.x, face.y, face.width, face.height, face.x, face.y, face.width, face.height);
+    }
+    return await canvasToBlob(canvas);
+  } finally {
+    URL.revokeObjectURL(loaded.url);
   }
 }
 

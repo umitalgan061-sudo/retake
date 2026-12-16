@@ -184,3 +184,29 @@ kalite sürümü" = r55 göstermeden motorun güncellendiği varsayılmaz.
 **Açık**: R54 hipotezleri (bağlam oranı, istem, çıktı gerilmesi, çözünürlük) bu
 ölçümlerle ayrıştırılacak; benchmark iskeleti ve GPS geçmişi/özel kasa planı Paket A'nın
 kalan işleri.
+
+## R54'ün ilk gerçek GPU kanıtı (16 Aralık, kullanıcı raporu)
+
+Koltukta oturan tam boy fotoğraf, Standart derinlik, "Yeniden üret" (2. deneme), motor
+R54 (`f6674be`). Bağlam kutusu fotoğrafın içinde kaldı; yine de FLUX adayları baş
+ölçeğini 1,35 · 1,51 · 2,04 · 1,14 · 1,15 · 1,35 çizdi. R54 tarayıcı kapısı 1,14 adayını
+seçti (kimlik sırası 4.); pekiştirme sonrası kimlik kendi fotoğraf düzeyine göre %100,
+doğallık 91,8 (kenar 79). Sonuçlar:
+- Büyük baş yalnız kenar dolgusundan gelmiyor: FLUX.2 Klein bu fotoğrafta da 6 adayın
+  4'ünde başı büyüttü (medyan ≈1,35). Kalan hipotezler: çıktı gerilmesi (R55
+  `X-Retake-Redraw-Output-Aspect` ölçecek), referansların yakın plan olması, istem,
+  çözünürlük.
+- Kimlik kosinüsü baş büyüdükçe yükseldi (0,738 @1,35 → 0,628 @1,14): kimliğe göre sıralama
+  yanlış ölçeği öne çıkarıyor. Kapı bu yüzden zorunlu.
+- 1,14 sınıra (1,15) çok yakın; dar pay. Ölçek düzeltme (çizilen başı fotoğraf ölçeğine
+  küçültme) kararı değiştireceği için önce gölge modda ölçülmeli.
+
+## R55 araçları: yerel benchmark ve geçmiş konum denetimi (Paket A)
+
+- `tools/quality_benchmark.py`: tanı raporundan anonim sayısal kayıt (beyaz liste,
+  ölçülmeyen = `null`), JSONL kayıt dosyası kullanıcının özel klasöründe, iki revizyon
+  karşılaştırması (3'ten az örnekte "yetersiz örnek"). Kullanım:
+  `RETAKE_QUALITY_BENCHMARK.md`.
+- `tools/history_location_audit.py`: geçmişteki GPS'li blob'ları salt okunur listeler;
+  plan yalnız metin. 16 Aralık: 199 blob, 14 konumlu, HEAD'de 0.
+- Testler: `tests/test_r55_quality_benchmark.py` (8), `tests/test_r55_history_audit.py` (2).

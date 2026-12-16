@@ -34,3 +34,36 @@ edilmiş değerler "normalize" olarak etiketlenir.
    (`nvidia-smi --query-gpu=memory.used --format=csv -lms 500`).
 4. Her işte `X-Retake-Photo-Profile` ve `X-Retake-Plan` (R53) kaydedilir; planın önerdiği
    rota/bütçe ile gerçek kazanan turu karşılaştırılır → eşik kalibrasyonu → P1-5.
+
+## Yerel benchmark aracı (R55, Paket A iskeleti)
+
+`tools/quality_benchmark.py` kullanıcının PC'sinde çalışır; fotoğraf okumaz. Girdi,
+uygulamadaki **Tanı raporunu kopyala** metnidir (görsel, dosya adı, klasör yolu içermez).
+Rapordan yalnız beyaz listedeki sayılar alınır; raporda olmayan değer `null` =
+**ölçülmedi** olarak kaydedilir, sıfır sayılmaz. Vaka kimliği yalnız küçük harf/rakam/tire
+olabilir (yol veya ad giremez). Kayıt dosyası özel klasörde kalır, depoya girmez.
+
+Kategoriler: close-selfie, frontal, three-quarter, profile, small-face, far-sport, group,
+night, glasses, beard, occlusion, mixed-light, motion-blur, low-resolution, wide-angle.
+
+Bir ölçüm ekleme (raporu önce `rapor.txt` olarak kaydet):
+
+```powershell
+cd C:\AI\retake
+python tools\quality_benchmark.py add --report C:\RetakePrivate\benchmark\rapor.txt --case selfie-16dec --category close-selfie --runs C:\RetakePrivate\benchmark\runs.jsonl
+```
+
+Tepe VRAM'i `nvidia-smi --query-gpu=memory.used --format=csv -lms 500` ile ölçtüysen
+`--peak-vram-mb 14100` ekle (motor bunu henüz raporlamıyor; Paket B).
+
+İki sürümü karşılaştırma:
+
+```powershell
+cd C:\AI\retake
+python tools\quality_benchmark.py report --runs C:\RetakePrivate\benchmark\runs.jsonl --baseline portrait-quality-20261216-r54 --candidate portrait-quality-20261216-r55
+```
+
+Çıktı Türkçe Markdown tablodur. Bir tarafta 3'ten az ölçüm varsa fark "yetersiz örnek"
+diye işaretlenir; kazanç iddiası için en az 3'er ölçüm gerekir. Tam otomatik çalıştırıcı
+(aynı hedefi tarayıcı olmadan motora göndermek) yüz işaretlerini tarayıcı hazırladığı için
+henüz yok; Paket R/V'de ele alınacak.

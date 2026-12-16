@@ -40,6 +40,13 @@ Bu işlem **geri döndürülemez**, tüm commit SHA'larını değiştirir, otoma
 ve açık PR'ları etkiler. Bu yüzden yapılmadı; kullanıcının açık onayını bekliyor.
 Daha hafif alternatif: konumun hassasiyetini kullanıcı değerlendirir ve kabul eder.
 
+**Salt okunur denetim aracı (R55):** `python tools/history_location_audit.py` geçmişteki
+bütün görüntü blob'larını publish_guard'ın konum dedektörüyle tarar; koordinat yazmaz,
+hiçbir şeyi değiştirmez. `--plan` onay sonrası adımları yalnız metin olarak yazdırır.
+16 Aralık sonucu: geçmişte 199 görüntü blob'u, **14'ü konum taşıyor** (yalnız
+`head-references/IMG_5473–5486.jpeg`'in R51 öncesi sürümleri), güncel HEAD'de 0.
+Yeniden yazma hâlâ kullanıcının açık onayını bekliyor.
+
 ## 4. Public kişisel verilerin özel kasaya taşınması — migrasyon planı (onay bekliyor)
 
 Hedef: yüz fotoğrafları ve video kareleri yalnız kullanıcının cihazlarında kalsın.

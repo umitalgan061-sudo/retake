@@ -5,9 +5,9 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R62** (`94a72d0`, `retake-shell-v68`); R64 PR'ı birleşince v69 | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
-| Service Worker | canlıda `retake-shell-v68` (R62) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
-| Kalite hattı (motor) | `portrait-quality-20261216-r65` (R65 PR'ı birleşince; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
+| Web (Hosting) | **Canlıda R64** (`5b71a6d`, `retake-shell-v69`); R65 → v70, R66 → v71 birleşince | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
+| Service Worker | canlıda `retake-shell-v69` (R64) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
+| Kalite hattı (motor) | `portrait-quality-20261216-r66` (R66 PR'ı birleşince; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
 | Yerel motor (PC) | **R54** (`f6674be`, 16 Aralık 14:41 raporu) | Otomatik güncelleme açık; R55 kurulduğu ancak raporda "Şu an bağlı motorun kalite sürümü" r55 görünce kabul edilir |
 | Kişisel LoRA | deneme modu (raporlara göre) | Bağımsız doğrulanmadı |
 | Referans bankası | 25 + 35 + 93 görüntü | `publish_policy.json` sayıları; R51'de 14 kullanılmayan fotoğraftan GPS kaldırıldı |
@@ -34,5 +34,6 @@ güncellendiği anlamına gelmez.
 | R61 | #190 | `5ad487f` | yeşil | otomatik yayın (motor betiği; web değişmez) | Paket J/L: otomatik güncelleme güvenilirliği |
 | R62 | #191 | `94a72d0` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R63 | #192 | `6b70484` | yeşil | otomatik yayın (motor işçisi; web değişmez) | Paket B: FLUX bellek hatasında aynı tohumla yeniden deneme |
-| R64 | #193 | `5b71a6d` | yeşil | otomatik yayın | Paket C/H: baş kenarı geçişleri (yalnız rapor) |
-| R65 | — | — | — | — | Paket C/N: baş açısı ve ifade (yalnız rapor) |
+| R64 | #193 | `5b71a6d` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+| R65 | #194 | — | — | — | Paket C/N: baş açısı ve ifade (yalnız rapor) |
+| R66 | — | — | — | — | Paket H: yüzdeki ışık (yalnız rapor) |

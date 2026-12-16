@@ -32,5 +32,5 @@ güncellendiği anlamına gelmez.
 | R59 | #188 | `c1771b9` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R60 | #189 | `9e2471a` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R61 | #190 | `5ad487f` | yeşil | otomatik yayın (motor betiği; web değişmez) | Paket J/L: otomatik güncelleme güvenilirliği |
-| R62 | #191 | — | — | — | Diğer kişilerin yüzlerini koruma (güvenlik) |
+| R62 | #191 | `94a72d0` | yeşil | otomatik yayın | Diğer kişilerin yüzlerini koruma (güvenlik) |
 | R63 | — | — | — | — | Paket B: FLUX bellek hatasında aynı tohumla yeniden deneme (revizyon değişmez) |

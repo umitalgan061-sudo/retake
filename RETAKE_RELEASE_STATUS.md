@@ -5,9 +5,9 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R55** (`449d63c`, `retake-shell-v62`) | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık, 191 dosyalık parmak izi |
-| Service Worker | canlıda `retake-shell-v62` (R55) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
-| Kalite hattı (motor) | `portrait-quality-20261216-r55` | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
+| Web (Hosting) | **Canlıda R56** (`f27a64c`, `retake-shell-v63`) | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık, 191 dosyalık parmak izi |
+| Service Worker | canlıda `retake-shell-v63` (R56) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
+| Kalite hattı (motor) | `portrait-quality-20261216-r57` (R57 PR'ı birleşince) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
 | Yerel motor (PC) | **R54** (`f6674be`, 16 Aralık 14:41 raporu) | Otomatik güncelleme açık; R55 kurulduğu ancak raporda "Şu an bağlı motorun kalite sürümü" r55 görünce kabul edilir |
 | Kişisel LoRA | deneme modu (raporlara göre) | Bağımsız doğrulanmadı |
 | Referans bankası | 25 + 35 + 93 görüntü | `publish_policy.json` sayıları; R51'de 14 kullanılmayan fotoğraftan GPS kaldırıldı |
@@ -26,4 +26,5 @@ güncellendiği anlamına gelmez.
 | R54 | #178 | `f6674be` | yeşil | kota temizlendikten sonra elle başlatıldı → **yayında** | `verified: true`, 0 uyuşmazlık; 14 GPS'li IMG_* ve README/belgeler 404 |
 | R55 | #182 | `449d63c` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R55 araçları | #184 | `a22b9d9` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
-| R56 | #185 | — | CI bekliyor | — | Paket B: aşama süreleri ve kaynak ölçümü (yalnız rapor) |
+| R56 | #185 | `f27a64c` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+| R57 | — | — | — | — | Paket B: /health GPU belleği ve son iş ölçümü |

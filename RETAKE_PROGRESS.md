@@ -253,3 +253,18 @@ parmak izi karşılaştırması), kota kullanılmaz. Test: `tests/test_r54_1_ci_
 - Paket B'nin kalanı (sonraki adımlar): GPU zamanlayıcı/OOM kurtarma, erken durdurma
   (gölge), Fast/Standard/Ultra/Max eğrileri. Hepsi R56 ölçümlerini bekler; ölçümsüz
   hız iddiası yok.
+
+## R57 — /health'te GPU belleği ve son işin ölçümü (Paket B, ikinci adım)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | B-2 / P1 |
+| Durum | kod + test tamam |
+| Test | `tests/test_r57_health_gpu.py` (15 sn önbellek, okuma yok/hata → `measured: false`, son iş değerleri), `tests/test_engine_server.py` (health alanları) |
+| GPU durumu | **ölçülmedi** (gerçek değer kullanıcının tanı raporundaki "Motor durumu" bölümünde görünecek) |
+| Karar etkisi | yok |
+
+- `/health` iki alan ekler: `gpu` (cihaz geneli VRAM toplam/kullanılan/boş ve kullanım;
+  `nvidia-smi` en çok 15 sn'de bir çağrılır) ve `last_job_telemetry` (son biten işin
+  R56 kaynak satırı ve toplam süresi). Tanı raporunun "Motor durumu" bölümünde görünür.
+- Sürüm `portrait-quality-20261216-r57`, kabuk `retake-shell-v64`.

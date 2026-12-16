@@ -134,6 +134,32 @@ def system_memory() -> tuple[float, float] | None:
     return total / 1048576, (total - available) / 1048576
 
 
+_SNAPSHOT_LOCK = threading.Lock()
+_SNAPSHOT: dict[str, Any] = {"at": -1e9, "value": None}
+SNAPSHOT_MAX_AGE_SECONDS = 15.0
+
+
+def gpu_snapshot(query: Callable[[], dict[str, Any] | None] = query_gpu,
+                 clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+    """R57: the device's VRAM for /health, cached so polling never floods nvidia-smi.
+    ``{"measured": False}`` when there is no reading; VRAM is device-wide."""
+    with _SNAPSHOT_LOCK:
+        now = clock()
+        if now - _SNAPSHOT["at"] < SNAPSHOT_MAX_AGE_SECONDS and _SNAPSHOT["value"] is not None:
+            return dict(_SNAPSHOT["value"])
+        try:
+            reading = query()
+        except Exception:
+            reading = None
+        value: dict[str, Any] = ({"measured": True, "name": reading["name"], "vram_total_mb": round(reading["total"]),
+                                  "vram_used_mb": round(reading["used"]),
+                                  "vram_free_mb": round(reading["total"] - reading["used"]),
+                                  "utilization": round(reading["util"]), "scope": "device"}
+                                 if reading is not None else {"measured": False})
+        _SNAPSHOT.update(at=now, value=value)
+        return dict(value)
+
+
 class ResourceSampler:
     """Samples device VRAM and system RAM on a daemon thread while a job runs."""
 

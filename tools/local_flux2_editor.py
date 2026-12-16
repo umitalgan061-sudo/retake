@@ -104,6 +104,43 @@ def edit_image(pipe, torch, prompt, images, max_edge=768, seed=42):
     return result.convert("RGB").resize(target.size, Image.Resampling.LANCZOS)
 
 
+def is_memory_error(error):
+    """CUDA out-of-memory, whatever class torch raised it as."""
+    name = type(error).__name__
+    text = str(error).lower()
+    return name == "OutOfMemoryError" or "out of memory" in text or "cuda_error_out_of_memory" in text
+
+
+def release_cuda_cache(torch):
+    """Give the allocator's cached blocks back before a retry (model stays loaded)."""
+    gc.collect()
+    for step in (torch.cuda.synchronize, torch.cuda.empty_cache):
+        try:
+            step()
+        except Exception:
+            pass
+
+
+def edit_seeds(pipe, torch, prompt, images, max_edge, seeds, log=None, edit=None):
+    """R63: every seed once; a seed that runs out of GPU memory is retried once
+    with the same seed after the cache is released, so the same picture comes
+    out. A second memory error, or any other error, ends the job as before."""
+    edit = edit or edit_image
+    log = log or (lambda line: print(line, file=sys.stderr, flush=True))
+    outputs, retries = [], 0
+    for seed in seeds:
+        try:
+            outputs.append(edit(pipe, torch, prompt, images, max_edge, seed=seed))
+        except Exception as error:
+            if not is_memory_error(error):
+                raise
+            retries += 1
+            log(f"RETAKE_FLUX_OOM_RETRY={retries}")
+            release_cuda_cache(torch)
+            outputs.append(edit(pipe, torch, prompt, images, max_edge, seed=seed))
+    return outputs
+
+
 def smoke_edit(pipe, torch, max_edge):
     """Exercise a real multi-reference image edit, without any personal photo."""
     from PIL import Image, ImageDraw, ImageChops
@@ -277,7 +314,7 @@ def main():
             pipe, torch, _ = load_local_pipeline(args.model_dir, args.offload)
             stage = "inference"
             print("RETAKE_FLUX_STAGE=inference", file=sys.stderr, flush=True)
-            outputs = [edit_image(pipe, torch, prompt, images, args.max_edge, seed=seed) for seed in seeds]
+            outputs = edit_seeds(pipe, torch, prompt, images, args.max_edge, seeds)
             # Surface asynchronous CUDA errors before publishing the output.
             torch.cuda.synchronize()
             stage = "output"

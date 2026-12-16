@@ -19,6 +19,8 @@ _retry_after = 0.0
 _last_failure = ""
 _failure_count = 0
 _last_error_class = ""
+_last_oom_retries = 0   # R63: seeds the last successful job had to retry after a GPU memory error
+_OOM_RETRY = re.compile(rb"^RETAKE_FLUX_OOM_RETRY=(\d{1,2})\s*$")
 # R33: a load/launch failure can be transient (host RAM or VRAM still held by
 # another stage). A job may try FLUX once more after the cooldown; dependency,
 # model-file, capability, inference and output failures are never retried.
@@ -71,6 +73,12 @@ def failure_category(stderr, code):
             return markers[line.strip()]
     return "worker-failed"
 
+def oom_retries_from(stderr):
+    """R63: how many seeds the worker retried after a GPU memory error (0 when none)."""
+    found = [int(m.group(1)) for m in (_OOM_RETRY.match(line.strip()) for line in stderr.splitlines()) if m]
+    return max(found) if found else 0
+
+
 def record_failure(category, code=0, error_class=""):
     global _retry_after, _last_failure, _failure_count, _last_error_class
     with _FAILURE_LOCK:
@@ -97,7 +105,8 @@ def managed_diagnostics():
     with _FAILURE_LOCK:
         remaining=max(0,round(_retry_after-time.monotonic()))
         return {"last_failure":_last_failure,"failure_count":_failure_count,
-                "cooldown_seconds":remaining,"last_error_class":_last_error_class}
+                "cooldown_seconds":remaining,"last_error_class":_last_error_class,
+                "last_oom_retries":_last_oom_retries}
 
 
 def flux_job_blocked(job):
@@ -178,6 +187,7 @@ def isolated_env():
     return env
 
 def managed_request(port, path, payload=None, timeout=360):
+    global _last_oom_retries
     if port != 0:
         raise ValueError("Managed editor is not an HTTP endpoint")
     cfg = managed_config()
@@ -228,6 +238,9 @@ def managed_request(port, path, payload=None, timeout=360):
                 record_failure("launch-failed")
                 raise ManagedFluxError("launch-failed") from None
             if not result.returncode:
+                _last_oom_retries = oom_retries_from(detail)
+                if _last_oom_retries:
+                    print(f"[NIM] FLUX recovered {_last_oom_retries} seed(s) after a GPU memory error.", flush=True)
                 break
             category = failure_category(detail, result.returncode)
             error_class = error_class_from(detail)

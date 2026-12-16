@@ -53,7 +53,7 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 | Paket | İş | Öncelik | Durum | Test | GPU | PR |
 | --- | --- | --- | --- | --- | --- | --- |
 | A | R54 doğrulama, motor tarafı baş ölçeği kapısı, öneri kuralı, sonucun korunması, belge tutarlılığı, benchmark iskeleti, GPS geçmişi/özel kasa planı | P0 | **R55 (#182) + araçlar (#184) yapıldı**; R54 ilk GPU kanıtı alındı; geçmiş yeniden yazımı onay bekliyor | birim + sahte motor | R54 GPU: kapı çalıştı; R55 **ölçülmedi** | R55 |
-| B | GPU ölçümü, aşama süreleri, erken durdurma (gölge) | P0 | **R56: aşama süreleri + VRAM/RAM ölçümü (yalnız rapor); R57: /health GPU**; zamanlayıcı, OOM, erken durdurma ölçüm bekliyor | birim + sahte motor | **ölçülmedi** (R56 raporu bekleniyor) | R56, R57 |
+| B | GPU ölçümü, aşama süreleri, erken durdurma (gölge) | P0 | **R56: aşama süreleri + VRAM/RAM ölçümü (yalnız rapor); R57: /health GPU; R63: FLUX bellek hatasında aynı tohumla bir yeniden deneme**; zamanlayıcı ve erken durdurma ölçüm bekliyor | birim + sahte motor | **ölçülmedi** (R56 raporu bekleniyor) | R56, R57, R63 |
 | C | Kalite 2.0 + anatomi (büyük baş kimlik avantajı kazanmasın, çok ölçütlü değerlendirme) | P0 | **R58: büyük başı küçültüp ölçek + kimlik + doğallığı birlikte ölçen gölge deney; R59: kimlik + baş ölçeği + doğallık birlikte seçim (gölge)** | birim + sahte motor | **ölçülmedi** (ayna fotoğrafı raporu bekleniyor) | R58, R59 |
 | D–F | Image Intelligence 2.0, referans seçimi, orkestrasyon | P1 | Bekliyor | — | — | — |
 | G | Kişisel LoRA | P1 | **Onay gerekir** | — | — | — |

@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r57"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r58"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4518,6 +4518,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         headers["X-Retake-Identity-Model"] = IDENTITY_VERIFIER_MODEL
         headers["X-Retake-Finished-At"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         headers.update(job_telemetry_headers(clock, sampler, server))
+        remember_redraw_evidence(server, "delivered", headers)
         job["result"] = outcome.image
         job["headers"] = headers
         job["candidates"] = outcome.candidates
@@ -4528,6 +4529,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         if store is not None and not store.save(job):
             print("[Retake] Yeniden üretim sonucu yerel olarak saklanamadı; bellek sonucu korunuyor.", flush=True)
     except generative.GenerativeError as error:
+        remember_redraw_evidence(server, error.kind, getattr(error, "headers", None) or {})
         text = (LOCAL_GENERATIVE_ERROR_TEXT.get(error.kind) if request and request.get("provider") == "local" else None)
         job["http_status"], job["error"] = 502, text or GENERATIVE_ERROR_TEXT.get(error.kind, GENERATIVE_ERROR_TEXT["error"])
         print(f"[Retake] Yeniden üretim başarısız: {error.kind}", flush=True)
@@ -4544,6 +4546,26 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
             job["status"] = terminal_status
             INFERENCE_LOCK.release()
         prune_jobs()
+
+
+REDRAW_EVIDENCE_HEADERS = {
+    "X-Retake-Redraw-Engine-Scales": "scales",
+    "X-Retake-Redraw-Engine-Gate": "gate",
+    "X-Retake-Redraw-Rescale-Shadow": "rescale_shadow",
+}
+
+
+def remember_redraw_evidence(server: Any, outcome: str, headers: dict[str, str]) -> None:
+    """R58: the last local redraw's head measurements in /health, so a redraw that
+    delivered nothing (every head too large) still reaches the diagnostic report."""
+    evidence = {"outcome": re.sub(r"[^a-z-]", "", str(outcome))[:24] or "error"}
+    for name, key in REDRAW_EVIDENCE_HEADERS.items():
+        value = str(headers.get(name) or "")
+        if value:
+            evidence[key] = value[:240]
+    evidence["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if server is not None and len(evidence) > 2:
+        server.last_redraw_evidence = evidence
 
 
 def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
@@ -4843,7 +4865,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")
@@ -4997,6 +5019,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             # R57: device VRAM now (cached 15 s, device-wide) and the last job's R56 telemetry.
             "gpu": gpu_snapshot(),
             "last_job_telemetry": getattr(self.server, "last_job_telemetry", None),
+            # R58: last local redraw's head scales, gate and shrink shadow (also when nothing was delivered).
+            "last_redraw_evidence": getattr(self.server, "last_redraw_evidence", None),
             "realism": bool(getattr(self.server, "realism", None)),
             "personal_model": personal_path is not None,
             "personal_model_mode": personal_mode,

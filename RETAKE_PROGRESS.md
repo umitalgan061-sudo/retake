@@ -259,7 +259,7 @@ parmak izi karşılaştırması), kota kullanılmaz. Test: `tests/test_r54_1_ci_
 | Alan | Değer |
 | --- | --- |
 | Kimlik / öncelik | B-2 / P1 |
-| Durum | kod + test tamam |
+| Durum | **canlıda** (PR #186, `d7392ae`; canlı doğrulama 158/158, 0 uyuşmazlık) |
 | Test | `tests/test_r57_health_gpu.py` (15 sn önbellek, okuma yok/hata → `measured: false`, son iş değerleri), `tests/test_engine_server.py` (health alanları) |
 | GPU durumu | **ölçülmedi** (gerçek değer kullanıcının tanı raporundaki "Motor durumu" bölümünde görünecek) |
 | Karar etkisi | yok |
@@ -268,3 +268,34 @@ parmak izi karşılaştırması), kota kullanılmaz. Test: `tests/test_r54_1_ci_
   `nvidia-smi` en çok 15 sn'de bir çağrılır) ve `last_job_telemetry` (son biten işin
   R56 kaynak satırı ve toplam süresi). Tanı raporunun "Motor durumu" bölümünde görünür.
 - Sürüm `portrait-quality-20261216-r57`, kabuk `retake-shell-v64`.
+
+## R58 — büyük yeniden çizilmiş başı fotoğraf ölçeğine küçültme deneyi (gölge; Paket C/I)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | C-1 + I-1 / P0 |
+| Bağımlılık | R55 motor baş ölçeği kapısı |
+| Durum | kod + test tamam; **karar değiştirmez** (gölge, `RETAKE_REDRAW_RESCALE_SHADOW=0` kapatır) |
+| Test | `tests/test_r58_rescale_shadow.py` (geometri, başlık, seçimin değişmediği, hata durumunda kanıtın korunması, /health), `tests/r58-rescale.test.js` |
+| GPU durumu | **ölçülmedi — kullanıcının ayna fotoğrafıyla GPU doğrulaması bekliyor** |
+| Güvenlik | kişisel görüntü depoya veya üçüncü tarafa gitmez; geçici klasörde kalır |
+| Performans | adaylar arasında ölçek dışı olanlar için bir ek ArcFace çağrısı + aday başına iki doğallık ölçümü (CPU); süresi **ölçülmedi** |
+
+Neden: 16 Aralık'taki üç R54 raporunda 18 yerel adaydan yalnız 4'ünün başı 0,85–1,15
+aralığındaydı ve baş büyüdükçe kimlik puanı yükseliyordu (2,06× baş 0,787). FLUX başı
+sistematik olarak büyütüyor, profilde daha çok. R55 kapısı bu adayları reddediyor;
+R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne olacağını ölçer.
+
+- Her ölçek dışı büyük baş (en çok 6), yüz merkezinin etrafında 1/ölçek oranında
+  küçültülüp fotoğraftaki yüz merkezine yerleştirilir ve aynı yumuşak baş maskesiyle
+  dokunulmamış fotoğrafa karıştırılır (büyük baştan hiçbir şey kalmaz).
+- Aynı baş kırpımında üç ölçüt önce/sonra karşılaştırılır: baş ölçeği (anatomi),
+  ArcFace kimliği ve R33 fotoğraf doğallığı (kenar, ten, gren, detay, ışık).
+- `better` yalnız üçü birlikte iyiyse sayılır: ölçek sınıra döndü, kimlik bugün seçilen
+  adaydan yüksek ve doğallık düşmedi. Tek ölçüte bakılmaz; ölçülemeyen doğallık iyi sayılmaz.
+- Başlık `X-Retake-Redraw-Rescale-Shadow`; tanı raporunda "Küçültme deneyi (gölge,
+  seçimi değiştirmez)" satırı. Bütün adaylar reddedilip sonuç teslim edilmediğinde de
+  kanıt `/health` → `last_redraw_evidence` ile rapora ulaşır.
+- Yöntem varsayılan değildir. Karar moduna almak için gerçek GPU raporlarında
+  `better` sayısının ve görsel karşılaştırmanın kullanıcıyla birlikte değerlendirilmesi gerekir.
+- Sürüm `portrait-quality-20261216-r58`, kabuk `retake-shell-v65`.

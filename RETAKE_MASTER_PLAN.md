@@ -54,7 +54,8 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 | --- | --- | --- | --- | --- | --- | --- |
 | A | R54 doğrulama, motor tarafı baş ölçeği kapısı, öneri kuralı, sonucun korunması, belge tutarlılığı, benchmark iskeleti, GPS geçmişi/özel kasa planı | P0 | **R55 (#182) + araçlar (#184) yapıldı**; R54 ilk GPU kanıtı alındı; geçmiş yeniden yazımı onay bekliyor | birim + sahte motor | R54 GPU: kapı çalıştı; R55 **ölçülmedi** | R55 |
 | B | GPU ölçümü, aşama süreleri, erken durdurma (gölge) | P0 | **R56: aşama süreleri + VRAM/RAM ölçümü (yalnız rapor); R57: /health GPU**; zamanlayıcı, OOM, erken durdurma ölçüm bekliyor | birim + sahte motor | **ölçülmedi** (R56 raporu bekleniyor) | R56, R57 |
-| C–F | Kalite 2.0, Image Intelligence 2.0, referans seçimi, orkestrasyon | P1 | Bekliyor | — | — | — |
+| C | Kalite 2.0 + anatomi (büyük baş kimlik avantajı kazanmasın, çok ölçütlü değerlendirme) | P0 | **R58: büyük başı küçültüp ölçek + kimlik + doğallığı birlikte ölçen gölge deney**; çok ölçütlü seçim sırada | birim + sahte motor | **ölçülmedi** (ayna fotoğrafı raporu bekleniyor) | R58 |
+| D–F | Image Intelligence 2.0, referans seçimi, orkestrasyon | P1 | Bekliyor | — | — | — |
 | G | Kişisel LoRA | P1 | **Onay gerekir** | — | — | — |
 | H–O | Gerçekçilik, yeniden çizim 2.0, iş kuyruğu, özel kasa, imzalı güncelleme, kota, göz/ifade, 360° | P1/P2 | Bekliyor (K ve L onay gerektiren adımlar içerir) | — | — | — |
 | P | NVIDIA | P2 | **Onay gerekir** | — | — | — |

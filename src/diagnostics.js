@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r62";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r64";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -364,6 +364,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (redrawTone) lines.push(redrawTone);
   const protectedFaces = describeProtectedFaces(headers["x-retake-redraw-protected-faces"]);
   if (protectedFaces) lines.push(protectedFaces);
+  const transitions = describeTransitions(headers["x-retake-redraw-transitions"]);
+  if (transitions) lines.push(transitions);
   const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
   if (multiMetric) lines.push(multiMetric);
   const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
@@ -584,6 +586,28 @@ export function describeRedrawTone(value) {
     ? `düzeltildi (deneysel bayrak), düzeltme sonrası a ${match[5]}, b ${match[6]}`
     : "düzeltme uygulanmadı (deneysel bayrak kapalı)";
   return `Yeniden çizilen yüzün ten rengi (fotoğraftaki yüzün cildine göre, Lab): a ${match[1]}, b ${match[2]}, ${drift}; ${fix}.`;
+}
+
+const ZONE_WORDS = { top: "saç çizgisi", left: "sol yan (kulak/yanak)", right: "sağ yan (kulak/yanak)", bottom: "çene-boyun" };
+
+/** R64 (report only): colour step at the redrawn head's edge per zone, and grain, against the photo. */
+export function describeTransitions(value) {
+  const text = String(value || "");
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Baş kenarındaki geçişler: ölçülemedi (${status[1]}).`;
+  const match = /^v1;top=(na|\d{1,3}\.\d);left=(na|\d{1,3}\.\d);right=(na|\d{1,3}\.\d);bottom=(na|\d{1,3}\.\d);worst=(top|left|right|bottom);texture=(na|\d\.\d{2})$/.exec(text);
+  if (!match) return "";
+  const zones = ["top", "left", "right", "bottom"].map((zone, index) => {
+    const seam = match[index + 1];
+    return `${ZONE_WORDS[zone]} ${seam === "na" ? "ölçülmedi" : seam}`;
+  }).join(", ");
+  let grain = "doku ölçülmedi";
+  if (match[6] !== "na") {
+    const ratio = Number(match[6]);
+    const word = ratio < 0.8 ? "fotoğraftan pürüzsüz (yapay görünebilir)" : ratio > 1.25 ? "fotoğraftan pürüzlü" : "fotoğrafla benzer";
+    grain = `kenardaki cilt dokusu ${match[6]} kat, ${word}`;
+  }
+  return `Baş kenarındaki geçişler (fotoğrafa göre renk sıçraması, Lab; 0 = fark yok; yalnız rapor): ${zones}; en belirgin: ${ZONE_WORDS[match[5]]}; ${grain}.`;
 }
 
 /** R62: other people's faces kept as the photo's own pixels in every candidate. */

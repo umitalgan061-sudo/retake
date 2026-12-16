@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R64: teslim edilen baş için kenar geçişleri (saç/yanlar/çene-boyun renk sıçraması ve doku oranı)
+`X-Retake-Redraw-Transitions` ile raporlanır; karar yok.
 R63: yerel FLUX bir tohumda bellek hatası verirse önbelleği boşaltıp aynı tohumu bir kez yeniden
 çalıştırır (`managed_flux2_diagnostics.last_oom_retries`).
 R62: yeniden çizimde seçilmeyen yüzler (tarayıcının `protectFaces` kutuları) her adayda fotoğrafın

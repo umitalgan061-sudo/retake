@@ -961,6 +961,79 @@ def tone_header(drift: tuple[float, float] | None, applied: bool, after: tuple[f
     return text
 
 
+# --- R64: transitions at the edge of the redrawn head (report only) ----------
+
+TRANSITION_ZONES = ("top", "left", "right", "bottom")   # hair, ear/cheek sides, chin and neck
+TRANSITION_MIN_PIXELS = 40
+
+
+def transition_zones(scene, candidate, head_box) -> dict[str, Any] | None:
+    """Colour step across the head mask's edge, per zone, compared with the photo.
+
+    For each zone the Lab median just inside the blend (mask fully on) minus the
+    median just outside (photo kept) is taken in the candidate and in the photo;
+    the zone's seam is the length of their difference (Lab units, 0 = the edge
+    looks as it did). ``texture`` is the candidate's fine-detail level inside the
+    edge band relative to outside, divided by the same ratio in the photo
+    (1.0 = same grain; below 1 = smoother, plastic-looking skin). Zones with too
+    few pixels inside the photo are unmeasured (None). Changes nothing."""
+    import cv2
+    import numpy as np
+    scene_rgb, cand_rgb = np.asarray(scene.convert("RGB")), np.asarray(candidate.convert("RGB"))
+    if scene_rgb.shape != cand_rgb.shape:
+        return None
+    height, width = scene_rgb.shape[:2]
+    left, top, right, bottom = head_box
+    x0, y0, x1, y1 = max(0, left), max(0, top), min(width, right), min(height, bottom)
+    if x1 - x0 < 16 or y1 - y0 < 16:
+        return None
+    box_w, box_h = right - left, bottom - top
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    nx = (xx - left + 0.5 - box_w / 2) / (box_w * 0.47)
+    ny = (yy - top + 0.5 - box_h * 0.50) / (box_h * 0.49)
+    distance = np.sqrt(nx * nx + ny * ny)
+    angle = np.degrees(np.arctan2(ny, nx))
+    zone_of = {"top": (angle >= -135) & (angle < -45), "bottom": (angle >= 45) & (angle < 135),
+               "right": (angle >= -45) & (angle < 45), "left": (angle >= 135) | (angle < -135)}
+    inner = (distance >= 0.80) & (distance < 0.90)
+    outer = (distance >= 1.00) & (distance < 1.10)
+    lab = lambda rgb: cv2.cvtColor(rgb[y0:y1, x0:x1], cv2.COLOR_RGB2LAB).astype(np.float32)
+    scene_lab, cand_lab = lab(scene_rgb), lab(cand_rgb)
+    seams: dict[str, float | None] = {}
+    for zone in TRANSITION_ZONES:
+        a, b = inner & zone_of[zone], outer & zone_of[zone]
+        if np.count_nonzero(a) < TRANSITION_MIN_PIXELS or np.count_nonzero(b) < TRANSITION_MIN_PIXELS:
+            seams[zone] = None
+            continue
+        step_c = np.median(cand_lab[a], axis=0) - np.median(cand_lab[b], axis=0)
+        step_o = np.median(scene_lab[a], axis=0) - np.median(scene_lab[b], axis=0)
+        seams[zone] = round(float(np.linalg.norm(step_c - step_o)), 1)
+
+    def detail(rgb):
+        gray = cv2.cvtColor(rgb[y0:y1, x0:x1], cv2.COLOR_RGB2GRAY).astype(np.float32)
+        return np.abs(cv2.Laplacian(gray, cv2.CV_32F, ksize=3))
+    texture = None
+    if np.count_nonzero(inner) >= TRANSITION_MIN_PIXELS and np.count_nonzero(outer) >= TRANSITION_MIN_PIXELS:
+        dc, do = detail(cand_rgb), detail(scene_rgb)
+        ratio_c = float(np.median(dc[inner])) / max(1e-3, float(np.median(dc[outer])))
+        ratio_o = float(np.median(do[inner])) / max(1e-3, float(np.median(do[outer])))
+        if ratio_o > 1e-3:
+            texture = round(ratio_c / ratio_o, 2)
+    return {"seams": seams, "texture": texture}
+
+
+def transition_header(found: dict[str, Any] | None) -> str:
+    """``v1;top=2.1;left=1.0;right=na;bottom=4.3;worst=bottom;texture=0.82`` or unmeasured."""
+    if not found or all(found["seams"].get(zone) is None for zone in TRANSITION_ZONES):
+        return "v1;status=unmeasured"
+    seams = found["seams"]
+    parts = [f"{zone}={'na' if seams.get(zone) is None else f'{seams[zone]:.1f}'}" for zone in TRANSITION_ZONES]
+    worst = max((zone for zone in TRANSITION_ZONES if seams.get(zone) is not None), key=lambda zone: seams[zone])
+    texture = found.get("texture")
+    return ("v1;" + ";".join(parts) + f";worst={worst};texture="
+            + ("na" if texture is None else f"{min(texture, 9.99):.2f}"))
+
+
 # --- R62: other people's faces stay the photo's own pixels ---------------------
 
 PROTECT_MAX_FACES = 8
@@ -1383,6 +1456,15 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         except Exception as error:  # evidence must never fail the redraw
             tone_text = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers["X-Retake-Redraw-Tone"] = tone_text
+        # R64 (report only): colour step at the head edge per zone, and grain, against the photo.
+        try:
+            with Image.open(io.BytesIO(images[best])) as opened:
+                delivered = opened.convert("RGB")
+            transition_text = transition_header(transition_zones(scene_image, delivered,
+                                                                 redraw_boxes(scene_w, scene_h, bounds)[0]))
+        except Exception as error:  # evidence must never fail the redraw
+            transition_text = f"v1;status=error:{type(error).__name__}"[:60]
+        gate_headers["X-Retake-Redraw-Transitions"] = transition_text
     level = report.get("photo_level_similarity")
     price = price_per_image(config.provider, config.model, size)
     headers = {

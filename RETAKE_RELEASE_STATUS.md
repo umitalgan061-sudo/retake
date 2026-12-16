@@ -7,7 +7,7 @@ güncellendiği anlamına gelmez.
 | --- | --- | --- |
 | Web (Hosting) | **Canlıda R60** (`9e2471a`, `retake-shell-v67`); R62 PR'ı birleşince v68 | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
 | Service Worker | canlıda `retake-shell-v67` (R60) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
-| Kalite hattı (motor) | `portrait-quality-20261216-r62` (R62 PR'ı birleşince; R61 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
+| Kalite hattı (motor) | `portrait-quality-20261216-r64` (R64 PR'ı birleşince; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
 | Yerel motor (PC) | **R54** (`f6674be`, 16 Aralık 14:41 raporu) | Otomatik güncelleme açık; R55 kurulduğu ancak raporda "Şu an bağlı motorun kalite sürümü" r55 görünce kabul edilir |
 | Kişisel LoRA | deneme modu (raporlara göre) | Bağımsız doğrulanmadı |
 | Referans bankası | 25 + 35 + 93 görüntü | `publish_policy.json` sayıları; R51'de 14 kullanılmayan fotoğraftan GPS kaldırıldı |
@@ -33,4 +33,5 @@ güncellendiği anlamına gelmez.
 | R60 | #189 | `9e2471a` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R61 | #190 | `5ad487f` | yeşil | otomatik yayın (motor betiği; web değişmez) | Paket J/L: otomatik güncelleme güvenilirliği |
 | R62 | #191 | `94a72d0` | yeşil | otomatik yayın | Diğer kişilerin yüzlerini koruma (güvenlik) |
-| R63 | — | — | — | — | Paket B: FLUX bellek hatasında aynı tohumla yeniden deneme (revizyon değişmez) |
+| R63 | #192 | — | — | — | Paket B: FLUX bellek hatasında aynı tohumla yeniden deneme (revizyon değişmez) |
+| R64 | — | — | — | — | Paket C/H: baş kenarı geçişleri (yalnız rapor) |

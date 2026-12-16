@@ -554,3 +554,13 @@ New headers `X-Retake-Redraw-Engine-Scales`, `-Engine-Gate`, `-Output-Aspect`.
 a caution line explains why. A failed identity pass after a redraw restores the
 previous photo and results. Revision `portrait-quality-20261216-r55`; shell
 `retake-shell-v62`. Not yet measured on GPU.
+
+## R56 — stage timing and resource telemetry, report only (16 Dec 2026)
+
+`tools/job_telemetry.py` records wall-clock seconds per engine stage
+(`X-Retake-Stage-Timing`) and samples device-wide VRAM / GPU utilisation through
+`nvidia-smi` plus system RAM every 2 s (`X-Retake-Resources`). Swap and redraw jobs
+carry both headers; the diagnostic report prints them in Turkish. Nothing changes a
+decision; a failed or missing measurement is reported as `unmeasured`. Model load
+time is inside each stage's subprocess and is not separated. Revision
+`portrait-quality-20261216-r56`; shell `retake-shell-v63`. Not yet measured on GPU.

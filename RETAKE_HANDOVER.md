@@ -1,6 +1,6 @@
 # Retake — devir notu (sonraki ajan buradan başlar)
 
-Son güncelleme: 16 Aralık 2026, R55 programı (Paket A sürüyor).
+Son güncelleme: 16 Aralık 2026, R55 programı (Paket A yapıldı, Paket B sürüyor: R56).
 
 ## 1. Önce oku (bu sırayla)
 
@@ -62,6 +62,10 @@ yüzde yeniden çizim önerisinin kaldırılmasını ve yeniden çizim → peki�
 sonucun korunmasını getirir. Paket tablosu (A–W) `RETAKE_MASTER_PLAN.md`'de. R54/R55'in
 gerçek GPU kanıtı yok: kullanıcının aynı selfie ile "Yeniden üret" tanı raporu
 bekleniyor (rapor motor sürümü r55 göstermeli).
+
+R56 (Paket B ilk adımı): motor her işte aşama sürelerini ve cihaz geneli VRAM/sistem
+RAM tepesini yalnız raporda bildirir (`tools/job_telemetry.py`). Karar değiştirmez;
+ölçemezse "ölçülmedi" yazar. Gerçek GPU değerleri ilk R56 raporuyla gelecek.
 
 ## 5. Kullanıcı onayı bekleyen kararlar
 

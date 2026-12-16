@@ -25,3 +25,5 @@ güncellendiği anlamına gelmez.
 | R53 | #177 | `bbcf826` | yeşil | deploy denendi → HTTP 429 kota | — |
 | R54 | #178 | `f6674be` | yeşil | kota temizlendikten sonra elle başlatıldı → **yayında** | `verified: true`, 0 uyuşmazlık; 14 GPS'li IMG_* ve README/belgeler 404 |
 | R55 | #182 | `449d63c` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+| R55 araçları | #184 | `a22b9d9` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+| R56 | #185 | — | CI bekliyor | — | Paket B: aşama süreleri ve kaynak ölçümü (yalnız rapor) |

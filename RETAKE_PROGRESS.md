@@ -324,6 +324,26 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R64 — baş kenarındaki geçişler: saç, kulak/yanak, çene-boyun ve doku (yalnız rapor; Paket C/H)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | C-3 / P1 |
+| Durum | uygulandı; yalnız rapor, hiçbir seçimi değiştirmez |
+| Test | `tests/test_r64_transition_zones.py` (6), `tests/r64-transitions.test.js` (2) |
+| GPU durumu | **ölçülmedi** — gerçek yeniden çizim raporunda "Baş kenarındaki geçişler" satırı görünecek |
+
+- Yeni baş fotoğrafa yumuşak bir elipsle konuyor. Renk veya doku farkı bu kenarda dikiş gibi görünür.
+  R33 doğallık puanı kenarı tek sayıyla ölçüyordu; hangi bölgede olduğu görünmüyordu.
+- R64, teslim edilen adayda kenarın hemen içi (karışım tam) ile hemen dışı (fotoğraf korunur)
+  arasındaki Lab renk farkını dört bölgede ölçer: saç çizgisi, sol yan, sağ yan, çene-boyun.
+  Aynı farkı orijinal fotoğrafta da ölçer ve ikisinin farkını verir (0 = kenar eskisi gibi).
+- `texture`: kenarın içindeki ince doku seviyesi / dışındaki, adayda ve fotoğrafta oranlanır.
+  1,0 aynı gren; 0,8'in altı fotoğraftan pürüzsüz (yapay görünebilir).
+- Başlık `X-Retake-Redraw-Transitions`; rapor satırı "Baş kenarındaki geçişler"; `/health` →
+  `last_redraw_evidence.transitions`. Eşik veya karar yok: önce gerçek işlerden veri toplanacak.
+- Sürüm `portrait-quality-20261216-r64`, kabuk `retake-shell-v69`.
+
 ## R63 — FLUX bellek hatasında aynı tohumla bir kez yeniden deneme (Paket B, OOM kurtarma)
 
 | Alan | Değer |

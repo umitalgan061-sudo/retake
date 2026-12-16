@@ -7,7 +7,7 @@ yayın kümesi, yerel motor HTTP yüzeyi, gizli anahtar yönetimi, CI/CD.
 
 | # | Önem | Bulgu | Durum |
 | --- | --- | --- | --- |
-| S1 | **P0** | `head-references/IMG_5473–5486.jpeg` (14 iPhone fotoğrafı) EXIF içinde **GPS konumu** taşıyordu; hem public repoda hem `retake06-ua.web.app`'te yayınlıydı. | R51: EXIF bloğu kayıpsız kaldırıldı (sıkıştırılmış piksel baytları aynı; yön etiketi 1 olduğu doğrulandı). Dosyalar Hosting yayınından çıkarıldı (hiçbir manifest kullanmıyordu). **Eski sürümler git geçmişinde duruyor** → §3. |
+| S1 | **P0** | `head-references/IMG_5473–5486.jpeg` (14 iPhone fotoğrafı) EXIF içinde **GPS konumu** taşıyordu; hem public repoda hem `retake06-ua.web.app`'te yayınlıydı. | R51: EXIF bloğu kayıpsız kaldırıldı (sıkıştırılmış piksel baytları aynı; yön etiketi 1 olduğu doğrulandı). Dosyalar Hosting yayınından çıkarıldı (hiçbir manifest kullanmıyordu; 16 Aralık'tan beri canlıda 404). **Eski sürümler git geçmişinde duruyor** → §3. |
 | S2 | P1 | Bu 14 fotoğraf hiçbir manifestte yoktu ama Hosting'e yükleniyordu (gereksiz kişisel veri yayını). | R51: `firebase.json` ignore + allowlist ile kapatıldı. Dosyalar silinmedi. |
 | S3 | P2 | `reference-faces/README.md`, `head-references/README.md` ve kullanılmayan `workflows/retake-flux-api.json` yayınlanıyordu (`*.md` deseni yalnız kök dizini kapsıyordu). | R51: `**/*.md`, `workflows/**` eklendi. |
 | S4 | P1 | Yayın kümesi bir **deny-list** ile belirleniyordu; yeni bir dosya türü ya da listelenmemiş yeni fotoğraf sessizce yayınlanabilirdi. | R51: `tools/publish_guard.py` + `tools/publish_policy.json` **allowlist**; CI'da ve deploy işinde zorunlu. |
@@ -17,7 +17,7 @@ yayın kümesi, yerel motor HTTP yüzeyi, gizli anahtar yönetimi, CI/CD.
 | S8 | Bilgi | Ağırlık/embedding dosyası (`*.onnx`, `*.safetensors`, `*.npy`, `*.pt` …) izlenmiyor. | Guard her CI'da doğrular. |
 | S9 | Bilgi | Deploy: yalnız yeşil `main`, en güncel commit, git-izli dosyalar; canlı baytlar SHA-256 ile doğrulanır; servis hesabı geçici dosyada 0600 ve iş sonunda silinir. | Mevcut (R27/R35/R37). |
 | S11 | **P0** | R51'in yayından çıkarma değişikliği canlıya hiç gitmedi: deploy öncesi kontrol yalnız örnek dosyalara bakıyordu (yeşil CI, eski canlı sürüm). | R51.1: tüm yayın kümesinin parmak izi (`retake-release.json`) yayınlanır ve karşılaştırılır. |
-| S12 | **P0** | Firebase Hosting depolama kotası dolu: deploy'lar HTTP 429 ile reddediliyor, GPS düzeltmesi canlıya ulaşamıyor. | Kullanıcı onayıyla eski sürümleri silmek (`tools/firebase_hosting_storage.cjs prune`). |
+| S12 | **P0** | Firebase Hosting depolama kotası dolu: deploy'lar HTTP 429 ile reddediliyor, GPS düzeltmesi canlıya ulaşamıyor. | **Çözüldü (16 Aralık)**: kullanıcı onayıyla eski sürümler silindi; R54 yayında, GPS'li dosyalar canlıda 404. Kota tekrar dolmaması için ara ara `prune --keep 2`. |
 | S10 | Bilgi | Otomatik güncelleme: yalnız `main`, fast-forward, tam SHA'da yeşil CI, motor boştayken; başarısızsa geri alma. İmza doğrulaması yok — güven kökü GitHub + CI. | Açık iş: imzalı etiket/commit doğrulaması (MASTER_PLAN P1-SEC-3). |
 
 ## 2. Guard'ın kontrolleri (`tools/publish_guard.py`)

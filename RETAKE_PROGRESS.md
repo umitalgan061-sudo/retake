@@ -131,3 +131,13 @@ artık dev baş uygulanmaz; aday geçmişte "baş %… büyük" etiketiyle gör�
 (doğallık %86 < 85 eşiği değil, kimlik yetersiz). Yakın çekim, önden bir yüzde baştan
 çizim yüz değiştirmeye göre risklidir; öneri kuralı gölge mod verisiyle (R53 profili:
 yüz boyutu, poz) yeniden ayarlanacak.
+
+## Canlı yayın yeniden açıldı (16 Aralık)
+
+Kullanıcı onayıyla kendi bilgisayarında `node tools/firebase_hosting_storage.cjs prune --keep 2 --yes`
+çalıştırıldı (eski Hosting sürümleri kalıcı silindi). Ardından "Retake verified hosting"
+`expected_sha=f6674be` ile başlatıldı: deploy tamamlandı, canlı doğrulama `verified: true`,
+0 uyuşmazlık, yayın parmak izi 191 dosya eşleşti. Bağımsız `curl` kontrolü: `sw.js`
+`retake-shell-v61`; `head-references/IMG_5473–5486.jpeg`, `README.md`,
+`reference-faces/README.md`, `RETAKE_PROGRESS.md` → 404. **Canlı site artık R54.**
+Eski Git commit'lerindeki GPS hâlâ geçmişte duruyor (ayrı onay gerekiyor).

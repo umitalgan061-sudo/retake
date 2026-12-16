@@ -56,7 +56,7 @@ dönüştürmek. Değişmez şartlar `HAFIZE.md`'dedir ve bu plandan üstündür
 
 ## Engellenenler (erişim/donanım)
 
-- **Firebase Hosting depolama kotası doldu (16 Aralık):** R51.1'den beri her deploy HTTP 429 ile reddediliyor; canlı site R50.1'de kaldı (GPS'li 14 fotoğraf dahil). Çözüm: eski Hosting sürümlerini silmek (`node tools/firebase_hosting_storage.cjs prune --keep 2`, önce kuru çalışma) — kalıcı silme olduğu için kullanıcı onayı gerekir. Ücretli Blaze planı kural dışı.
+- ~~Kota engeli~~ **çözüldü 16 Aralık (R54 canlıda).** Geçmiş: **Firebase Hosting depolama kotası doldu (16 Aralık):** R51.1'den beri her deploy HTTP 429 ile reddediliyor; canlı site R50.1'de kaldı (GPS'li 14 fotoğraf dahil). Çözüm: eski Hosting sürümlerini silmek (`node tools/firebase_hosting_storage.cjs prune --keep 2`, önce kuru çalışma) — kalıcı silme olduğu için kullanıcı onayı gerekir. Ücretli Blaze planı kural dışı.
 
 - Gerçek GPU testleri: bulut oturumunda GPU yok, kullanıcı bilgisayarı bağlı değildi.
 - iOS: Xcode/simülatör/cihaz yok; lisanslı yüz değiştirme ağırlığı yok.

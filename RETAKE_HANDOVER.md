@@ -59,7 +59,7 @@ Bkz. `RETAKE_PROGRESS.md` son bölüm. Açık işler ve engeller `RETAKE_MASTER_
 
 ## 5. Kullanıcı onayı bekleyen kararlar
 
-- **Firebase Hosting depolama kotası dolu** (16 Aralık): R51.1/R52 deploy'ları HTTP 429.
+- ~~**Firebase Hosting depolama kotası dolu**~~ — **çözüldü 16 Aralık** (eski sürümler silindi, R54 yayında). Kota yeniden dolarsa aynı adımlar: R51.1/R52 deploy'ları HTTP 429 vermişti.
   Kullanıcının bilgisayarında (Firebase CLI oturumuyla) önce kuru çalışma:
   `node tools/firebase_hosting_storage.cjs prune --keep 2`, sonra `--yes`. Kalıcı silme.
   Ardından "Retake verified hosting" iş akışı `workflow_dispatch` ile yeniden çalıştırılır.

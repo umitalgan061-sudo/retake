@@ -510,3 +510,16 @@ with (not smoother), so R49 correctly did not smooth it — but the report said
   kept and named; the quality summary marks "doku" as measured against the
   drawing.
 - Revision `portrait-quality-20261214-r50`; shell cache `retake-shell-v57`.
+
+## R51 — publish allowlist and location-free photos (16 Dec 2026)
+
+Security only; the engine and web shell are unchanged. See `RETAKE_SECURITY_AUDIT.md`.
+
+## R52 — LoRA participation is measured, not inferred (16 Dec 2026)
+
+Ported from the open PR #153 (R33 branch) onto the R50 engine. The worker's
+per-output `personal` flag is kept for validated paths; each result reports the
+source of the merged realism render and LoRA/generic counts at each gate
+(`X-Retake-Realism-Source`, `X-Retake-LoRA-*`, `X-Retake-Generic-*`). Selection,
+gates and budgets are unchanged. Revision `portrait-quality-20261216-r52`; shell
+cache `retake-shell-v59`.

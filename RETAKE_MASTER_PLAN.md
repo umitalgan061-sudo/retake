@@ -25,7 +25,7 @@ dönüştürmek. Değişmez şartlar `HAFIZE.md`'dedir ve bu plandan üstündür
 
 | ID | İş | Durum |
 | --- | --- | --- |
-| P1-1 | LoRA katkısının ölçülebilir kanıtı (#153'ün güncel koda taşınması) (R52) | Planlandı |
+| P1-1 | LoRA katkısının ölçülebilir kanıtı (#153'ün güncel koda taşınması) (R52) | **Tamam (birim + sahte motor)**; gerçek işte gözlenmeli |
 | P1-2 | Fotoğraf analiz profili (Image Intelligence) (R53) | Planlandı |
 | P1-3 | İşlem planı / orkestrasyon önerisi, adaptif aday bütçesi (R53) | Planlandı |
 | P1-4 | Çok boyutlu kalite sözleşmesi, ölçülemeyen = `unmeasured` (R53) | Planlandı |
@@ -47,7 +47,7 @@ dönüştürmek. Değişmez şartlar `HAFIZE.md`'dedir ve bu plandan üstündür
 
 ## Sıradaki paketler (öneri sırası)
 
-1. R52: #153 LoRA katkı kanıtını güncel koda taşı.
+1. ~~R52~~ tamam.
 2. R53: fotoğraf analiz profili + işlem planı (gölge mod), çok boyutlu kalite sözleşmesi.
 3. R53 gölge mod verisini kullanıcının gerçek işlerinden topla → eşikleri kalibre et.
 4. P1-5: plan → aday bütçesi (yalnız ölçülmüş süre/kalite kazancıyla).

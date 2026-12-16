@@ -42,3 +42,23 @@ checkout'unkine eşit değilse sürümü "eşleşmiyor" sayar → deploy çalı�
 **Kanıt**: `tests/test_verify_live_hosting.py` +4 test (örneklenmeyen dosyanın yayından
 çıkması deploy'u zorlar; işaretsiz sürüm eşleşme sayılmaz). Yerelde canlıya karşı:
 157/157 örnek dosya eşleşiyor, parmak izi eşleşmiyor → doğru karar "yayınla".
+## R52 — LoRA katkısının ölçülebilir kanıtı (#153'ten taşındı)
+
+**Yapılanlar**
+- Gerçekçilik işçisinin her çıktı için verdiği `personal` bayrağı artık motor tarafından
+  yalnız doğrulanmış yollar için tutuluyor (`validated_realism_outputs(..., provenance)`,
+  zaman aşımı kontrol noktası dahil).
+- Yeni başlıklar: `X-Retake-Realism-Source` (birleştirilen piksellerin kaynağı:
+  `personal` / `generic` / `none` / `unknown`), `X-Retake-LoRA-Generated`,
+  `-Generic-Generated`, `-LoRA-Visual-Passed`, `-LoRA-Ranked`, `-LoRA-Best-Cosine`,
+  `-Generic-Best-Cosine`. Ultra özeti finalistler boyunca toplar; kazanan kaynağı sayılardan
+  çıkarılmaz, yalnız kazananın kendi başlığından alınır.
+- Tanı raporu satırı: "Seçilen gerçekçilik katkısı: …"; LoRA hiç üretmediyse bunu açıkça söyler.
+- Revizyon `portrait-quality-20261216-r52`, kabuk önbelleği `retake-shell-v59`.
+- #153'ten taşınmayan: FLUX başlatma/yeniden deneme sayaçları (güncel kodda karşılığı farklı).
+
+**Kanıt**: `tests/test_r52_lora_provenance.py` (9), `tests/r52-provenance.test.js` (3),
+sahte motor uçtan uca: `test_engine_server` iki testte kaynak ve sayılar doğrulandı.
+
+**Sınır**: Bu, LoRA'nın *katıldığını* ölçer; LoRA'nın kaliteyi artırdığını kanıtlamaz.
+Bağımsız doğrulama seti hâlâ yok (`docs/PERSONAL_LORA_VALIDATION.md`).

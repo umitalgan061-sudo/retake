@@ -72,3 +72,14 @@ nonfinite weights. The existing 26-crop candidate need not be retrained to
 participate. The separate 8–32 case independent validation gate is still required
 before promoting any candidate. The changes do not train FLUX or generate a
 whole-head model.
+
+
+## R52 — did the LoRA take part in this result?
+
+`personal_model=true` in `/health` only says a LoRA is configured. Since R52 each
+result also says what actually happened: `X-Retake-Realism-Source` names the model
+whose render was merged into the delivered face (`personal`, `generic`, or `none`),
+and `X-Retake-LoRA-Generated / -Visual-Passed / -Ranked` count the LoRA renders at
+each gate, next to the generic ones. The diagnostic report shows them on one line.
+This is evidence of participation, not of quality: comparing a LoRA trial against
+the generic model still needs the independent paired gate above.

@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261214-r50";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r52";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -414,6 +414,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const realism = describeRealismDiagnostics(headers);
   if (realism) lines.push(realism);
+  const provenance = describeRealismProvenance(headers);
+  if (provenance) lines.push(provenance);
   const evidence = summarizeQualityEvidence(headers);
   if (evidence) lines.push(evidence);
   const finishingFloor=headers["x-retake-finishing-floor"];
@@ -682,6 +684,35 @@ export function describeIdentityScoreCache(value) {
     measured+" benzersiz ölçüm isteği · "+failed+" geçersiz/başarısız sonuç";
 }
 
+
+// R52 (from PR #153): which diffusion model drew the merged realism pixels,
+// and how many personal-LoRA renders existed, passed the visual gate and were
+// ranked. Counts come from the worker's own per-output flag, not from config.
+const REALISM_SOURCE_LABELS = Object.freeze({
+  personal: "kişisel LoRA", generic: "genel model", none: "yok", unknown: "bilinmiyor"
+});
+export function describeRealismProvenance(headers = {}) {
+  const source = headers["x-retake-realism-source"];
+  if (!Object.hasOwn(REALISM_SOURCE_LABELS, source)) return "";
+  const keys = ["x-retake-lora-generated", "x-retake-generic-generated", "x-retake-lora-visual-passed", "x-retake-lora-ranked"];
+  const counts = keys.map(key => headers[key]);
+  let line = "Seçilen gerçekçilik katkısı: " + REALISM_SOURCE_LABELS[source];
+  if (counts.every(value => typeof value === "string" && /^\d{1,5}$/.test(value))) {
+    const [lora, generic, visual, ranked] = counts.map(Number);
+    line += ` · LoRA adayı ${lora} (görsel kontrolden geçen ${visual}, birleştirme sırasına giren ${ranked}) · genel model adayı ${generic}`;
+    if (lora === 0 && generic > 0) line += " · bu işte kişisel LoRA görüntü üretmedi";
+  }
+  const cosine = (key) => {
+    const value = headers[key];
+    if (typeof value !== "string" || !/^-?\d(?:\.\d{1,4})?$/.test(value)) return "";
+    const number = Number(value);
+    return Number.isFinite(number) && number >= -1 && number <= 1 ? number.toFixed(4).replace(".", ",") : "";
+  };
+  const best = [["LoRA", cosine("x-retake-lora-best-cosine")], ["genel", cosine("x-retake-generic-best-cosine")]]
+    .filter(([, value]) => value).map(([name, value]) => `${name} ${value}`);
+  if (best.length) line += " · en iyi ArcFace kosinüsü (yüzde değil): " + best.join(", ");
+  return line + ".";
+}
 
 export function describeRealismDiagnostics(headers) {
   const labels = {"accepted":"seçildi", "local-winner":"yerel aday kazandı",

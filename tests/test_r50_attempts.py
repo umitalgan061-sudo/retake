@@ -100,7 +100,7 @@ class KeptTextureTest(unittest.TestCase):
         self.assertIn("X-Retake-Generative-Region, X-Retake-Generative-Attempt", source)
 
     def test_revision(self):
-        self.assertEqual(srv.QUALITY_PIPELINE_REVISION, "portrait-quality-20261214-r50")
+        self.assertRegex(srv.QUALITY_PIPELINE_REVISION, r"^portrait-quality-\d{8}-r\d+$")
 
 
 if __name__ == "__main__":

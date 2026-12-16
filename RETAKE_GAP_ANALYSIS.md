@@ -22,6 +22,7 @@ bilgisayarı ve iOS cihazı **yoktu**; o sınıflar burada yeniden ölçülmedi.
 | --- | --- |
 | Kişisel LoRA deneme modu (R32) | Bağımsız (eğitimde kullanılmamış) doğrulama fotoğrafı yok; `personal_model_independently_validated=false` |
 | `paired_quality_gate.py` eşli kapı | 8–32 bağımsız vaka seti hiç oluşturulmadı |
+| R52 LoRA katkı kanıtı başlıkları (#153'ten taşındı) | Birim + sahte motor testli; gerçek işte değerleri henüz görülmedi |
 | Otomatik güncelleme geri alma yolu | Birim testli; PC'de gerçek geri alma olayı raporlanmadı |
 
 ## C. Kısmen tamamlanmış
@@ -45,7 +46,7 @@ uçtan uca kalite kazancı kanıtlanmadı.
 | --- | --- |
 | 14 public fotoğrafta GPS konumu | R51'de düzeltildi; git geçmişi onay bekliyor |
 | Kullanılmayan kişisel fotoğraflar ve README'ler Hosting'de | R51'de düzeltildi |
-| #153'ün LoRA katkı kanıtı hiç main'e girmemişti (raporlar LoRA'nın gerçekten kazanana katkı verip vermediğini söyleyemiyordu) | Planlandı (R52) |
+| #153'ün LoRA katkı kanıtı hiç main'e girmemişti (raporlar LoRA'nın gerçekten kazanana katkı verip vermediğini söyleyemiyordu) | R52'de taşındı |
 
 ## F. Eksik / yeni geliştirilmesi gereken
 

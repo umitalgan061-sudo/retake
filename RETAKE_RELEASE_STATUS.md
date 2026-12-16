@@ -5,9 +5,9 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R68** (`6da2109`, `retake-shell-v73`) | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
-| Service Worker | canlıda `retake-shell-v73` (R68) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
-| Kalite hattı (motor) | `portrait-quality-20261216-r68` (main; R67 yalnız web; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
+| Web (Hosting) | **Canlıda R69** (`15c3c38`, `retake-shell-v74`) | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
+| Service Worker | canlıda `retake-shell-v74` (R69) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
+| Kalite hattı (motor) | `portrait-quality-20261216-r69` (main; R67 yalnız web; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
 | Yerel motor (PC) | **R54** (`f6674be`, 16 Aralık 14:41 raporu) | Otomatik güncelleme açık; R55 kurulduğu ancak raporda "Şu an bağlı motorun kalite sürümü" r55 görünce kabul edilir |
 | Kişisel LoRA | deneme modu (raporlara göre) | Bağımsız doğrulanmadı |
 | Referans bankası | 25 + 35 + 93 görüntü | `publish_policy.json` sayıları; R51'de 14 kullanılmayan fotoğraftan GPS kaldırıldı |
@@ -39,3 +39,4 @@ güncellendiği anlamına gelmez.
 | R66 | #195 | `f244353` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R67 | #196 | `2540d8f` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R68 | #197 | `6da2109` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+| R69 | #199 | `15c3c38` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |

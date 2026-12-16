@@ -31,5 +31,5 @@ güncellendiği anlamına gelmez.
 | R58 | #187 | `78f4ad7` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R59 | #188 | `c1771b9` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R60 | #189 | `9e2471a` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
-| R61 | #190 | — | — | — | Paket J/L: otomatik güncelleme güvenilirliği (motor revizyonu değişmez) |
+| R61 | #190 | `5ad487f` | yeşil | otomatik yayın (motor betiği; web değişmez) | Paket J/L: otomatik güncelleme güvenilirliği |
 | R62 | — | — | — | — | Diğer kişilerin yüzlerini koruma (güvenlik) |

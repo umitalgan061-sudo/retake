@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r64"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r65"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4447,6 +4447,8 @@ def measure_redraw_faces(centroid: list[float], paths: list[Path]) -> Any:
     that scores identity. None when the persistent worker is not available:
     the head-size gate then reports unmeasured and leaves the browser's check."""
     scorer = IDENTITY_SCORER
+    if scorer is not None and hasattr(scorer, "score_with_points"):
+        return scorer.score_with_points(centroid, paths)   # R65: landmarks for the pose/expression report
     if scorer is None or not hasattr(scorer, "score_with_faces"):
         return None
     return scorer.score_with_faces(centroid, paths)
@@ -4559,6 +4561,7 @@ REDRAW_EVIDENCE_HEADERS = {
     "X-Retake-Redraw-Tone": "tone",
     "X-Retake-Redraw-Protected-Faces": "protected_faces",
     "X-Retake-Redraw-Transitions": "transitions",
+    "X-Retake-Redraw-Pose": "pose",
 }
 
 
@@ -4872,7 +4875,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

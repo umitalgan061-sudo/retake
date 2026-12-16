@@ -192,7 +192,7 @@ class OutputAspectTest(unittest.TestCase):
 
 class WorkerFacesTest(unittest.TestCase):
     def test_serve_returns_face_boxes_only_when_asked(self):
-        def embed(models, path, box_out=None):
+        def embed(models, path, box_out=None, points_out=None):
             if path.name == "noface.png":
                 raise RuntimeError("yüz yok")
             if box_out is not None:

@@ -324,6 +324,28 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R65 — baş açısı ve ifade: adaylar fotoğraftaki pozu koruyor mu? (yalnız rapor; Paket C/N)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | C-4, N-1 / P1 |
+| Durum | uygulandı; yalnız rapor, hiçbir seçimi değiştirmez |
+| Test | `tests/test_r65_pose_expression.py` (10), `tests/r65-pose.test.js` (2) |
+| GPU durumu | **ölçülmedi** — gerçek yeniden çizim raporunda "Baş açısı ve ifade" satırı görünecek; motor r65'ten eskiyse satır görünmez |
+
+- Profil ve yarı profil fotoğraflarda yeniden çizilen baş öne dönebilir, eğilebilir veya ifade
+  değişebilir. Böyle bir aday kimlikte yüksek puan alabilir; kimlik skoru tek başına pozu göstermez.
+- Yüz algılayıcı zaten beş yüz noktası (iki göz, burun, iki ağız köşesi) buluyordu ama yalnız
+  kimlik hesabında kullanılıyordu. R65 bu noktaları ArcFace işçisinden (`points`) ölçerden geçirip
+  baş ölçeği kapısıyla aynı kırpımda okur. Eski işçi nokta vermezse satır "ölçülemedi" der.
+- Dört değer: baş dönüşü (burnun göz-ağız eksenine göre kayması / yüz genişliği), eğiklik (göz
+  çizgisinin açısı), ağız genişliği / yüz genişliği, göz-ağız yüksekliği / yüz yüksekliği.
+  Fotoğrafın değerleri ve teslim edilen her adayın farkı verilir.
+- Başlık `X-Retake-Redraw-Pose`; rapor satırı "Baş açısı ve ifade"; `/health` →
+  `last_redraw_evidence.pose`. Beş nokta kaba bir ölçüdür; eşik veya karar yok, önce gerçek
+  işlerden veri toplanacak.
+- Sürüm `portrait-quality-20261216-r65`, kabuk `retake-shell-v70`.
+
 ## R64 — baş kenarındaki geçişler: saç, kulak/yanak, çene-boyun ve doku (yalnız rapor; Paket C/H)
 
 | Alan | Değer |

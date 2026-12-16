@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r64";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r65";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -366,6 +366,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (protectedFaces) lines.push(protectedFaces);
   const transitions = describeTransitions(headers["x-retake-redraw-transitions"]);
   if (transitions) lines.push(transitions);
+  const pose = describePose(headers["x-retake-redraw-pose"]);
+  if (pose) lines.push(pose);
   const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
   if (multiMetric) lines.push(multiMetric);
   const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
@@ -608,6 +610,27 @@ export function describeTransitions(value) {
     grain = `kenardaki cilt dokusu ${match[6]} kat, ${word}`;
   }
   return `Baş kenarındaki geçişler (fotoğrafa göre renk sıçraması, Lab; 0 = fark yok; yalnız rapor): ${zones}; en belirgin: ${ZONE_WORDS[match[5]]}; ${grain}.`;
+}
+
+/** R65 (report only): head turn, tilt and expression of each delivered candidate against the photo. */
+export function describePose(value) {
+  const text = String(value || "");
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Baş açısı ve ifade (fotoğrafa göre): ölçülemedi (${status[1]}).`;
+  const match = /^v1;photo=([+-]\d\.\d{2}),([+-]\d{1,3}\.\d),(\d\.\d{2}),(-?\d\.\d{2})((?:;\d:(?:na|[+-]\d\.\d{2},[+-]\d{1,3}\.\d,[+-]\d\.\d{2},[+-]\d\.\d{2})){0,6})$/.exec(text);
+  if (!match) return "";
+  const rows = match[5] ? match[5].slice(1).split(";").map(row => {
+    const [number, rest] = row.split(":");
+    if (rest === "na") return `${number}. aday ölçülmedi`;
+    const [yaw, roll, mouth, height] = rest.split(",").map(Number);
+    const notes = [];
+    if (Math.abs(yaw) >= 0.05) notes.push(`baş ${yaw > 0 ? "sağa" : "sola"} daha dönük`);
+    if (Math.abs(roll) >= 5) notes.push(`${Math.abs(roll).toFixed(0)}° farklı eğik`);
+    if (Math.abs(mouth) >= 0.05) notes.push(`ağız ${mouth > 0 ? "daha geniş" : "daha dar"}`);
+    if (Math.abs(height) >= 0.04) notes.push(`göz-ağız mesafesi ${height > 0 ? "uzun" : "kısa"}`);
+    return `${number}. aday ${notes.length ? notes.join(", ") : "fotoğrafa yakın"}`;
+  }) : [];
+  return `Baş açısı ve ifade (fotoğrafa göre, 5 yüz noktasından; yalnız rapor, seçimi değiştirmez): ${rows.length ? rows.join("; ") : "aday ölçülmedi"}.`;
 }
 
 /** R62: other people's faces kept as the photo's own pixels in every candidate. */

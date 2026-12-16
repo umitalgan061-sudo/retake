@@ -71,6 +71,19 @@ def valid_box(box: Any) -> list[float] | None:
     return [float(value) for value in box]
 
 
+def valid_points(points: Any) -> list[list[float]] | None:
+    """R65: five [x, y] landmark pairs with finite numbers, else None."""
+    if not isinstance(points, list) or len(points) != 5:
+        return None
+    pairs = []
+    for pair in points:
+        if (not isinstance(pair, list) or len(pair) != 2 or not all(type(v) in (int, float) for v in pair)
+                or not all(math.isfinite(v) for v in pair)):
+            return None
+        pairs.append([float(pair[0]), float(pair[1])])
+    return pairs
+
+
 class PersistentIdentityScorer:
     def __init__(
         self, facefusion_dir: Path, *, python: str | None = None, worker: Path | None = None,
@@ -180,8 +193,13 @@ class PersistentIdentityScorer:
         unmeasured, never a guessed size."""
         return self._call(centroid, probe_paths, faces=True)
 
-    def _call(self, centroid: list[float], probe_paths: list[Path], *, faces: bool
-              ) -> tuple[list[float | None], list[list[float] | None]] | None:
+    def score_with_points(self, centroid: list[float], probe_paths: list[Path]) -> tuple | None:
+        """R65: like score_with_faces plus each probe's five landmarks (None
+        where missing; an older worker gives all None: unmeasured)."""
+        return self._call(centroid, probe_paths, faces=True, points=True)
+
+    def _call(self, centroid: list[float], probe_paths: list[Path], *, faces: bool, points: bool = False
+              ) -> tuple | None:
         if self.disabled or not centroid or not probe_paths:
             return None
         with self._lock:
@@ -214,6 +232,11 @@ class PersistentIdentityScorer:
                 boxes = report.get("faces") if faces else None
                 if not isinstance(boxes, list) or len(boxes) != len(probe_paths):
                     boxes = [None] * len(probe_paths)
+                if points:
+                    marks = report.get("points")
+                    if not isinstance(marks, list) or len(marks) != len(probe_paths):
+                        marks = [None] * len(probe_paths)
+                    return similarities, [valid_box(box) for box in boxes], [valid_points(item) for item in marks]
                 return similarities, [valid_box(box) for box in boxes]
             except Exception as error:
                 self.failures += 1

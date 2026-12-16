@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r60";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r62";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -362,6 +362,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (engineGate) lines.push(engineGate);
   const redrawTone = describeRedrawTone(headers["x-retake-redraw-tone"]);
   if (redrawTone) lines.push(redrawTone);
+  const protectedFaces = describeProtectedFaces(headers["x-retake-redraw-protected-faces"]);
+  if (protectedFaces) lines.push(protectedFaces);
   const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
   if (multiMetric) lines.push(multiMetric);
   const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
@@ -582,6 +584,22 @@ export function describeRedrawTone(value) {
     ? `düzeltildi (deneysel bayrak), düzeltme sonrası a ${match[5]}, b ${match[6]}`
     : "düzeltme uygulanmadı (deneysel bayrak kapalı)";
   return `Yeniden çizilen yüzün ten rengi (fotoğraftaki yüzün cildine göre, Lab): a ${match[1]}, b ${match[2]}, ${drift}; ${fix}.`;
+}
+
+/** R62: other people's faces kept as the photo's own pixels in every candidate. */
+export function describeProtectedFaces(value) {
+  const text = String(value || "");
+  const status = /^v1;status=(error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Diğer kişilerin yüzleri: koruma çalışmadı (${status[1]}); adaylar üretildiği gibi.`;
+  if (/^v1;faces=0;listed=\d{1,2}$/.test(text)) return "";
+  const match = /^v1;faces=(\d{1,2});changed=(\d{1,3}\.\d(?:,\d{1,3}\.\d){0,7});restored=(\d{1,2})$/.exec(text);
+  if (!match) return "";
+  const changed = match[2].split(",").map(Number);
+  const largest = Math.max(...changed).toFixed(1);
+  const touched = Number(match[3]) > 0
+    ? `yeniden çizim ${match[3]} adayda bu yüzlere dokunmuştu (en çok ortalama ${largest}/255 fark); fotoğrafın kendi pikselleri geri kondu`
+    : "hiçbir aday bu yüzlere dokunmadı";
+  return `Diğer kişilerin yüzleri (${match[1]} kişi) korundu: ${touched}.`;
 }
 
 const METRIC_NAMES = { identity: "kimlik", scale: "baş ölçeği", naturalness: "doğallık" };

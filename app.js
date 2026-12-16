@@ -2778,6 +2778,9 @@ async function runGenerativeEdit(options = {}) {
     }
     form.append("metadata", JSON.stringify({
       consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt } : {}),
+      // R62: the engine puts the photo's own pixels back on every other detected face.
+      protectFaces: targetSnapshot.faces.map((face, index) => (index === faceIndex ? null
+        : generativeFaceBounds(face, natural.width, natural.height, scene.scale))).filter(Boolean).slice(0, 8),
       targetSize: { width: scene.width, height: scene.height }
     }));
     const readEngine = (path, opts = {}) => fetch(jobEngine.origin + path, {

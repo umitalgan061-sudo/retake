@@ -1,0 +1,39 @@
+# Retake — test matrisi
+
+Test türleri ayrı sayılır. "Sahte motor" testi gerçek GPU testi değildir.
+
+| Tür | Komut / yer | Ortam | Son sonuç |
+| --- | --- | --- | --- |
+| JS birim | `npm test` | CI (ubuntu), bulut oturumu | bkz. `RETAKE_RELEASE_STATUS.md` |
+| Python birim + sahte motor | `python3 -m unittest discover -s tests -p "test_*.py"` | CI (ubuntu), bulut oturumu | aynı |
+| Windows başlatma/temizlik (GPU'suz) | `web-quality.yml` `windows-startup` | CI (windows) | aynı |
+| Güvenlik: yayın koruyucusu | `python3 tools/publish_guard.py` + `tests/test_publish_guard.py` | CI + deploy işi | aynı |
+| Depo varlık doğrulama | `tools/validate_assets.py`, `tools/hosting_manifest.py` | CI + deploy | aynı |
+| Canlı yayın doğrulama | `tools/verify_live_hosting.py` | deploy işi | aynı |
+| iOS derleme | `.github/workflows/ios-build.yml` | CI (macOS) — yalnız `ios/**` değişince | Bu oturumda tetiklenmedi |
+| iOS simülatör / cihaz | — | **yok** | Yapılmadı |
+| Tarayıcı uçtan uca | yok (depoda Playwright takımı yok) | — | Açık iş |
+| Fiziksel GPU | kullanıcının PC'si, doctor + tanı raporu | **bu oturumda erişim yok** | Yapılmadı |
+
+## Senaryo kapsamı
+
+| Senaryo | Kapsayan test | Tür |
+| --- | --- | --- |
+| Önden / yana dönük / tam profil | `head-geometry`, `face-shape` JS | birim |
+| Küçük ve uzak yüz | `core.test.js` kırpım sınırları | birim |
+| Grup fotoğrafı | `face-only.test.js` (yalnız seçilen yüz) | birim |
+| Gözlük, sakal | `test_lower_face_transfer`, `test_retake_rim_cleanup` (sakal ≠ kontur) | birim |
+| Farklı ışık / gece | `test_photo_naturalness` | birim |
+| Düşük çözünürlük, bulanıklık, JPEG artefaktı | `test_photo_naturalness` (gren/keskinlik); planlandı: R53 ölçerleri | birim |
+| Bozuk dosya | `test_engine_server` (multipart/görüntü doğrulama) | birim |
+| Yetersiz referans | `test_identity_sufficiency`, `validate_reference_count` | birim |
+| GPU bellek yetersizliği | `run_with_memory_fallback` testleri, FLUX `gpu-memory` sınıfı | birim (sahte) |
+| FLUX çökmesi | `test_managed_flux2` | birim (sahte) |
+| NVIDIA API kesintisi | `test_nvidia_judge`, `nvidia-backend.test.js` | birim (sahte) |
+| Tarayıcı kapanması / yeniden açılma | `job-delivery.test.js`, `test_job_result_store` | birim |
+| Motor yeniden başlaması | `test_engine_lifecycle` | birim |
+| PWA eski önbellek | `service-worker.test.js` | birim |
+| Web/motor sürüm uyuşmazlığı | `diagnostics.test.js` (revizyon eşleşmesi) | birim |
+| Firebase yayın hatası | `firebase-hosting-*.test.js`, `test_hosting_manifest` | birim |
+| Otomatik güncelleme başarısızlığı | `test_auto_update` | birim |
+| Kişisel veri sızıntısı | `test_publish_guard`, doctor kullanıcı adı kontrolü | birim + CI |

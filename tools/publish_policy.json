@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "comment": "R51 publish allowlist. Every file Firebase Hosting would publish must match one of hosting_allow, and every published image must also be listed in a reference manifest. Personal photo folders are counted so a new face photo can never be published without a reviewed edit of this file.",
+  "hosting_allow": [
+    "index.html",
+    "app.js",
+    "styles.css",
+    "sw.js",
+    "manifest.webmanifest",
+    "head-studio.html",
+    "head-studio.css",
+    "src/*.js",
+    "icons/*",
+    "assets/fonts/*",
+    "assets/forma/*.webp",
+    "reference-faces/manifest.json",
+    "reference-faces/*.jpeg",
+    "head-references/manifest.json",
+    "head-references/video-5487-*.jpeg",
+    "head-references/bank.retakehead",
+    "head-references/dense/manifest.json",
+    "head-references/dense/*.jpeg"
+  ],
+  "image_manifests": [
+    {"folder": "reference-faces", "manifest": "reference-faces/manifest.json", "field": "images"},
+    {"folder": "head-references", "manifest": "head-references/manifest.json", "field": "entries"},
+    {"folder": "head-references/dense", "manifest": "head-references/dense/manifest.json", "field": "entries"}
+  ],
+  "personal_photo_folders": {
+    "reference-faces": {"tracked_images": 25, "decision": "owner-requested public default bank (2026-11-13); private-vault migration pending owner approval"},
+    "head-references": {"tracked_images": 35, "decision": "owner-requested public angle bank; 14 unlisted IMG_54xx photos are kept in git but not published (R51)"},
+    "head-references/dense": {"tracked_images": 93, "decision": "owner-requested public dense video frames; private-vault migration pending owner approval"}
+  }
+}

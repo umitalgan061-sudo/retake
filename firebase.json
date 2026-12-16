@@ -43,6 +43,10 @@
       "**/*.safetensors",
       "**/*.log",
       "**/*.heic",
+      "**/*.md",
+      "workflows/**",
+      "head-references/IMG_*.jpeg",
+      "head-references/IMG_*.jpg",
       "reference-faces/*.jpg",
       "reference-faces/*.png"
     ],

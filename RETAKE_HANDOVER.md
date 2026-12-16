@@ -65,7 +65,8 @@ bekleniyor (rapor motor sürümü r55 göstermeli).
 
 R56 (Paket B ilk adımı): motor her işte aşama sürelerini ve cihaz geneli VRAM/sistem
 RAM tepesini yalnız raporda bildirir (`tools/job_telemetry.py`). Karar değiştirmez;
-ölçemezse "ölçülmedi" yazar. Gerçek GPU değerleri ilk R56 raporuyla gelecek.
+ölçemezse "ölçülmedi" yazar. Gerçek GPU değerleri ilk R56 raporuyla gelecek. R57: `/health` cihaz GPU belleğini
+(15 sn önbellek) ve son işin kaynak satırını da bildirir.
 
 ## 5. Kullanıcı onayı bekleyen kararlar
 

@@ -95,6 +95,18 @@ class EngineServerTest(unittest.TestCase):
 
 
 class LocalEngineTest(EngineServerTest):
+    def test_health_reports_device_gpu_and_last_job_telemetry(self):
+        # R57: device-wide VRAM for the report; no reading -> measured false.
+        snapshot = {"measured": True, "name": "RTX", "vram_total_mb": 12282, "vram_used_mb": 900,
+                    "vram_free_mb": 11382, "utilization": 3, "scope": "device"}
+        self.server.last_job_telemetry = {"resources": "v1;vram=unmeasured:no-reading;ram=unmeasured",
+                                          "total_seconds": 12.0, "finished_at": "2026-12-16T15:00:00Z"}
+        with patch.object(srv, "gpu_snapshot", return_value=snapshot):
+            response, payload = self.request("GET", "/health")
+        health = json.loads(payload)
+        self.assertEqual(health["gpu"], snapshot)
+        self.assertEqual(health["last_job_telemetry"]["total_seconds"], 12.0)
+
     def test_health_reports_async_jobs_without_pairing(self):
         response, payload = self.request("GET", "/health")
         health = json.loads(payload)

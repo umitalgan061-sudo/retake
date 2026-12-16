@@ -564,3 +564,11 @@ carry both headers; the diagnostic report prints them in Turkish. Nothing change
 decision; a failed or missing measurement is reported as `unmeasured`. Model load
 time is inside each stage's subprocess and is not separated. Revision
 `portrait-quality-20261216-r56`; shell `retake-shell-v63`. Not yet measured on GPU.
+
+## R57 — /health GPU snapshot (16 Dec 2026)
+
+`/health` adds `gpu` (device-wide VRAM total/used/free and utilisation, cached 15 s so
+polling never floods `nvidia-smi`; `{"measured": false}` without a reading) and
+`last_job_telemetry` (the last finished job's R56 resource line and total seconds).
+Both appear under "Motor durumu" in the diagnostic report. No decision changes.
+Revision `portrait-quality-20261216-r57`; shell `retake-shell-v64`.

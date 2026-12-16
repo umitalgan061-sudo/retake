@@ -46,7 +46,7 @@ try:
     from .ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
     from .retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from .image_intelligence import analyze_target
-    from .job_telemetry import StageClock, ResourceSampler
+    from .job_telemetry import StageClock, ResourceSampler, gpu_snapshot
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from .neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from .portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -89,7 +89,7 @@ except ImportError:
     from ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
     from retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from image_intelligence import analyze_target
-    from job_telemetry import StageClock, ResourceSampler
+    from job_telemetry import StageClock, ResourceSampler, gpu_snapshot
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r56"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r57"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4449,8 +4449,9 @@ def measure_redraw_faces(centroid: list[float], paths: list[Path]) -> Any:
     return scorer.score_with_faces(centroid, paths)
 
 
-def job_telemetry_headers(clock: Any, sampler: Any) -> dict[str, str]:
-    """R56: report-only stage timing and device resources. Never fails a job."""
+def job_telemetry_headers(clock: Any, sampler: Any, server: Any = None) -> dict[str, str]:
+    """R56: report-only stage timing and device resources. Never fails a job.
+    R57: the last finished job's values are kept for /health (no personal data)."""
     headers: dict[str, str] = {}
     try:
         sampler.stop()
@@ -4461,6 +4462,14 @@ def job_telemetry_headers(clock: Any, sampler: Any) -> dict[str, str]:
         headers["X-Retake-Stage-Timing"] = clock.header()[:400]
     except Exception as error:
         headers["X-Retake-Stage-Timing"] = f"v1;status=error:{type(error).__name__}"[:80]
+    if server is not None:
+        try:
+            total = re.search(r";total=(\d+(?:\.\d)?)$", headers["X-Retake-Stage-Timing"])
+            server.last_job_telemetry = {"resources": headers["X-Retake-Resources"][:200],
+                                         "total_seconds": float(total.group(1)) if total else None,
+                                         "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        except Exception:
+            pass
     return headers
 
 
@@ -4508,7 +4517,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         headers["X-Retake-Quality-Revision"] = QUALITY_PIPELINE_REVISION
         headers["X-Retake-Identity-Model"] = IDENTITY_VERIFIER_MODEL
         headers["X-Retake-Finished-At"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        headers.update(job_telemetry_headers(clock, sampler))
+        headers.update(job_telemetry_headers(clock, sampler, server))
         job["result"] = outcome.image
         job["headers"] = headers
         job["candidates"] = outcome.candidates
@@ -4655,7 +4664,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["result"] = result
         # R40: when the result was produced, so a report generated later (a
         # recovered result after an engine update) can say how old it is.
-        job["headers"] = {**headers, **photo_headers, **job_telemetry_headers(clock, sampler),
+        job["headers"] = {**headers, **photo_headers, **job_telemetry_headers(clock, sampler, server),
                           "X-Retake-Finished-At": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         job["step"] = job["total"]
         job["minimum_remaining_seconds"] = 0.0
@@ -4985,6 +4994,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "paired": bool(self.server.pairing_token),  # type: ignore[attr-defined]
             "providers": providers,
             "cuda": "CUDAExecutionProvider" in providers,
+            # R57: device VRAM now (cached 15 s, device-wide) and the last job's R56 telemetry.
+            "gpu": gpu_snapshot(),
+            "last_job_telemetry": getattr(self.server, "last_job_telemetry", None),
             "realism": bool(getattr(self.server, "realism", None)),
             "personal_model": personal_path is not None,
             "personal_model_mode": personal_mode,

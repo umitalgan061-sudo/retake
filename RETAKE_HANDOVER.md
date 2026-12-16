@@ -74,6 +74,8 @@ R58 (gölge, karar değiştirmez): yerel yeniden çizimde ölçek dışı büyü
 doğrulaması: kullanıcının ayna fotoğrafında motor r58 iken bir "Yeniden üret" raporu.
 R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğallık birlikte
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
+R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
+`RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
 
 ## 5. Kullanıcı onayı bekleyen kararlar
 

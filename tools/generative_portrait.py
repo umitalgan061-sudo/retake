@@ -866,6 +866,101 @@ def multi_metric_header(identities: list[float | None], scales: list[float | Non
     return ";".join(parts)
 
 
+# --- R60: skin tone drift of the redrawn face (Package H; shadow + flag) ----
+
+TONE_SHIFT_NAMES = ("redder", "greener", "yellower", "bluer")
+TONE_MATCH_LIMIT = 6.0   # Lab units; a larger drift is a different light, not a tint to remove
+TONE_MATCH_MIN = 1.5     # below this the drift is within skin variation
+
+
+def face_core_box(bounds: Mapping[str, float], width: int, height: int) -> tuple[int, int, int, int] | None:
+    """Cheeks, nose and forehead without hair, beard or the frame (inner part of the face box)."""
+    try:
+        x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    box = (max(0, round(x + .22 * w)), max(0, round(y + .18 * h)),
+           min(width, round(x + .78 * w)), min(height, round(y + .62 * h)))
+    return box if box[2] - box[0] >= 12 and box[3] - box[1] >= 12 else None
+
+
+def skin_chroma(image, box) -> tuple[float, float] | None:
+    """Median Lab (a, b) of the skin-like pixels in ``box`` (OpenCV Lab, 128 = neutral)."""
+    import numpy as np
+    import cv2
+    region = np.ascontiguousarray(np.asarray(image.convert("RGB").crop(box))[:, :, ::-1])
+    lab = cv2.cvtColor(region, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
+    lum = lab[:, 0]
+    keep = (lum > 40) & (lum < 235)             # not deep shadow or clipped highlight
+    if keep.sum() < 50:
+        return None
+    centre = np.median(lab[keep][:, 1:], axis=0)
+    near = keep & (np.linalg.norm(lab[:, 1:] - centre, axis=1) < 14)   # skin, not lips, eyes or stubble
+    if near.sum() < 50:
+        return None
+    a, b = np.median(lab[near][:, 1:], axis=0)
+    return float(a), float(b)
+
+
+def tone_drift(scene, candidate, bounds: Mapping[str, float]) -> tuple[float, float] | None:
+    """(da, db): how much the redrawn face skin moved in Lab a (+red) and b (+yellow)
+    against the photo's own face skin under the same light; None when unmeasured."""
+    if candidate.size != scene.size:
+        return None
+    box = face_core_box(bounds, *scene.size)
+    if box is None:
+        return None
+    before, after = skin_chroma(scene, box), skin_chroma(candidate, box)
+    if before is None or after is None:
+        return None
+    return after[0] - before[0], after[1] - before[1]
+
+
+def tone_match(scene, candidate, head_box: tuple[int, int, int, int], drift: tuple[float, float],
+               bounds: Mapping[str, float]):
+    """The candidate with its redrawn head's skin chroma moved back by the drift,
+    smoothly inside the soft head mask (low frequency only: texture, brightness
+    and the photo outside the mask are untouched)."""
+    import numpy as np
+    import cv2
+    from PIL import Image
+    left, top, right, bottom = head_box
+    rgb = np.asarray(candidate.convert("RGB")).copy()
+    full_h, full_w = rgb.shape[:2]
+    x0, y0, x1, y1 = max(0, left), max(0, top), min(full_w, right), min(full_h, bottom)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return candidate.convert("RGB")
+    mask = head_mask((right - left, bottom - top))[y0 - top:y1 - top, x0 - left:x1 - left]
+    region = np.ascontiguousarray(rgb[y0:y1, x0:x1, ::-1])
+    lab = cv2.cvtColor(region, cv2.COLOR_BGR2LAB).astype(np.float32)
+    core = face_core_box(bounds, full_w, full_h)
+    measured = skin_chroma(candidate, core) if core is not None else None
+    if measured is None:
+        return candidate.convert("RGB")
+    centre = np.asarray(measured, np.float32)   # the redrawn face's own skin: only skin-coloured pixels move
+    skin = np.clip((18 - np.linalg.norm(lab[:, :, 1:] - centre, axis=2)) / 8, 0, 1)
+    weight = cv2.GaussianBlur((mask * skin).astype(np.float32), (0, 0), max(2.0, (x1 - x0) * 0.02))
+    shift = np.clip(np.asarray(drift, np.float32), -TONE_MATCH_LIMIT, TONE_MATCH_LIMIT)
+    lab[:, :, 1:] -= weight[:, :, None] * shift
+    fixed = cv2.cvtColor(np.clip(np.rint(lab), 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)[:, :, ::-1]
+    rgb[y0:y1, x0:x1] = fixed
+    return Image.fromarray(rgb)
+
+
+def tone_header(drift: tuple[float, float] | None, applied: bool, after: tuple[float, float] | None = None) -> str:
+    """``v1;da=+3.1;db=-0.4;shift=redder;applied=0`` (and ``after=`` once corrected)."""
+    if drift is None:
+        return "v1;status=unmeasured"
+    da, db = drift
+    axis = 0 if abs(da) >= abs(db) else 1
+    value = (da, db)[axis]
+    shift = "none" if max(abs(da), abs(db)) < TONE_MATCH_MIN else TONE_SHIFT_NAMES[axis * 2 + (0 if value > 0 else 1)]
+    text = f"v1;da={da:+.1f};db={db:+.1f};shift={shift};applied={int(applied)}"
+    if after is not None:
+        text += f";after={after[0]:+.1f}/{after[1]:+.1f}"
+    return text
+
+
 def decode_generated(raw: bytes) -> tuple[bytes, tuple[int, int]]:
     """Validate a generated image and return it as PNG with its size."""
     from PIL import Image
@@ -1148,6 +1243,28 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
                 multi_header = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers["X-Retake-Redraw-Multi-Metric"] = multi_header[:300]
     best = order[0]
+    if config.provider == "local":
+        # R60 (Package H): skin tone drift of the delivered head, measured always;
+        # corrected only with RETAKE_REDRAW_TONE_MATCH=1 (off by default until GPU A/B).
+        tone_text = ""
+        try:
+            with Image.open(scene_path) as opened:
+                scene_image = opened.convert("RGB")
+            with Image.open(io.BytesIO(images[best])) as opened:
+                chosen = opened.convert("RGB")
+            drift = tone_drift(scene_image, chosen, bounds)
+            applied, after = False, None
+            if (drift is not None and os.environ.get("RETAKE_REDRAW_TONE_MATCH") == "1"
+                    and TONE_MATCH_MIN <= max(abs(drift[0]), abs(drift[1])) <= TONE_MATCH_LIMIT):
+                fixed = tone_match(scene_image, chosen, redraw_boxes(scene_w, scene_h, bounds)[0], drift, bounds)
+                buffer = io.BytesIO()
+                fixed.save(buffer, "PNG")
+                images[best] = buffer.getvalue()
+                applied, after = True, tone_drift(scene_image, fixed, bounds)
+            tone_text = tone_header(drift, applied, after)
+        except Exception as error:  # evidence must never fail the redraw
+            tone_text = f"v1;status=error:{type(error).__name__}"[:60]
+        gate_headers["X-Retake-Redraw-Tone"] = tone_text
     level = report.get("photo_level_similarity")
     price = price_per_image(config.provider, config.model, size)
     headers = {

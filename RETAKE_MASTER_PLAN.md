@@ -57,7 +57,8 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 | C | Kalite 2.0 + anatomi (büyük baş kimlik avantajı kazanmasın, çok ölçütlü değerlendirme) | P0 | **R58: büyük başı küçültüp ölçek + kimlik + doğallığı birlikte ölçen gölge deney; R59: kimlik + baş ölçeği + doğallık birlikte seçim (gölge)** | birim + sahte motor | **ölçülmedi** (ayna fotoğrafı raporu bekleniyor) | R58, R59 |
 | D–F | Image Intelligence 2.0, referans seçimi, orkestrasyon | P1 | Bekliyor | — | — | — |
 | G | Kişisel LoRA | P1 | **Onay gerekir** | — | — | — |
-| H–O | Gerçekçilik, yeniden çizim 2.0, iş kuyruğu, özel kasa, imzalı güncelleme, kota, göz/ifade, 360° | P1/P2 | Bekliyor (K ve L onay gerektiren adımlar içerir) | — | — | — |
+| H | Gerçekçilik: ten rengi, ışık | P1 | **R60: yeniden çizimde ten kayması ölçümü; düzeltme kapalı bayrak** | birim + sahte motor | **ölçülmedi** | R60 |
+| I–O | Yeniden çizim 2.0, iş kuyruğu, özel kasa, imzalı güncelleme, kota, göz/ifade, 360° | P1/P2 | I: R58 gölge deney; diğerleri bekliyor (K ve L onay gerektiren adımlar içerir) | — | — | — |
 | P | NVIDIA | P2 | **Onay gerekir** | — | — | — |
 | Q–W | Araştırma notları, GPU benchmark, Studio 2.0, modülerleştirme, iOS, E2E, son doğrulama | P2 | Bekliyor | — | — | — |
 

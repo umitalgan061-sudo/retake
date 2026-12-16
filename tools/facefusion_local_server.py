@@ -46,6 +46,7 @@ try:
     from .ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
     from .retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from .image_intelligence import analyze_target
+    from .job_telemetry import StageClock, ResourceSampler
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from .neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from .portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -88,6 +89,7 @@ except ImportError:
     from ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
     from retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from image_intelligence import analyze_target
+    from job_telemetry import StageClock, ResourceSampler
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -183,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r55"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r56"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4447,12 +4449,31 @@ def measure_redraw_faces(centroid: list[float], paths: list[Path]) -> Any:
     return scorer.score_with_faces(centroid, paths)
 
 
+def job_telemetry_headers(clock: Any, sampler: Any) -> dict[str, str]:
+    """R56: report-only stage timing and device resources. Never fails a job."""
+    headers: dict[str, str] = {}
+    try:
+        sampler.stop()
+        headers["X-Retake-Resources"] = sampler.header()[:400]
+    except Exception as error:
+        headers["X-Retake-Resources"] = f"v1;status=error:{type(error).__name__}"[:80]
+    try:
+        headers["X-Retake-Stage-Timing"] = clock.header()[:400]
+    except Exception as error:
+        headers["X-Retake-Stage-Timing"] = f"v1;status=error:{type(error).__name__}"[:80]
+    return headers
+
+
 def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]) -> None:
     """R41: worker thread for /api/generate (owns INFERENCE_LOCK)."""
+    clock = StageClock(queued=time.time() - float(job.get("created") or time.time()))
+    sampler = ResourceSampler().start()
+
     def progress(step: int, text: str) -> None:
         job["step"] = min(step, job["total"] - 1)
         job["stage"] = "Yeniden üretim · " + text
         job["stage_started"] = None
+        clock.phase("references" if step == 0 else "measure" if "ölçülüyor" in text else "generate")
 
     terminal_status = "error"
     try:
@@ -4487,6 +4508,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         headers["X-Retake-Quality-Revision"] = QUALITY_PIPELINE_REVISION
         headers["X-Retake-Identity-Model"] = IDENTITY_VERIFIER_MODEL
         headers["X-Retake-Finished-At"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        headers.update(job_telemetry_headers(clock, sampler))
         job["result"] = outcome.image
         job["headers"] = headers
         job["candidates"] = outcome.candidates
@@ -4504,6 +4526,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         job["http_status"], job["error"] = _swap_error(error)
     finally:
         request = None
+        sampler.stop()
         try:
             job["stage"] = "Yeniden üretim · kaynaklar temizleniyor" if terminal_status != "done" else job["stage"]
             cleanup_after_job(server)
@@ -4519,11 +4542,15 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     (HTTPS tunnels cut responses that take longer than ~100 seconds)."""
     timings: StageTimings | None = getattr(server, "stage_timings", None)
     direct = job.get("direct_portrait", False)
+    # R56 (Package B, report only): where the time went and the device memory peak.
+    clock = StageClock(queued=time.time() - float(job.get("created") or time.time()))
+    sampler = ResourceSampler().start()
     done_stage = "Referans portresi · işlem tamamlandı" if direct else "Ultra · en iyi sonuç seçildi"
 
     def hold(remaining: float) -> None:
         job["stage"] = with_note("Ultra · kalite taraması tamamlandı, 7 dakika süresi doluyor")
         job["minimum_remaining_seconds"] = round(remaining, 1)
+        clock.phase("hold")
         # Actual inference has finished; mark 99% until requested minimum.
         job["step"] = job["total"] - 1
         job["stage_started"] = None  # do not log final waiting as GPU inference
@@ -4532,12 +4559,14 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         # No false ETA: the diffusion worker's duration is GPU-dependent
         # and not covered by the bounded 420-second candidate search.
         job["stage"] = with_note("Ultra · en iyi yüz için son fotogerçekçilik geçişi")
+        clock.phase("realism")
         job["step"] = job["total"] - 1
         job["stage_started"] = None
 
     def judging() -> None:
         route = "doğrudan NVIDIA" if judge_transport()[0] == "direct" else "Hafize"
         job["stage"] = with_note(f"Ultra · NVIDIA görsel jürisi finalistleri karşılaştırıyor ({route})")
+        clock.phase("judge")
         job["step"] = job["total"] - 1
         job["stage_started"] = None
 
@@ -4558,6 +4587,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
             "extra": "ek kimlik finalisti",
         }
         job["stage"] = with_note(f"Ultra · {labels.get(kind, kind)} {index}/{max(index, total)}")
+        clock.phase(kind)
         job["phase"] = kind
         job["step"] = job["total"] - 1
         job["stage_started"] = None
@@ -4584,8 +4614,10 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
             + (" (önbellekten)" if cached else "")
         )
         job["stage_started"] = now
+        clock.stage(step)
 
     terminal_status = "error"
+    clock.phase("analysis")
     # R53 shadow mode: profile the target crop and record the advisory plan.
     # Pure CPU (~0.1 s), never fails the job, changes no decision.
     photo_headers: dict[str, str] = {}
@@ -4623,7 +4655,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["result"] = result
         # R40: when the result was produced, so a report generated later (a
         # recovered result after an engine update) can say how old it is.
-        job["headers"] = {**headers, **photo_headers,
+        job["headers"] = {**headers, **photo_headers, **job_telemetry_headers(clock, sampler),
                           "X-Retake-Finished-At": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         job["step"] = job["total"]
         job["minimum_remaining_seconds"] = 0.0
@@ -4638,6 +4670,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         # Drop uploaded crop buffers before collection. Child GPU processes
         # are already terminated by subprocess.run; their CUDA contexts exit.
         parsed = None
+        sampler.stop()
         try:
             job["stage"] = "Ultra · işlem sonrası kaynaklar temizleniyor"
             cleanup_after_job(server)
@@ -4800,7 +4833,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
-            "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect"
+            "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
+            "X-Retake-Stage-Timing, X-Retake-Resources"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

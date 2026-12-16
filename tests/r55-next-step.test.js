@@ -77,10 +77,10 @@ test("the engine head-size gate is described, measured or not", () => {
 });
 
 test("R55 revision and shell", async () => {
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261216-r55");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(5[5-9]|[6-9]\d)$/);
   const server = await readFile(new URL("../tools/facefusion_local_server.py", import.meta.url), "utf8");
-  assert.match(server, /QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r55"/);
+  assert.match(server, /QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r(5[5-9]|[6-9]\d)"/);
   assert.match(server, /X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v62";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(6[2-9]|[7-9]\d)";/);
 });

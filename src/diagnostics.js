@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r55";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r56";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -360,6 +360,10 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const engineGate = describeEngineHeadGate(headers);
   if (engineGate) lines.push(engineGate);
+  const stageTiming = describeStageTiming(headers["x-retake-stage-timing"]);
+  if (stageTiming) lines.push(stageTiming);
+  const resources = describeResources(headers["x-retake-resources"]);
+  if (resources) lines.push(resources);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -546,6 +550,57 @@ export function describeEngineHeadGate(headers = {}) {
   if (match[1] !== "measured") return `Motorun baş ölçeği kontrolü: fotoğraftaki yüz ölçülemedi, karar tarayıcı kontrolüne bırakıldı${shown}.`;
   return `Motorun baş ölçeği kontrolü: ${counts.passed ?? 0} aday geçti, ${counts.rejected ?? 0} aday ölçek dışı, `
     + `${counts.unmeasured ?? 0} aday ölçülemedi${shown}.`;
+}
+
+const STAGE_NAMES = {
+  references: "referanslar", identity: "kimlik geçişi", reinforce: "pekiştirme", appearance: "görünüm",
+  composite: "birleştirme", realism: "fotogerçekçilik", measure: "ölçüm", refine: "ince ayar",
+  "realism-final": "son fotogerçekçilik", extra: "ek finalist", judge: "NVIDIA jürisi",
+  hold: "en az süre beklemesi", analysis: "fotoğraf analizi", generate: "aday üretimi"
+};
+
+/** R56 (Package B, report only): engine wall-clock seconds per stage. */
+export function describeStageTiming(value) {
+  const text = String(value || "");
+  if (!/^v1(;[a-z][a-z-]{0,23}=\d{1,6}\.\d(x\d{1,4})?){1,20}$/.test(text)) return "";
+  const fields = text.split(";").slice(1).map(part => {
+    const [key, rest] = part.split("=");
+    const [seconds, count] = rest.split("x");
+    return { key, seconds: Number(seconds), count: count === undefined ? null : Number(count) };
+  });
+  const total = fields.find(field => field.key === "total");
+  const queue = fields.find(field => field.key === "queue");
+  const stages = fields.filter(field => STAGE_NAMES[field.key] && field.seconds >= 0.5);
+  if (!total || stages.length === 0) return "";
+  const shown = stages.slice(0, 8).map(field =>
+    `${STAGE_NAMES[field.key]} ${Math.round(field.seconds)} sn${field.count > 1 ? ` ×${field.count}` : ""}`);
+  return `Aşama süreleri (motor ölçümü): ${shown.join(" · ")} · toplam ${Math.round(total.seconds)} sn`
+    + (queue ? `, işe başlama beklemesi ${queue.seconds.toFixed(1)} sn` : "")
+    + ". Model yükleme ayrıca ölçülmedi (aşama süresinin içinde).";
+}
+
+/** R56: device-wide VRAM and system RAM while the job ran; "ölçülmedi" when absent. */
+export function describeResources(value) {
+  const text = String(value || "");
+  if (!/^v1;[A-Za-z0-9 ._:=;-]{1,380}$/.test(text)) return "";
+  const fields = Object.fromEntries(text.split(";").slice(1).map(part => {
+    const at = part.indexOf("=");
+    return at > 0 ? [part.slice(0, at), part.slice(at + 1)] : [part, ""];
+  }));
+  const number = key => (/^\d{1,7}$/.test(fields[key] || "") ? Number(fields[key]) : null);
+  const parts = [];
+  const peak = number("vram_peak"), total = number("vram_total"), mean = number("vram_mean");
+  if (peak !== null && total !== null && peak <= total) {
+    const name = /^[A-Za-z0-9 ._-]{1,40}$/.test(fields.gpu || "") ? fields.gpu : "GPU";
+    parts.push(`${name} VRAM tepe ${peak}/${total} MB` + (mean !== null ? `, ortalama ${mean} MB` : "")
+      + (number("util_mean") !== null ? `, GPU kullanımı ort. %${number("util_mean")}` : ""));
+  } else {
+    parts.push("VRAM ölçülmedi");
+  }
+  const ramPeak = number("ram_peak"), ramTotal = number("ram_total");
+  parts.push(ramPeak !== null && ramTotal !== null && ramPeak <= ramTotal ? `sistem RAM tepe ${ramPeak}/${ramTotal} MB` : "sistem RAM ölçülmedi");
+  const samples = number("samples");
+  return `Kaynaklar (cihaz geneli, iş süresince${samples !== null ? `, ${samples} örnek` : ""}): ${parts.join(" · ")}.`;
 }
 
 function revisionOrder(revision) {

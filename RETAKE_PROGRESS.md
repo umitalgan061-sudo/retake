@@ -324,6 +324,25 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R68 — yüz oranları: genişlik/yükseklik ve göz aralığı (yalnız rapor; Paket C)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | C-6 / P1 |
+| Durum | uygulandı; yalnız rapor, hiçbir seçimi değiştirmez |
+| Test | `tests/test_r68_face_proportions.py` (4), `tests/r68-proportions.test.js` (2), R67 özet testleri güncellendi |
+| GPU durumu | **ölçülmedi** — gerçek yeniden çizim raporunda "Yüz oranları" satırı görünecek |
+
+- R55 baş ölçeği kapısı yalnız yüz yüksekliğini fotoğrafla karşılaştırır. Yanlara doğru
+  genişlemiş veya daralmış bir yüz (oran bozulması, lens etkisi) kapıdan geçer.
+- R68, kapının ölçtüğü yüz kutularından teslim edilen her adayın genişlik/yükseklik oranını
+  fotoğrafınkine böler (1,00 = aynı) ve R65'in yüz noktalarından göz aralığı / yüz genişliği
+  farkını verir. Nokta yoksa yalnız oran verilir, göz aralığı "ölçülmedi" der.
+- Başlık `X-Retake-Redraw-Proportions`; rapor satırı "Yüz oranları"; `/health` →
+  `last_redraw_evidence.proportions`. R67 özeti bu boyutu da toplar (beşinci boyut).
+- Sürüm `portrait-quality-20261216-r68` (R67 yalnız web olduğu için r67 motor sürümü yok),
+  kabuk `retake-shell-v73`.
+
 ## R67 — yeniden çizim için otomatik kalite özeti (web; Paket C/V, yalnız rapor)
 
 | Alan | Değer |

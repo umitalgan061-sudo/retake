@@ -360,6 +360,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const engineGate = describeEngineHeadGate(headers);
   if (engineGate) lines.push(engineGate);
+  const redrawCheck = describeRedrawCheck(headers);
+  if (redrawCheck) lines.push(redrawCheck);
   const redrawTone = describeRedrawTone(headers["x-retake-redraw-tone"]);
   if (redrawTone) lines.push(redrawTone);
   const protectedFaces = describeProtectedFaces(headers["x-retake-redraw-protected-faces"]);
@@ -612,6 +614,54 @@ export function describeTransitions(value) {
     grain = `kenardaki cilt dokusu ${match[6]} kat, ${word}`;
   }
   return `Baş kenarındaki geçişler (fotoğrafa göre renk sıçraması, Lab; 0 = fark yok; yalnız rapor): ${zones}; en belirgin: ${ZONE_WORDS[match[5]]}; ${grain}.`;
+}
+
+const CHECK_NAMES = { tone: "ten rengi", transitions: "baş kenarı", pose: "baş açısı/ifade", light: "ışık" };
+
+/** R67: one line that gathers the delivered redraw's report-only checks (R60, R64,
+ * R65, R66), so the reader sees which dimensions differ from the photo and
+ * which were not measured. Decides nothing. */
+export function describeRedrawCheck(headers = {}) {
+  if (headers["x-retake-edit-mode"] !== "generative" || headers["x-retake-generative-provider"] !== "local") return "";
+  const values = {
+    tone: String(headers["x-retake-redraw-tone"] || ""),
+    transitions: String(headers["x-retake-redraw-transitions"] || ""),
+    pose: String(headers["x-retake-redraw-pose"] || ""),
+    light: String(headers["x-retake-redraw-light"] || "")
+  };
+  const flags = [];
+  const unmeasured = [];
+  const tone = /^v1;da=[+-]\d{1,3}\.\d;db=[+-]\d{1,3}\.\d;shift=(none|redder|greener|yellower|bluer);applied=([01])/.exec(values.tone);
+  if (!tone) unmeasured.push(CHECK_NAMES.tone);
+  else if (tone[1] !== "none" && tone[2] === "0") flags.push(`ten rengi ${TONE_WORDS[tone[1]]} kaymış`);
+  const seam = /^v1;top=(na|\d{1,3}\.\d);left=(na|\d{1,3}\.\d);right=(na|\d{1,3}\.\d);bottom=(na|\d{1,3}\.\d);worst=(top|left|right|bottom);texture=(na|\d\.\d{2})$/.exec(values.transitions);
+  if (!seam) unmeasured.push(CHECK_NAMES.transitions);
+  else {
+    const worst = seam[["top", "left", "right", "bottom"].indexOf(seam[5]) + 1];
+    if (worst !== "na" && Number(worst) >= 4) flags.push(`${ZONE_WORDS[seam[5]]} kenarında renk sıçraması (${worst})`);
+    if (seam[6] !== "na" && Number(seam[6]) < 0.8) flags.push("kenarda cilt fotoğraftan pürüzsüz");
+    if (seam[6] !== "na" && Number(seam[6]) > 1.25) flags.push("kenarda cilt fotoğraftan pürüzlü");
+  }
+  const pose = /^v1;photo=[^;]+;1:(na|[+-]\d\.\d{2},[+-]\d{1,3}\.\d,[+-]\d\.\d{2},[+-]\d\.\d{2})(?:;|$)/.exec(values.pose);
+  if (!pose || pose[1] === "na") unmeasured.push(CHECK_NAMES.pose);
+  else {
+    const [yaw, roll, mouth, height] = pose[1].split(",").map(Number);
+    if (Math.abs(yaw) >= 0.05) flags.push(`baş fotoğraftan farklı yöne dönük (${pose[1].split(",")[0]})`);
+    if (Math.abs(roll) >= 5) flags.push(`baş ${Math.abs(roll).toFixed(0)}° farklı eğik`);
+    if (Math.abs(mouth) >= 0.05 || Math.abs(height) >= 0.04) flags.push("ifade (ağız) değişmiş");
+  }
+  const light = /^v1;side=([+-]\d{1,3}\.\d);dL=([+-]\d{1,3}\.\d);dside=([+-]\d{1,3}\.\d);dvert=[+-]\d{1,3}\.\d;dcontrast=([+-]\d{1,3}\.\d)$/.exec(values.light);
+  if (!light) unmeasured.push(CHECK_NAMES.light);
+  else {
+    if (Math.abs(Number(light[2])) >= 6) flags.push(`yüz ${Number(light[2]) > 0 ? "daha aydınlık" : "daha karanlık"}`);
+    if (Math.abs(Number(light[3])) >= 6) flags.push("yan ışık fotoğraftan farklı");
+    if (Math.abs(Number(light[4])) >= 8) flags.push(Number(light[4]) > 0 ? "gölgeler daha derin" : "ışık daha düz");
+  }
+  const measuredCount = 4 - unmeasured.length;
+  if (!measuredCount) return `Otomatik kalite özeti (yeniden çizim): ölçülemedi (${unmeasured.join(", ")}); motor r66'dan eski olabilir.`;
+  const found = flags.length ? `fotoğraftan farklı: ${flags.join(", ")}` : "ölçülen boyutlarda fotoğrafa yakın";
+  const missing = unmeasured.length ? `; ölçülemeyen: ${unmeasured.join(", ")}` : "";
+  return `Otomatik kalite özeti (teslim edilen yeniden çizim, yalnız rapor; kimlik puanı bunları içermez): ${found}${missing}.`;
 }
 
 /** R66 (report only): brightness, side light and shadow depth on the redrawn face against the photo. */

@@ -141,3 +141,46 @@ Kullanıcı onayıyla kendi bilgisayarında `node tools/firebase_hosting_storage
 `retake-shell-v61`; `head-references/IMG_5473–5486.jpeg`, `README.md`,
 `reference-faces/README.md`, `RETAKE_PROGRESS.md` → 404. **Canlı site artık R54.**
 Eski Git commit'lerindeki GPS hâlâ geçmişte duruyor (ayrı onay gerekiyor).
+
+## R55 — motor tarafı baş ölçeği kapısı, öneri kuralı, sonucun korunması (Paket A)
+
+**Neden**: R54 tarayıcıda dev başı reddediyordu, ama motor yine de adayı teslim ediyordu
+(tek savunma hattı). 16 Aralık selfie raporu ayrıca yakın, önden ve büyük bir yüzde
+"baştan çizimi dene" öneriyordu; bu fotoğraf tipinde yüz değiştirme kafayı zaten
+fotoğraf ölçeğinde tutar.
+
+**Yapılan**
+- Motor (`generative_portrait.generate_and_verify`, yalnız yerel FLUX): her aday ile
+  fotoğrafın aynı kırpımında ArcFace kimlik işçisi yüz kutusunu da döndürür
+  (`faces: true`). Baş ölçeği = aday yüz yüksekliği / fotoğraf yüz yüksekliği; sınır
+  0,85–1,15 (tarayıcıyla aynı). Fotoğraf yüzü ölçülürse **ölçülemeyen aday reddedilir**.
+  Hiçbir aday geçmezse iş `head-size` hatasıyla biter, ekrandaki sonuç kalır.
+  Fotoğraf yüzü ölçülemezse (eski işçi, hata) motor karar vermez, tarayıcı kapısı
+  geçerli kalır ve rapor "ölçülmedi" der. Uzak sağlayıcılar etkilenmez.
+- Yeni başlıklar: `X-Retake-Redraw-Engine-Scales`, `X-Retake-Redraw-Engine-Gate`,
+  `X-Retake-Redraw-Output-Aspect` (FLUX çıktısının gönderilen boyuttan en-boy farkı —
+  "çıktı gerilmesi" hipotezini ölçmek için). CORS listesine eklendi; tanı raporunda
+  "Motor baş ölçeği kapısı" satırı.
+- Öneri kuralı (`recommendNextStep`): R53 profili yüzü önden (`pose=frontal`) ve
+  ≥300 px gösteriyorsa ya da tarayıcı girdiyi "ok" sayıyorsa baştan çizim önerilmez;
+  kimlik/doğallık kısaysa onun yerine "Yeniden çizim önerilmiyor…" uyarısı görünür.
+  Küçük, dönük, profil yüzlerde öneri aynen sürer.
+- Sonucun korunması: yeniden çizim → kimlik pekiştirme zinciri hedef fotoğrafı
+  değiştirdiği için geçmişi siliyordu; pekiştirme başarısız olur ya da yüz bulamazsa
+  önceki fotoğraf, seçili yüz, bütün sonuçlar ve ekrandaki sonuç geri yüklenir.
+  Diğer yollar denetlendi: yeniden çizim hatası (yeni `head-size` dahil), FaceFusion /
+  FLUX / jüri hatası zaten `state.result`'ı koruyordu ("Önceki sonuç korunuyor").
+- Revizyon `portrait-quality-20261216-r55`, kabuk `retake-shell-v62`.
+
+**Güvenlik sınıfı**: "daha az uygulama" yönünde güvenlik düzeltmesi (§4.5 istisnası);
+yeni karar yalnız baş ölçeği bozuk adayı düşürür.
+
+**Kanıt**: `tests/test_r55_head_gate.py`, `tests/r55-next-step.test.js`,
+`tests/r55-result-preservation.test.js` (gerçek rapor değerleriyle). **GPU'da
+ölçülmedi**: FLUX çıktısının en-boy farkı ve motor kapısının gerçek adaylardaki ölçeği
+kullanıcının PC'sinden gelecek tanı raporuyla görülecek. Rapor "Şu an bağlı motorun
+kalite sürümü" = r55 göstermeden motorun güncellendiği varsayılmaz.
+
+**Açık**: R54 hipotezleri (bağlam oranı, istem, çıktı gerilmesi, çözünürlük) bu
+ölçümlerle ayrıştırılacak; benchmark iskeleti ve GPS geçmişi/özel kasa planı Paket A'nın
+kalan işleri.

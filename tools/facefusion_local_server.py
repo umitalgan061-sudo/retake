@@ -183,7 +183,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r54"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r55"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4432,7 +4432,19 @@ LOCAL_GENERATIVE_ERROR_TEXT = {
     "error": "Yerel FLUX çalıştırılamadı; kurulumu tools\\setup_retake_flux2.ps1 ile kontrol et.",
     "no-image": "Yerel FLUX görsel döndürmedi.",
     "invalid-image": "Yerel FLUX çıktısı okunamadı.",
+    "head-size": "Yeniden çizilen adayların hiçbirinde baş fotoğraf ölçeğinde değildi; ekrandaki sonuç korundu. "
+                 "Yakın ve önden çekilmiş fotoğraflarda yüz değiştirme (Max) genellikle daha güvenlidir.",
 }
+
+
+def measure_redraw_faces(centroid: list[float], paths: list[Path]) -> Any:
+    """R55: face boxes of the redraw head regions, from the same YOLO detector
+    that scores identity. None when the persistent worker is not available:
+    the head-size gate then reports unmeasured and leaves the browser's check."""
+    scorer = IDENTITY_SCORER
+    if scorer is None or not hasattr(scorer, "score_with_faces"):
+        return None
+    return scorer.score_with_faces(centroid, paths)
 
 
 def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]) -> None:
@@ -4467,7 +4479,8 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         with tempfile.TemporaryDirectory(prefix="retake-generative-") as temp_name:
             outcome = generative.generate_and_verify(
                 request, config=config, temp_dir=Path(temp_name), verify_references=verify,
-                score=measure, progress=progress, release_gpu=release_identity_scorer)
+                score=measure, progress=progress, release_gpu=release_identity_scorer,
+                measure_faces=measure_redraw_faces)
         headers = dict(outcome.headers)
         headers["X-Retake-Identity-Sufficient"] = (
             "unknown" if identity_sufficiency(headers) is None else "yes" if is_identity_sufficient(headers) else "no")
@@ -4786,7 +4799,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
-            "X-Retake-Generative-Region, X-Retake-Generative-Attempt"
+            "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
+            "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

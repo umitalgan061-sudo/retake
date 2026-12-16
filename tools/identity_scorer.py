@@ -62,6 +62,15 @@ def _drain(stream, tail: deque) -> None:
         pass
 
 
+def valid_box(box: Any) -> list[float] | None:
+    """[x0, y0, x1, y1] with finite numbers and positive size, else None."""
+    if not isinstance(box, list) or len(box) != 4 or not all(type(value) in (int, float) for value in box):
+        return None
+    if not all(math.isfinite(value) for value in box) or box[2] <= box[0] or box[3] <= box[1]:
+        return None
+    return [float(value) for value in box]
+
+
 class PersistentIdentityScorer:
     def __init__(
         self, facefusion_dir: Path, *, python: str | None = None, worker: Path | None = None,
@@ -160,6 +169,19 @@ class PersistentIdentityScorer:
     # -- public API ---------------------------------------------------------
     def score(self, centroid: list[float], probe_paths: list[Path]) -> list[float | None] | None:
         """Similarities, or None when the caller should use the one-shot path."""
+        answer = self._call(centroid, probe_paths, faces=False)
+        return None if answer is None else answer[0]
+
+    def score_with_faces(self, centroid: list[float], probe_paths: list[Path]
+                         ) -> tuple[list[float | None], list[list[float] | None]] | None:
+        """R55: similarities and each probe's face box ``[x0, y0, x1, y1]``
+        (None where no face was found), or None when the persistent worker is
+        unavailable. A worker that answers without boxes gives all-None boxes:
+        unmeasured, never a guessed size."""
+        return self._call(centroid, probe_paths, faces=True)
+
+    def _call(self, centroid: list[float], probe_paths: list[Path], *, faces: bool
+              ) -> tuple[list[float | None], list[list[float] | None]] | None:
         if self.disabled or not centroid or not probe_paths:
             return None
         with self._lock:
@@ -172,6 +194,8 @@ class PersistentIdentityScorer:
                 request_id = self._next_id
                 request = {"id": request_id, "centroid": [float(value) for value in centroid],
                            "probes": [str(path) for path in probe_paths]}
+                if faces:
+                    request["faces"] = True
                 self._process.stdin.write(json.dumps(request) + "\n")
                 self._process.stdin.flush()
                 report = self._read_until(REPORT_PREFIX, self._clock() + self.call_timeout, request_id)
@@ -183,10 +207,14 @@ class PersistentIdentityScorer:
                 self.failures = 0
                 self.stats["calls"] += 1
                 self.stats["seconds"] += self._clock() - started
-                return [
+                similarities = [
                     float(value) if type(value) in (int, float) and math.isfinite(value) and -1 <= value <= 1 else None
                     for value in values
                 ]
+                boxes = report.get("faces") if faces else None
+                if not isinstance(boxes, list) or len(boxes) != len(probe_paths):
+                    boxes = [None] * len(probe_paths)
+                return similarities, [valid_box(box) for box in boxes]
             except Exception as error:
                 self.failures += 1
                 self.stats["failures"] += 1

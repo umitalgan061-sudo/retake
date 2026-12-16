@@ -39,5 +39,5 @@ test("reports name the outcome, old and new", () => {
     "browser-redraw-head-scale": "", "browser-redraw-choice": "unmeasured", "browser-chain": "redraw-polish"
   } });
   assert.match(old, /R54 öncesi sürüm ölçülmeyen başı kabul ediyordu/);
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261216-r54");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r(5[4-9]|[6-9]\d)$/);
 });

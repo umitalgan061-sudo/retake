@@ -201,3 +201,23 @@ export function describeHeadScale(scale) {
   if (Math.abs(percent) < 3) return "baş boyutu korundu";
   return percent > 0 ? `baş %${percent} büyük` : `baş %${-percent} küçük`;
 }
+
+// R55: the identity pass after a redraw replaces the target photo, which clears
+// the history. If that pass fails, the person gets back exactly what was there.
+export function snapshotShownResults(results, shown, target, selectedFaceIndex) {
+  if (!target?.file || !Array.isArray(results)) return null;
+  const items = results.filter((item) => item?.blob).map(({ url, ...item }) => item);
+  if (items.length === 0) return null;
+  const shownIndex = items.findIndex((item) => item.blob === shown?.blob);
+  return {
+    file: target.file,
+    faceIndex: Number.isInteger(selectedFaceIndex) ? selectedFaceIndex : null,
+    items,
+    shownIndex: shownIndex >= 0 ? shownIndex : items.length - 1
+  };
+}
+
+// Restore unless the chain delivered a new, shown result.
+export function needsChainRestore(snapshot, outcome, currentResult) {
+  return Boolean(snapshot?.items?.length) && !(outcome && currentResult);
+}

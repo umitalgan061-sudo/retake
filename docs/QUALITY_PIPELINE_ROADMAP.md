@@ -542,3 +542,15 @@ oversized head fell outside the 2.2x measuring region. Fix: `redraw_boxes` keeps
 both boxes inside the photo; unmeasured heads are never polished; the measure
 retries at 4.5x; a rejected redraw does not replace the shown result.
 Revision `portrait-quality-20261216-r54`; shell `retake-shell-v61`.
+
+## R55 — engine head-scale gate, close-face advice, chain recovery (16 Dec 2026)
+
+The local FLUX redraw now measures each candidate's face against the photo's face
+on the same crop (the ArcFace worker returns the detected box with `faces: true`).
+With the photo face measured, candidates outside 0.85–1.15 and unmeasured
+candidates are dropped; none left → `head-size` error, the shown result stays.
+New headers `X-Retake-Redraw-Engine-Scales`, `-Engine-Gate`, `-Output-Aspect`.
+`recommendNextStep` no longer advises a redraw for a close (≥300 px), frontal face;
+a caution line explains why. A failed identity pass after a redraw restores the
+previous photo and results. Revision `portrait-quality-20261216-r55`; shell
+`retake-shell-v62`. Not yet measured on GPU.

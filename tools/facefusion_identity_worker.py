@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import traceback
 from pathlib import Path
@@ -69,8 +70,13 @@ def load_models(facefusion_dir: Path):
     return face_detector, face_recognizer, vision
 
 
-def embed_largest_face(models, image_path: Path, *, require_single: bool = False) -> list[float]:
-    """Normalized ArcFace embedding of the largest face in the image."""
+def embed_largest_face(models, image_path: Path, *, require_single: bool = False,
+                       box_out: list | None = None) -> list[float]:
+    """Normalized ArcFace embedding of the largest face in the image.
+
+    R55: when ``box_out`` is a list, the selected face's detector box
+    ``[x0, y0, x1, y1]`` (probe pixels) is appended to it, so the engine can
+    measure a redrawn head's size with the same detector that scored it."""
     face_detector, face_recognizer, vision = models
     reference_path = image_path
     if not reference_path.is_file():
@@ -120,6 +126,8 @@ def embed_largest_face(models, image_path: Path, *, require_single: bool = False
         return area, score
 
     selected = max(indices, key=detection_rank)
+    if box_out is not None:
+        box_out.append(_box(boxes[selected]))
     selected_landmarks = landmarks[selected]
     if selected_landmarks is None:
         raise _fail_reference(reference_path, "Seçilen yüz için 5 noktalı landmark None döndü.")
@@ -139,6 +147,17 @@ def embed_largest_face(models, image_path: Path, *, require_single: bool = False
     if getattr(vector, "size", 0) == 0:
         raise _fail_reference(reference_path, "ArcFace embedding boş.")
     return [float(value) for value in vector]
+
+
+def _box(box: Any) -> list[float] | None:
+    """A detector box as four finite numbers with positive size, else None."""
+    try:
+        values = [float(box[index]) for index in range(4)]
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not all(math.isfinite(value) for value in values) or values[2] <= values[0] or values[3] <= values[1]:
+        return None
+    return [round(value, 1) for value in values]
 
 
 def run(facefusion_dir: Path, reference_paths: list[Path]) -> dict[str, object]:
@@ -161,14 +180,22 @@ def run(facefusion_dir: Path, reference_paths: list[Path]) -> dict[str, object]:
     return report
 
 
-def probe_with_models(models, centroid: list[float], probe_paths: list[Path]) -> list[float | None]:
+def probe_with_models(models, centroid: list[float], probe_paths: list[Path],
+                      faces: list | None = None) -> list[float | None]:
+    """Similarity of each probe's largest face; with ``faces`` (a list), each
+    probe's face box too (None where no face was found)."""
     similarities: list[float | None] = []
     for probe_path in probe_paths:
+        box: list = []
         try:
-            similarities.append(round(similarity_to_centroid(embed_largest_face(models, probe_path), centroid), 6))
+            vector = (embed_largest_face(models, probe_path) if faces is None
+                      else embed_largest_face(models, probe_path, box_out=box))
+            similarities.append(round(similarity_to_centroid(vector, centroid), 6))
         except RuntimeError as error:
             print(f"[ArcFace] {error}", flush=True)
             similarities.append(None)
+        if faces is not None:
+            faces.append(box[0] if box else None)
     return similarities
 
 
@@ -226,7 +253,12 @@ def serve(facefusion_dir: Path, models=None, stdin=None, stdout=None) -> int:
                 break
             request_id = request.get("id") if isinstance(request, dict) else None
             centroid, probes = _valid_request(request)
-            emit(REPORT_PREFIX, {"id": request_id, "ok": True, "similarities": probe_with_models(models, centroid, probes)})
+            if request.get("faces") is True:
+                boxes: list = []
+                values = probe_with_models(models, centroid, probes, faces=boxes)
+                emit(REPORT_PREFIX, {"id": request_id, "ok": True, "similarities": values, "faces": boxes})
+            else:
+                emit(REPORT_PREFIX, {"id": request_id, "ok": True, "similarities": probe_with_models(models, centroid, probes)})
         except Exception as error:
             emit(REPORT_PREFIX, {"id": request_id, "ok": False, "error": f"{type(error).__name__}: {error}"})
     return 0

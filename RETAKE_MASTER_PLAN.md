@@ -45,6 +45,21 @@ dönüştürmek. Değişmez şartlar `HAFIZE.md`'dedir ve bu plandan üstündür
 | P2-4 | Şifreli kişisel yedek | Planlandı |
 | P2-5 | MediaPipe CDN varlıklarını kendi Hosting'imizden sunma (tedarik zinciri) | Planlandı |
 
+## R55 programı — paket tablosu (16 Aralık'tan itibaren)
+
+Her paket: ayrı PR, CI yeşil, canlı doğrulama. "GPU" sütunu yalnız gerçek GPU işinden
+gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
+
+| Paket | İş | Öncelik | Durum | Test | GPU | PR |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | R54 doğrulama, motor tarafı baş ölçeği kapısı, öneri kuralı, sonucun korunması, belge tutarlılığı, benchmark iskeleti, GPS geçmişi/özel kasa planı | P0 | **R55: kapı + öneri + korunma yapıldı**; benchmark ve kasa planı sürüyor | birim + sahte motor | **ölçülmedi** (kullanıcı raporu bekleniyor) | R55 |
+| B | GPU ölçümü, aşama süreleri, erken durdurma (gölge) | P0 | Bekliyor | — | — | — |
+| C–F | Kalite 2.0, Image Intelligence 2.0, referans seçimi, orkestrasyon | P1 | Bekliyor | — | — | — |
+| G | Kişisel LoRA | P1 | **Onay gerekir** | — | — | — |
+| H–O | Gerçekçilik, yeniden çizim 2.0, iş kuyruğu, özel kasa, imzalı güncelleme, kota, göz/ifade, 360° | P1/P2 | Bekliyor (K ve L onay gerektiren adımlar içerir) | — | — | — |
+| P | NVIDIA | P2 | **Onay gerekir** | — | — | — |
+| Q–W | Araştırma notları, GPU benchmark, Studio 2.0, modülerleştirme, iOS, E2E, son doğrulama | P2 | Bekliyor | — | — | — |
+
 ## Sıradaki paketler (öneri sırası)
 
 1. ~~R52~~ tamam.

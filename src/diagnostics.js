@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r54";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r55";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -354,6 +354,12 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (inputIdentity) lines.push(inputIdentity);
   const nextStep = recommendNextStep(headers, health);
   if (nextStep) lines.push(nextStep);
+  else {
+    const caution = redrawCaution(headers, health);
+    if (caution) lines.push(caution);
+  }
+  const engineGate = describeEngineHeadGate(headers);
+  if (engineGate) lines.push(engineGate);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -467,6 +473,9 @@ const HARD_INPUT = /\b(small-face|turned|profile)\b/;
 export function recommendNextStep(headers = {}, health = null) {
   if (headers["x-retake-edit-mode"] === "generative" || headers["browser-chain"] === "redraw-polish") return "";
   if (String(headers["browser-route"] || "").startsWith("redraw-")) return "";
+  // R55: a close, frontal, large face is not limited by the input's head, and
+  // redrawing it is where the giant head came from (16 Dec selfie).
+  if (!HARD_INPUT.test(String(headers["browser-input-assessment"] || "")) && closeFrontalFace(headers)) return "";
   const providers = health?.generative?.providers;
   const local = providers && typeof providers === "object" && Object.hasOwn(providers, "local");
   const anyProvider = providers && typeof providers === "object" && Object.keys(providers).length > 0;
@@ -484,6 +493,59 @@ export function recommendNextStep(headers = {}, health = null) {
     : "yüz değiştirme kimlik hedefine ulaşamadı";
   const score = relative !== null ? ` (%${relative})` : "";
   return `Önerilen sonraki adım: ${mode}. Neden: ${why}${score}; kafa bölgesini referanslardan yeniden çizmek bu sınırı aşar.`;
+}
+
+// R55: the 16 Dec close-up selfie (face about 360x403 px, frontal) was
+// advised to redraw; the redraw drew the head 2.3x. A face this close is
+// already at the person's scale, so the identity gap is not the input head.
+export const CLOSE_FACE_PX = 300;
+
+/**
+ * {face, view, source} when the measurements say the chosen face is large and
+ * frontal, else null. Evidence: the engine's photo profile (face edge px and
+ * pose view) or the browser's own input assessment ("ok" = no small, turned
+ * or profile reason). Unmeasured is not evidence either way.
+ */
+export function closeFrontalFace(headers = {}) {
+  const profile = profileFields(headers["x-retake-photo-profile"]);
+  if (profile && profile.status === "ok" && profile.pose && profile.pose !== "unmeasured") {
+    const view = profile.pose.split(":")[0];
+    const face = Number(profile.face);
+    if (view === "frontal" && Number.isFinite(face) && face >= CLOSE_FACE_PX) return { face, view, source: "profile" };
+    if (view !== "frontal" || (Number.isFinite(face) && face < CLOSE_FACE_PX)) return null;
+  }
+  if (/^ok\b/.test(String(headers["browser-input-assessment"] || ""))) return { face: null, view: "frontal", source: "browser" };
+  return null;
+}
+
+/** R55: why redraw is not suggested for this result (report and redraw note). */
+export function redrawCaution(headers = {}, health = null) {
+  if (headers["x-retake-edit-mode"] === "generative" || headers["browser-chain"] === "redraw-polish") return "";
+  const providers = health?.generative?.providers;
+  if (!providers || typeof providers !== "object" || !Object.keys(providers).length) return "";
+  if (HARD_INPUT.test(String(headers["browser-input-assessment"] || ""))) return "";
+  const close = closeFrontalFace(headers);
+  if (!close) return "";
+  const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
+  const short = headers["x-retake-identity-sufficient"] === "no" || (relative !== null && relative < 97);
+  const naturalness = Number(headers["x-retake-naturalness"]);
+  if (!short && !(Number.isFinite(naturalness) && naturalness < 85)) return "";
+  const size = close.face ? ` (yüz ${close.face} px)` : "";
+  return `Yeniden çizim önerilmiyor: yüz yakın ve önden${size}; yüz değiştirme kafayı zaten fotoğraf ölçeğinde tutuyor, `
+    + "baştan çizim bu fotoğrafta kafa ölçeğini bozabilir. Kimlik için hedefe poz ve ışıkça yakın referanslar denenebilir.";
+}
+
+/** R55: the engine's own head-size check of a local redraw. */
+export function describeEngineHeadGate(headers = {}) {
+  const gate = String(headers["x-retake-redraw-engine-gate"] || "");
+  const match = /^(measured|unmeasured:[a-z-]{1,24});((?:[a-z]+:\d{1,2},?){1,3})$/.exec(gate);
+  if (!match) return "";
+  const counts = Object.fromEntries(match[2].split(",").filter(Boolean).map(part => part.split(":")).map(([k, v]) => [k, Number(v)]));
+  const scales = String(headers["x-retake-redraw-engine-scales"] || "");
+  const shown = /^(na|\d\.\d{2})(,(na|\d\.\d{2})){0,5}$/.test(scales) ? ` (ölçekler ${scales.replaceAll("na", "ölçülmedi")})` : "";
+  if (match[1] !== "measured") return `Motorun baş ölçeği kontrolü: fotoğraftaki yüz ölçülemedi, karar tarayıcı kontrolüne bırakıldı${shown}.`;
+  return `Motorun baş ölçeği kontrolü: ${counts.passed ?? 0} aday geçti, ${counts.rejected ?? 0} aday ölçek dışı, `
+    + `${counts.unmeasured ?? 0} aday ölçülemedi${shown}.`;
 }
 
 function revisionOrder(revision) {

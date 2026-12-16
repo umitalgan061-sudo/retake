@@ -71,7 +71,7 @@ def load_models(facefusion_dir: Path):
 
 
 def embed_largest_face(models, image_path: Path, *, require_single: bool = False,
-                       box_out: list | None = None) -> list[float]:
+                       box_out: list | None = None, points_out: list | None = None) -> list[float]:
     """Normalized ArcFace embedding of the largest face in the image.
 
     R55: when ``box_out`` is a list, the selected face's detector box
@@ -129,6 +129,8 @@ def embed_largest_face(models, image_path: Path, *, require_single: bool = False
     if box_out is not None:
         box_out.append(_box(boxes[selected]))
     selected_landmarks = landmarks[selected]
+    if points_out is not None:
+        points_out.append(_points(selected_landmarks))
     if selected_landmarks is None:
         raise _fail_reference(reference_path, "Seçilen yüz için 5 noktalı landmark None döndü.")
 
@@ -160,6 +162,18 @@ def _box(box: Any) -> list[float] | None:
     return [round(value, 1) for value in values]
 
 
+def _points(landmarks: Any) -> list[list[float]] | None:
+    """R65: the detector's five landmarks (eyes, nose, mouth corners) as
+    finite pixel pairs, else None."""
+    try:
+        values = [[float(landmarks[index][0]), float(landmarks[index][1])] for index in range(5)]
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not all(math.isfinite(value) for pair in values for value in pair):
+        return None
+    return [[round(x, 1), round(y, 1)] for x, y in values]
+
+
 def run(facefusion_dir: Path, reference_paths: list[Path]) -> dict[str, object]:
     if len(reference_paths) != 25:
         raise ValueError(f"ArcFace doğrulaması için tam 25 referans gerekli; gelen: {len(reference_paths)}.")
@@ -181,21 +195,28 @@ def run(facefusion_dir: Path, reference_paths: list[Path]) -> dict[str, object]:
 
 
 def probe_with_models(models, centroid: list[float], probe_paths: list[Path],
-                      faces: list | None = None) -> list[float | None]:
+                      faces: list | None = None, points: list | None = None) -> list[float | None]:
     """Similarity of each probe's largest face; with ``faces`` (a list), each
     probe's face box too (None where no face was found)."""
     similarities: list[float | None] = []
     for probe_path in probe_paths:
         box: list = []
+        marks: list = []
         try:
-            vector = (embed_largest_face(models, probe_path) if faces is None
-                      else embed_largest_face(models, probe_path, box_out=box))
+            if faces is None:
+                vector = embed_largest_face(models, probe_path)
+            elif points is None:
+                vector = embed_largest_face(models, probe_path, box_out=box)
+            else:
+                vector = embed_largest_face(models, probe_path, box_out=box, points_out=marks)
             similarities.append(round(similarity_to_centroid(vector, centroid), 6))
         except RuntimeError as error:
             print(f"[ArcFace] {error}", flush=True)
             similarities.append(None)
         if faces is not None:
             faces.append(box[0] if box else None)
+        if points is not None:
+            points.append(marks[0] if marks else None)
     return similarities
 
 
@@ -255,8 +276,10 @@ def serve(facefusion_dir: Path, models=None, stdin=None, stdout=None) -> int:
             centroid, probes = _valid_request(request)
             if request.get("faces") is True:
                 boxes: list = []
-                values = probe_with_models(models, centroid, probes, faces=boxes)
-                emit(REPORT_PREFIX, {"id": request_id, "ok": True, "similarities": values, "faces": boxes})
+                marks: list = []
+                values = probe_with_models(models, centroid, probes, faces=boxes, points=marks)
+                emit(REPORT_PREFIX, {"id": request_id, "ok": True, "similarities": values, "faces": boxes,
+                                     "points": marks})
             else:
                 emit(REPORT_PREFIX, {"id": request_id, "ok": True, "similarities": probe_with_models(models, centroid, probes)})
         except Exception as error:

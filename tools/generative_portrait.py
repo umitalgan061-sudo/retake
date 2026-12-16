@@ -961,6 +961,49 @@ def tone_header(drift: tuple[float, float] | None, applied: bool, after: tuple[f
     return text
 
 
+# --- R65: pose and expression against the photo (report only) ---------------
+
+POSE_YAW_NOTE = 0.05    # head turn difference worth naming (fraction of face width)
+POSE_ROLL_NOTE = 5.0    # tilt difference worth naming (degrees)
+
+
+def pose_features(points: Any, box: Any) -> dict[str, float] | None:
+    """From the detector's five landmarks (left eye, right eye, nose, left and
+    right mouth corner) and its face box: head turn (nose offset from the
+    eye-mouth axis / face width), tilt (eye line, degrees), mouth width / face
+    width, and eye-to-mouth height / face height. None when anything is missing."""
+    try:
+        (lx, ly), (rx, ry), (nx, _ny), (mlx, mly), (mrx, mry) = [(float(p[0]), float(p[1])) for p in points]
+        x0, y0, x1, y1 = (float(v) for v in box)
+    except (TypeError, ValueError, IndexError):
+        return None
+    width, height = x1 - x0, y1 - y0
+    values = (lx, ly, rx, ry, nx, mlx, mly, mrx, mry, width, height)
+    if not all(math.isfinite(v) for v in values) or width < 8 or height < 8:
+        return None
+    axis_x = ((lx + rx) / 2 + (mlx + mrx) / 2) / 2
+    return {"yaw": (nx - axis_x) / width,
+            "roll": math.degrees(math.atan2(ry - ly, rx - lx)),
+            "mouth": math.hypot(mrx - mlx, mry - mly) / width,
+            "height": ((mly + mry) / 2 - (ly + ry) / 2) / height}
+
+
+def pose_header(photo: dict[str, float] | None, candidates: list[dict[str, float] | None]) -> str:
+    """``v1;photo=+0.05,-2.1,0.38,0.36;1:+0.01,+1.0,+0.02,-0.01;2:na`` — the
+    photo's values, then each delivered candidate's differences (turn, tilt,
+    mouth, eye-mouth height), in delivered order. Changes nothing."""
+    if photo is None:
+        return "v1;status=unmeasured:photo-face"
+    parts = [f"v1;photo={photo['yaw']:+.2f},{photo['roll']:+.1f},{photo['mouth']:.2f},{photo['height']:.2f}"]
+    for number, found in enumerate(candidates, start=1):
+        if found is None:
+            parts.append(f"{number}:na")
+            continue
+        parts.append(f"{number}:{found['yaw'] - photo['yaw']:+.2f},{found['roll'] - photo['roll']:+.1f},"
+                     f"{found['mouth'] - photo['mouth']:+.2f},{found['height'] - photo['height']:+.2f}")
+    return ";".join(parts)
+
+
 # --- R64: transitions at the edge of the redrawn head (report only) ----------
 
 TRANSITION_ZONES = ("top", "left", "right", "bottom")   # hair, ear/cheek sides, chin and neck
@@ -1247,7 +1290,7 @@ def rescale_shadow(scene_path: Path, images: list[bytes], order: list[int], scal
     if probes:
         photo = temp_dir / "head-photo.png"
         answer = measure_faces(centroid, [photo, *probes])
-        if answer is None or len(answer) != 2 or len(answer[1]) != len(probes) + 1:
+        if answer is None or len(answer) not in (2, 3) or len(answer[1]) != len(probes) + 1:
             return "v1;status=unmeasured"
         status, measured = head_scales(answer[1][0], list(answer[1][1:]), bounds, crop)
         if status != "measured":
@@ -1378,6 +1421,7 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
     gate_headers: dict[str, str] = {}
     if config.provider == "local":
         gate_status, ranked_scales = "unmeasured:no-measure", [None] * len(order)
+        face_points: list | None = None
         crop = head_search_box(scene_w, scene_h, bounds)
         if crop is None:
             gate_status = "unmeasured:no-bounds"
@@ -1392,8 +1436,10 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
                 answer = measure_faces(centroid, probes)
             except Exception:  # a measuring problem must not fail the redraw itself
                 answer = None
-            if answer is not None and len(answer) == 2 and len(answer[1]) == len(probes):
+            if answer is not None and len(answer) in (2, 3) and len(answer[1]) == len(probes):
                 boxes = list(answer[1])
+                if len(answer) == 3 and len(answer[2]) == len(probes):
+                    face_points = list(answer[2])
                 gate_status, ranked_scales = head_scales(boxes[0], boxes[1:], bounds, crop)
                 crop_scores = list(answer[0])[1:] if len(answer[0]) == len(probes) else [None] * len(order)
         keep, counts = head_gate(gate_status, ranked_scales)
@@ -1433,6 +1479,17 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
             except Exception as error:  # shadow evidence must never fail the redraw
                 multi_header = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers["X-Retake-Redraw-Multi-Metric"] = multi_header[:300]
+        # R65 (report only): head turn, tilt, mouth width and eye-mouth height against the photo.
+        try:
+            if face_points is None:
+                pose_text = "v1;status=unmeasured:no-landmarks"
+            else:
+                ranked = face_points[1:]
+                pose_text = pose_header(pose_features(face_points[0], boxes[0]),
+                                        [pose_features(ranked[index], boxes[1:][index]) for index in keep[:RESCALE_SHADOW_MAX]])
+        except Exception as error:  # evidence must never fail the redraw
+            pose_text = f"v1;status=error:{type(error).__name__}"[:60]
+        gate_headers["X-Retake-Redraw-Pose"] = pose_text[:300]
     best = order[0]
     if config.provider == "local":
         # R60 (Package H): skin tone drift of the delivered head, measured always;

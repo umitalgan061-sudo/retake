@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r59";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r60";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -360,6 +360,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const engineGate = describeEngineHeadGate(headers);
   if (engineGate) lines.push(engineGate);
+  const redrawTone = describeRedrawTone(headers["x-retake-redraw-tone"]);
+  if (redrawTone) lines.push(redrawTone);
   const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
   if (multiMetric) lines.push(multiMetric);
   const rescale = describeRescaleShadow(headers["x-retake-redraw-rescale-shadow"]);
@@ -563,6 +565,23 @@ export function describeEngineHeadGate(headers = {}) {
   if (match[1] !== "measured") return `Motorun baş ölçeği kontrolü: fotoğraftaki yüz ölçülemedi, karar tarayıcı kontrolüne bırakıldı${shown}.`;
   return `Motorun baş ölçeği kontrolü: ${counts.passed ?? 0} aday geçti, ${counts.rejected ?? 0} aday ölçek dışı, `
     + `${counts.unmeasured ?? 0} aday ölçülemedi${shown}.`;
+}
+
+const TONE_WORDS = { redder: "kırmızıya", greener: "yeşile", yellower: "sarıya", bluer: "maviye" };
+
+/** R60 (Package H): skin tone drift of the redrawn face against the photo's own
+ * face skin (Lab a: + red, b: + yellow); the correction is an experimental flag. */
+export function describeRedrawTone(value) {
+  const text = String(value || "");
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Yeniden çizilen yüzün ten rengi: ölçülemedi (${status[1]}).`;
+  const match = /^v1;da=([+-]\d{1,3}\.\d);db=([+-]\d{1,3}\.\d);shift=(none|redder|greener|yellower|bluer);applied=([01])(?:;after=([+-]\d{1,3}\.\d)\/([+-]\d{1,3}\.\d))?$/.exec(text);
+  if (!match) return "";
+  const drift = match[3] === "none" ? "belirgin kayma yok" : `${TONE_WORDS[match[3]]} kaymış`;
+  const fix = match[4] === "1"
+    ? `düzeltildi (deneysel bayrak), düzeltme sonrası a ${match[5]}, b ${match[6]}`
+    : "düzeltme uygulanmadı (deneysel bayrak kapalı)";
+  return `Yeniden çizilen yüzün ten rengi (fotoğraftaki yüzün cildine göre, Lab): a ${match[1]}, b ${match[2]}, ${drift}; ${fix}.`;
 }
 
 const METRIC_NAMES = { identity: "kimlik", scale: "baş ölçeği", naturalness: "doğallık" };

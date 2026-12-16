@@ -323,3 +323,23 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
 - Karar moduna alma ölçütü: birkaç gerçek GPU raporunda çok ölçütlü seçimin farklı olduğu
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
+
+## R60 — yeniden çizilen yüzde ten rengi kayması (Paket H; ölçüm + kapalı bayrak)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | H-1 / P1 |
+| Durum | ölçüm her yerel yeniden çizimde açık; düzeltme **varsayılan kapalı** (`RETAKE_REDRAW_TONE_MATCH=1` ile deneysel) |
+| Test | `tests/test_r60_redraw_tone.py`, `tests/r60-redraw-tone.test.js` |
+| GPU durumu | **ölçülmedi** — ayna fotoğrafı raporu ölçümü gösterecek; düzeltme için ayrıca GPU A/B gerekir |
+| Güvenlik | yalnız seçilen baş maskesi içinde, yalnız cilt renkli piksellerin a*/b* kanalları; parlaklık, doku ve maske dışı değişmez |
+
+- Mevcut birleştirme yalnız başın çevresindeki sahneye göre genel bir renk kaydırması
+  yapıyordu; cilt tonu ayrıca ölçülmüyordu. 16 Aralık ayna fotoğrafı raporunda ton kayması "redder".
+- R60, teslim edilen adayın yüz cildinin (yanak/burun/alın, saç-sakal-göz hariç) Lab a*/b*
+  medyanını fotoğraftaki kendi yüz cildiyle aynı ışıkta karşılaştırır: `X-Retake-Redraw-Tone`
+  (`da`, `db`, kayma yönü, uygulandı mı). Rapor satırı "Yeniden çizilen yüzün ten rengi".
+- Bayrak açıkken 1,5–6 Lab birimlik kayma, yumuşak maske içinde düşük frekansla geri alınır;
+  6'dan büyük fark farklı ışık sayılır ve dokunulmaz. Düzeltme kimlik ölçümünden sonra
+  uygulanır; kimlik başlığı düzeltme öncesini gösterir (bayrak bu yüzden de kapalı).
+- Sürüm `portrait-quality-20261216-r60`, kabuk `retake-shell-v67`.

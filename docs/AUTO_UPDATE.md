@@ -42,6 +42,22 @@ kurulur:
    Çalışan fotoğraf işi kesilmez. Kapalı motor güncellenmez: başlayamayan
    bir motor commit'e haksız yere hata olarak yazılmasın diye.
 
+R61 iki durumu düzeltti:
+
+- **En yeni commit'in testi sürüyor veya başarısız:** main'e sık birleştirme
+  yapılınca en yeni commit hep "testler sürüyor" durumundaydı ve bilgisayar eski
+  motorda kalıyordu. Artık main'in birinci ebeveyn zincirinde, HEAD'den sonraki
+  en fazla 10 commit'e yeniden eskiye bakılır; testten **tam o SHA üzerinde**
+  geçmiş, bu bilgisayarda geri alınmamış ve HEAD'in hızlı ileri sarımı olan ilk
+  commit kurulur. Geçmeyen ya da okunamayan commit hiçbir zaman kurulmaz; böyle
+  bir ara sürüm yoksa karar eskisi gibi `ci-pending` / `ci-failed` / `known-bad`.
+  Geçmişte bu durum `fallback: true` ve `newest` ile işaretlenir.
+- **Kontrol bir fotoğraf işi sırasında geldi:** eskiden 30 dakika sonraki
+  kontrole kalıyordu. Artık motor her dakika yoklanır, en fazla 15 dakika
+  beklenir; iş biterse kurulum hemen yapılır (`waited` saniye kaydedilir).
+  15 dakika + 25 dakikalık kurulum, görevin 45 dakikalık sınırına sığar. Motor
+  beklerken kapanırsa karar `engine-offline` olur ve commit suçlanmaz.
+
 Kurulumu `update_retake_ultra.ps1 -Unattended -TargetCommit <sha>` yapar.
 Betik yönetilen motoru durdurur, **tam o commit'e** ilerler, motoru yeniden
 başlatır ve kalite sürümünü `/health` üzerinden doğrular. `-Unattended` elle

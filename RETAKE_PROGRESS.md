@@ -324,6 +324,25 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R61 — otomatik motor güncellemesinin güvenilirliği (Paket J/L)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | L-1 / P0 (motoru eski sürümde bırakan hata) |
+| Durum | uygulandı; karar mantığı yalnız güncellemeyi etkiler, fotoğraf sonucunu değiştirmez |
+| Test | `tests/test_r61_auto_update_reliability.py` (10 test), mevcut `tests/test_auto_update.py` |
+| PC durumu | **doğrulanmadı** — PC bu sürümü kendi kendine kurunca raporda "Şu an bağlı motorun kalite sürümü" yeni revizyonu göstermeli |
+
+- 16 Aralık raporlarında PC motoru R54'te kalmıştı; otomatik güncelleme geçmişi "busy" ve
+  "ci-pending" gösteriyordu. Neden: main'e sık birleştirme yapılınca en yeni commit'in testi
+  hep sürüyordu, kontrol uzun bir fotoğraf işine denk gelince de 30 dakika bekleniyordu.
+- Testleri sürmekte ya da başarısız olan en yeni commit yerine, main zincirinde testten geçmiş
+  en yeni ara commit kurulur (en fazla 10 commit geriye, geri alınmış olanlar atlanır, hızlı ileri
+  sarım şartı korunur). Testten geçmemiş commit yine asla kurulmaz.
+- Meşgul motor dakikada bir yoklanır, en fazla 15 dakika beklenir. Motor kaybolursa
+  `engine-offline` (commit kara listeye girmez).
+- Tanı aracının metinleri buna göre güncellendi. Ayrıntı: `docs/AUTO_UPDATE.md`.
+
 ## R60 — yeniden çizilen yüzde ten rengi kayması (Paket H; ölçüm + kapalı bayrak)
 
 | Alan | Değer |

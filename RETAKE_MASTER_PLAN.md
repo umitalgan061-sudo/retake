@@ -58,7 +58,7 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 | D–F | Image Intelligence 2.0, referans seçimi, orkestrasyon | P1 | Bekliyor | — | — | — |
 | G | Kişisel LoRA | P1 | **Onay gerekir** | — | — | — |
 | H | Gerçekçilik: ten rengi, ışık | P1 | **R60: yeniden çizimde ten kayması ölçümü; düzeltme kapalı bayrak** | birim + sahte motor | **ölçülmedi** | R60 |
-| I–O | Yeniden çizim 2.0, iş kuyruğu, özel kasa, imzalı güncelleme, kota, göz/ifade, 360° | P1/P2 | I: R58 gölge deney; diğerleri bekliyor (K ve L onay gerektiren adımlar içerir) | — | — | — |
+| I–O | Yeniden çizim 2.0, iş kuyruğu, özel kasa, imzalı güncelleme, kota, göz/ifade, 360° | P1/P2 | I: R58 gölge deney; **J/L: R61 otomatik güncelleme güvenilirliği (testten geçmiş ara sürüm, meşgul motoru bekleme)**; diğerleri bekliyor (K ve imzalı güncelleme onay gerektiren adımlar içerir) | birim | PC kurulumu **doğrulanmadı** | R61 |
 | P | NVIDIA | P2 | **Onay gerekir** | — | — | — |
 | Q–W | Araştırma notları, GPU benchmark, Studio 2.0, modülerleştirme, iOS, E2E, son doğrulama | P2 | Bekliyor | — | — | — |
 

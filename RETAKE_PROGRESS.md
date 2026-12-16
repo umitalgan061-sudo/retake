@@ -324,6 +324,24 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R63 — FLUX bellek hatasında aynı tohumla bir kez yeniden deneme (Paket B, OOM kurtarma)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | B-3 / P1 |
+| Durum | uygulandı; sonucu değiştirmez (aynı tohum aynı resmi verir), yalnız bellek hatasında işin boşa gitmesini önler |
+| Test | `tests/test_r63_flux_oom_retry.py` (6) |
+| GPU durumu | **ölçülmedi** — bellek hatası olmadan bu yol çalışmaz; `/health` → `managed_flux2_diagnostics.last_oom_retries` kaç tohumun kurtarıldığını gösterir |
+
+- Yerel FLUX tek yüklemede 6 tohumu sırayla üretiyor. 4. tohumda CUDA bellek hatası olursa
+  önceki 3 resim dahil bütün yeniden çizim kayboluyordu.
+- Artık bellek hatası veren tohum için ayırıcının önbelleği boşaltılır (`synchronize` +
+  `empty_cache`, model yüklü kalır) ve **aynı tohum** bir kez daha çalıştırılır. İkinci bellek
+  hatası veya başka bir hata işi eskisi gibi bitirir; ayar düşürme veya kalite kaybı yoktur.
+- Sunucu işçinin günlüğünden yalnız `RETAKE_FLUX_OOM_RETRY=<sayı>` satırını okur. Mesaj, yol veya
+  istem okunmaz.
+- Motor kalite revizyonu değişmez (karar mantığı değişmedi).
+
 ## R62 — diğer kişilerin yüzleri her adayda fotoğrafın kendi pikselleri (güvenlik; Paket I/V)
 
 | Alan | Değer |

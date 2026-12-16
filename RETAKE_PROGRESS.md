@@ -324,6 +324,29 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R62 — diğer kişilerin yüzleri her adayda fotoğrafın kendi pikselleri (güvenlik; Paket I/V)
+
+| Alan | Değer |
+| --- | --- |
+| Kimlik / öncelik | I-2 / P0 (ürün kuralı: diğer kişilerin yüzleri değişmez) |
+| Durum | uygulandı; daha az değiştirme yönünde güvenlik düzeltmesi olduğu için doğrudan açık (§4.5 istisnası) |
+| Test | `tests/test_r62_protect_other_faces.py` (8), `tests/r62-protect-faces.test.js` (3) |
+| GPU durumu | **ölçülmedi** — yan yana/ayna fotoğrafında motor r62 iken bir rapor "Diğer kişilerin yüzleri" satırını gösterecek |
+
+- Yerel yeniden çizim başı, seçilen yüzün çevresindeki yumuşak bir elips maskeyle fotoğrafa koyar.
+  Yakında duran başka biri (ör. 16 Aralık ayna fotoğrafındaki ikinci kişi) bu elipse girebiliyordu.
+  O fotoğrafta ikinci kişi değişmemişti, fakat bunu garanti eden bir kontrol yoktu.
+- Tarayıcı artık seçilmeyen yüzlerin kutularını (`protectFaces`, en fazla 8) gönderir. Motor, her
+  adayda bu kutuları fotoğrafın kendi pikselleriyle birebir geri koyar (kutunun dışına doğru yumuşak
+  geçiş). Bu, kimlik ölçümünden ve baş ölçeği kapısından **önce** yapılır, yani ölçülen ve teslim
+  edilen pikseller aynıdır.
+- Seçilen yüzün kendi kutusu hiçbir zaman geri alınmaz. Seçilen yüzle büyük ölçüde örtüşen kutu
+  (aynı yüzün ikinci algılanması) korunmaz. Farklı boyutlu aday olduğu gibi bırakılır.
+- Rapor satırı "Diğer kişilerin yüzleri": kaç kişi korundu, yeniden çizim kaç adayda bu yüzlere
+  dokunmuştu ve en büyük ortalama fark. Başlık `X-Retake-Redraw-Protected-Faces`, `/health` →
+  `last_redraw_evidence.protected_faces`.
+- Sürüm `portrait-quality-20261216-r62`, kabuk `retake-shell-v68`.
+
 ## R61 — otomatik motor güncellemesinin güvenilirliği (Paket J/L)
 
 | Alan | Değer |

@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R62: yeniden çizimde seçilmeyen yüzler (tarayıcının `protectFaces` kutuları) her adayda fotoğrafın
+kendi pikselleriyle geri konur, ölçümden önce (`X-Retake-Redraw-Protected-Faces`).
 R61: otomatik güncelleme, en yeni commit'in testi sürerken veya başarısızken main'de testten
 geçmiş en yeni ara commit'i kurar ve meşgul motoru 15 dakikaya kadar bekler (`docs/AUTO_UPDATE.md`).
 

@@ -961,6 +961,113 @@ def tone_header(drift: tuple[float, float] | None, applied: bool, after: tuple[f
     return text
 
 
+# --- R62: other people's faces stay the photo's own pixels ---------------------
+
+PROTECT_MAX_FACES = 8
+PROTECT_MARGIN = 0.12      # feather outside another face's box, fraction of its larger side
+PROTECT_SELF_MARGIN = 0.15  # the chosen face (and this much around it) is never restored
+
+
+def clean_face_boxes(values: Any, width: float, height: float, scale: float = 1.0) -> list[dict[str, float]]:
+    """Validated other-face boxes (pixels of the scene); bad entries are dropped, never raised."""
+    boxes: list[dict[str, float]] = []
+    if not isinstance(values, list):
+        return boxes
+    for value in values[:PROTECT_MAX_FACES]:
+        if not isinstance(value, Mapping):
+            continue
+        try:
+            x, y, w, h = (float(value[key]) * scale for key in ("x", "y", "width", "height"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not all(math.isfinite(v) for v in (x, y, w, h)) or w < 8 or h < 8:
+            continue
+        if x < -1 or y < -1 or x + w > width + 1 or y + h > height + 1:
+            continue
+        boxes.append({"x": x, "y": y, "width": w, "height": h})
+    return boxes
+
+
+def _overlap(a: Mapping[str, float], b: Mapping[str, float]) -> float:
+    """Intersection over the smaller box."""
+    ix = max(0.0, min(a["x"] + a["width"], b["x"] + b["width"]) - max(a["x"], b["x"]))
+    iy = max(0.0, min(a["y"] + a["height"], b["y"] + b["height"]) - max(a["y"], b["y"]))
+    smaller = min(a["width"] * a["height"], b["width"] * b["height"])
+    return ix * iy / smaller if smaller > 0 else 0.0
+
+
+def protection_mask(width: int, height: int, bounds: Mapping[str, float], others: list[Mapping[str, float]]):
+    """(mask, used boxes): 1 where the photo's own pixels must come back (other
+    people's faces, feathered outward), 0 on and around the chosen face. A box
+    that is mostly the chosen face (a duplicate detection) is not protected."""
+    import numpy as np
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+
+    def box_weight(box, margin):
+        dx = np.maximum(np.maximum(box["x"] - (xx + 0.5), (xx + 0.5) - (box["x"] + box["width"])), 0)
+        dy = np.maximum(np.maximum(box["y"] - (yy + 0.5), (yy + 0.5) - (box["y"] + box["height"])), 0)
+        distance = np.sqrt(dx * dx + dy * dy)
+        return np.clip(1.0 - distance / max(1.0, margin), 0.0, 1.0)
+    mask = np.zeros((height, width), np.float32)
+    used = []
+    for box in others:
+        if _overlap(box, bounds) > 0.3:
+            continue
+        mask = np.maximum(mask, box_weight(box, PROTECT_MARGIN * max(box["width"], box["height"])))
+        used.append(box)
+    if used:
+        # Another face's own box is always restored; only the feather outside it
+        # gives way near the chosen face, and the chosen face's box itself never
+        # changes back (a small overlap keeps the redraw there).
+        side = max(bounds["width"], bounds["height"])
+        grown = {"x": bounds["x"] - PROTECT_SELF_MARGIN * side, "y": bounds["y"] - PROTECT_SELF_MARGIN * side,
+                 "width": bounds["width"] + 2 * PROTECT_SELF_MARGIN * side,
+                 "height": bounds["height"] + 2 * PROTECT_SELF_MARGIN * side}
+        core = mask >= 1.0
+        mask = np.where(core, 1.0, mask * (1.0 - box_weight(grown, 0.10 * side)))
+        mask *= 1.0 - (box_weight(bounds, 0.0) >= 1.0)
+    return mask.astype(np.float32), used
+
+
+def protect_other_faces(scene, images: list[bytes], bounds: Mapping[str, float],
+                        others: list[Mapping[str, float]]) -> tuple[list[bytes], str]:
+    """R62: put the photo's own pixels back on other people's faces in every
+    candidate (product rule: other faces never change). Returns the images and
+    ``v1;faces=N;changed=a,b;restored=K`` — ``changed`` is the largest mean
+    difference (0-255) a candidate had inside each protected face before."""
+    import numpy as np
+    from PIL import Image
+    original = np.asarray(scene.convert("RGB")).astype(np.float32)
+    height, width = original.shape[:2]
+    mask, used = protection_mask(width, height, bounds, others)
+    if not used:
+        return images, f"v1;faces=0;listed={len(others)}"
+    changed = [0.0] * len(used)
+    restored = 0
+    out = []
+    for png in images:
+        with Image.open(io.BytesIO(png)) as opened:
+            candidate = np.asarray(opened.convert("RGB")).astype(np.float32)
+        if candidate.shape != original.shape:
+            out.append(png)
+            continue
+        for index, box in enumerate(used):
+            x0, y0 = max(0, int(box["x"])), max(0, int(box["y"]))
+            x1, y1 = min(width, int(math.ceil(box["x"] + box["width"]))), min(height, int(math.ceil(box["y"] + box["height"])))
+            if x1 > x0 and y1 > y0:
+                diff = float(np.abs(candidate[y0:y1, x0:x1] - original[y0:y1, x0:x1]).mean())
+                changed[index] = max(changed[index], diff)
+        fixed = candidate * (1 - mask[:, :, None]) + original * mask[:, :, None]
+        result = np.clip(np.rint(fixed), 0, 255).astype(np.uint8)
+        if not np.array_equal(result, candidate.astype(np.uint8)):
+            restored += 1
+        buffer = io.BytesIO()
+        Image.fromarray(result).save(buffer, "PNG")
+        out.append(buffer.getvalue())
+    return out, (f"v1;faces={len(used)};changed=" + ",".join(f"{value:.1f}" for value in changed)
+                 + f";restored={restored}")
+
+
 def decode_generated(raw: bytes) -> tuple[bytes, tuple[int, int]]:
     """Validate a generated image and return it as PNG with its size."""
     from PIL import Image
@@ -1172,6 +1279,17 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         kinds = sorted(set(errors)) or ["no-image"]
         raise GenerativeError(kinds[0], "Hiçbir aday üretilemedi.")
 
+    protect_header = ""
+    others = clean_face_boxes(request.get("protectFaces"), scene_w, scene_h, scale)
+    if others and len(bounds) == 4:
+        try:
+            with Image.open(scene_path) as opened:
+                images, protect_header = protect_other_faces(opened.convert("RGB"), images, bounds, others)
+        except Exception as error:  # the candidates stay as generated; the header says why
+            protect_header = f"v1;status=error:{type(error).__name__}"[:60]
+    elif request.get("protectFaces") is not None:
+        protect_header = "v1;faces=0;listed=0"
+
     progress(count + 1, "adaylar 25 referansla ölçülüyor")
     paths = []
     for index, png in enumerate(images, start=1):
@@ -1289,5 +1407,6 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         "X-Retake-Identity-Median-Similarity": str(report.get("median_similarity", "")),
         "X-Retake-Identity-Pixel-Scope": "generated-full-image",
         **gate_headers,
+        "X-Retake-Redraw-Protected-Faces": protect_header[:200],
     }
     return GenerativeResult(images[best], headers, [(images[index], scores[index]) for index in order])

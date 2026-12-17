@@ -37,3 +37,5 @@ Test türleri ayrı sayılır. "Sahte motor" testi gerçek GPU testi değildir.
 | Firebase yayın hatası | `firebase-hosting-*.test.js`, `test_hosting_manifest`, `test_verify_live_hosting` (parmak izi) | birim; gerçek: 16 Aralık kota 429'u |
 | Otomatik güncelleme başarısızlığı | `test_auto_update` | birim |
 | Kişisel veri sızıntısı | `test_publish_guard`, doctor kullanıcı adı kontrolü | birim + CI |
+
+R73: sentetik göz çevresi çizgisi/boş bölge ve eksik landmark, düşük kimlik durgunluğu ve gelişen skor dizisi (`test_r73_visual_shadow.py`), tanı raporu (`r73-visual-shadow.test.js`). Gerçek fotoğraf aksesuar doğruluğu ve GPU A/B ayrı açık.

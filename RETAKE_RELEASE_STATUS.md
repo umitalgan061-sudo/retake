@@ -52,3 +52,5 @@ Web kabuğu v76, opt-in aksesuar tercihleri; motor kalite revizyonu değişmez. 
 ### R72 aday durumu
 
 Motor R72 ve web kabuğu v77: CPU telemetrisi (yalnız rapor), örnek sınırı. CI/Hosting/PC doğrulaması bekliyor; gerçek GPU performansı henüz ölçülmedi.
+
+R70 #201 ve R71 #202: main CI ve verified hosting başarılı. R72 #203: PR CI başarılı, merge c5e3286; main yayın/PC doğrulaması ayrı. R73 aday: gölge görsel ölçüm ve durgunluk, CI/Hosting/GPU bekliyor.

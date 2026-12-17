@@ -67,3 +67,6 @@ uçtan uca kalite kazancı kanıtlanmadı.
 - Toplu işleme, çok aday yan yana karşılaştırma: yok.
 - Yeni ölçümleri (R64–R66) seçime bağlamak: gerçek GPU işlerinden veri ve kullanıcı A/B'si olmadan yapılmayacak.
 - Yeniden çizimde erken durdurma (yeterli aday bulununca kalan tohumları atlama): yok; GPU süresi ölçülmeden açılmayacak.
+
+### R92 güncellemesi
+R90 main'e girdi; R91 #223 merge 5e1e9e7 (PR CI başarılı). R92 adayında native PNG üzerinde baş ölçeği/çözünürlük yeniden ölçülür; bu nihai ArcFace değildir. Model kalibrasyonu, gerçek Windows/GPU, nihai ArcFace, bağımsız LoRA doğrulaması ve iOS inference açık. Son belgelenen Hosting R83; kota çözülmedi.

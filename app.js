@@ -39,6 +39,7 @@ import {
   summarizeReferenceShape
 } from "./src/head-geometry.js";
 import { mountSculpture, placeWideSculpture } from "./src/forma-sculpture.js";
+import { benchmarkCase, benchmarkOptions, describeBenchmarkCapture } from "./src/benchmark-catalog.js";
 import { buildBenchmarkReport, pickBenchmarkReferences, runBenchmark, summarizeBenchmark, fidelityScore } from "./src/benchmark.js";
 import { descriptorDistance, meshToPixels, poseDescriptor, rankRealReferences, referenceCrop, MAX_POSE_DISTANCE } from "./src/real-face.js";
 import { readHeadBank, visibleFaceSlots } from "./src/head-bank.js";
@@ -502,6 +503,9 @@ async function checkFaceFusionStatus() {
         ultraLearning: health.ultra_learning === true,
         // Selectable quality depth and job-sized pass cache (v23+).
         qualityDepths: health.quality_depths === true,
+        // R105: local test catalog (scenario names only).
+        benchmarkCatalog: health.benchmark_catalog === true,
+        benchmarkCases: Array.isArray(health.benchmark_cases) ? health.benchmark_cases.filter(v => benchmarkCase(v)) : [],
         ultraDepths: health.ultra_depths && typeof health.ultra_depths === "object" ? health.ultra_depths : null,
         finalFaceEditProof: health.final_face_edit_proof === true,
         personalModel: Boolean(health.personal_model),
@@ -2223,6 +2227,7 @@ function updateQualityDepthAvailability() {
   if (!elements.qualityDepthRow) return;
   const supported = supportsQualityDepth();
   elements.qualityDepthRow.hidden = !supported;
+  updateBenchmarkCaseRow();
   for (const depth of Object.keys(QUALITY_DEPTHS)) {
     const label = document.getElementById(`qualityDepth${depth[0].toUpperCase()}${depth.slice(1)}Time`);
     if (!label) continue;
@@ -2230,6 +2235,18 @@ function updateQualityDepthAvailability() {
     label.textContent = `≈${low}–${high} dk` + (depth === DEFAULT_QUALITY_DEPTH ? " · önerilen" : "");
   }
   updateQualityDepthNote();
+}
+
+function updateBenchmarkCaseRow() {
+  const row = document.getElementById("benchmarkCaseRow");
+  const select = document.getElementById("benchmarkCaseSelect");
+  if (!row || !select) return;
+  const supported = Boolean(state.faceFusionStatus?.configured && state.faceFusionStatus.benchmarkCatalog);
+  row.hidden = !supported;
+  const current = select.value;
+  const captured = state.faceFusionStatus?.benchmarkCases || [];
+  select.replaceChildren(new Option("Kaydetme", ""), ...benchmarkOptions(captured).map(o => new Option(o.label, o.value)));
+  select.value = supported ? (benchmarkCase(current) || "") : "";
 }
 
 function restoreQualityDepthPreference() {
@@ -3360,6 +3377,10 @@ async function runFaceFusionEdit(options = {}) {
     // Only an engine that understands depths gets one (older ones reject nothing, but say nothing either).
     if (supportsQualityDepth()) metadata.qualityDepth = qualityDepth;
     if (targetLandmarks) metadata.targetLandmarks = targetLandmarks;
+    // R105: one capture per pick; the self-test benchmark and portrait jobs are never captured.
+    const benchmarkSelect = document.getElementById("benchmarkCaseSelect");
+    const scenario = !benchmark && !direct && state.faceFusionStatus.benchmarkCatalog ? benchmarkCase(benchmarkSelect?.value) : null;
+    if (scenario) { metadata.benchmarkCase = scenario; benchmarkSelect.value = ""; }
     if (realFace) {
       realFace.candidates.forEach((candidate, index) => {
         form.append("real_reference", candidate.blob, `retake-real-reference-${index + 1}.png`);
@@ -3402,6 +3423,7 @@ async function runFaceFusionEdit(options = {}) {
     if (response.status === 202) {
       const accepted = await response.json();
       if (typeof accepted.job_id !== "string" || !/^[a-zA-Z0-9_-]{8,128}$/.test(accepted.job_id)) throw new Error("Motor geçerli işlem kimliği döndürmedi.");
+      if (scenario) showToast(describeBenchmarkCapture(scenario, accepted.benchmark_capture));
       await waitForEngineJob(accepted.job_id, accepted.total || 4, readEngine);
       setWaitProgress(1, 1, "Motor tamamladı · sonuç indiriliyor…");
       const downloaded = await readJobWithRetry(

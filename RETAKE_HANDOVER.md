@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R105: yerel test laboratuvarı. Web "Test kataloğuna kaydet" → motor isteği `~/.retake/benchmark/cases/` altına kaydeder;
+`.\tools\run_retake_benchmark.ps1 -Mod hizli|tam -Senaryo kar,gece`, `-Devam`, `-Mod karsilastir`. Revizyon r105, kabuk v100.
 R102: arama turu izi `X-Retake-Ultra-Round-Trace` ve gölge durma kararı `X-Retake-Adaptive-Rounds`;
 `RETAKE_ADAPTIVE_ROUNDS=1` varsayılan kapalı. Çevrimdışı: `python tools\adaptive_rounds_sim.py rapor.txt`. Revizyon r102, kabuk v99.
 R101: `X-Retake-Resources` Retake süreç ağacının RAM tepesini/ortalamasını, sistem RAM tepesindeki

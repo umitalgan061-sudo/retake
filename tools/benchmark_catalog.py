@@ -1,0 +1,267 @@
+"""R105: the local benchmark catalog. Personal photos never leave this computer.
+
+When the user picks a scenario in the web app ("Test kataloğuna kaydet"), the
+local engine stores the exact request bytes the browser sent (scene photo,
+reference crops, appearance profile, metadata) under ``~/.retake/benchmark``.
+``tools/retake_benchmark.py`` later replays those bytes against the local
+engine, so every engine revision is measured on identical input without the
+user preparing the photo again. Reports built from the results carry numeric
+engine headers only: no photos, file names, paths, EXIF or GPS.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from email import policy
+from email.parser import BytesParser
+from pathlib import Path
+import re
+import time
+from typing import Any, Callable
+import uuid
+
+SCENARIOS = {
+    "kar": "Kar fotoğrafı",
+    "scooter": "Scooter fotoğrafı",
+    "ayna-tisortsuz": "Tişörtsüz ayna fotoğrafı",
+    "ayna-pembe-sac": "Pembe saçlı ayna fotoğrafı",
+    "gece": "Gece fotoğrafı",
+    "kafe": "Kafe fotoğrafı",
+    "koltuk": "Koltuk fotoğrafı",
+    "diger": "Diğer fotoğraf",
+}
+REPLAY_HEADER = "X-Retake-Benchmark-Replay"
+MAX_CASE_BYTES = 180 * 1024 * 1024
+MAX_CATALOG_BYTES = 2 * 1024 * 1024 * 1024
+DEPTHS = ("standard", "deep", "max")
+REVISION = re.compile(r"portrait-quality-\d{8}-r\d{1,4}")
+
+# Engine headers that carry each program feature's evidence. R68 face
+# geometry is measured in the browser and R103/R104 are not built yet, so a
+# missing header is reported as "not measured", never as a pass.
+FEATURES = (
+    ("R58 baş ölçeği", "x-retake-redraw-rescale-shadow"),
+    ("R76 bakış", "x-retake-redraw-gaze"),
+    ("R95 gren", "x-retake-grain-match"),
+    ("R97 göz açıklığı", "x-retake-eye-height"),
+    ("R98 ağız", "x-retake-mouth-alignment"),
+    ("R99 gerçekçilik çökmesi", "x-retake-realism-crash"),
+    ("R100 ten farkı", "x-retake-tone-drift"),
+    ("R101 RAM kaynağı", "x-retake-resources"),
+    ("R102 adaptif tur", "x-retake-adaptive-rounds"),
+    ("Aşama süreleri", "x-retake-stage-timing"),
+)
+
+
+def catalog_root(home: Path | None = None) -> Path:
+    return (home or Path.home()) / ".retake" / "benchmark"
+
+
+def valid_case(value: Any) -> str | None:
+    return value if isinstance(value, str) and value in SCENARIOS else None
+
+
+def _case_dir(root: Path, slug: str) -> Path:
+    if valid_case(slug) is None:
+        raise ValueError("unknown scenario")
+    return root / "cases" / slug
+
+
+def _catalog_bytes(root: Path, skip: str) -> int:
+    total = 0
+    for item in (root / "cases").glob("*/request.bin"):
+        if item.parent.name != skip:
+            try:
+                total += item.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def save_case(slug: str, body: bytes, content_type: str, *, revision: str | None, depth: Any,
+              root: Path | None = None, clock: Callable[[], float] = time.time) -> str:
+    """Store one scenario's request. Returns ``saved`` or ``refused:<reason>``.
+
+    Replaces only the same scenario's earlier capture; never deletes another
+    scenario to make room."""
+    if valid_case(slug) is None:
+        return "refused:scenario"
+    if not isinstance(body, (bytes, bytearray)) or not 0 < len(body) <= MAX_CASE_BYTES:
+        return "refused:size"
+    if not isinstance(content_type, str) or not content_type.lower().startswith("multipart/form-data;") or len(content_type) > 200:
+        return "refused:content-type"
+    root = root or catalog_root()
+    if _catalog_bytes(root, slug) + len(body) > MAX_CATALOG_BYTES:
+        return "refused:catalog-full"
+    folder = _case_dir(root, slug)
+    folder.mkdir(parents=True, exist_ok=True)
+    info = {"slug": slug, "label": SCENARIOS[slug],
+            "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(clock())),
+            "engine_revision": revision if isinstance(revision, str) and REVISION.fullmatch(revision) else None,
+            "depth": depth if depth in DEPTHS else None, "bytes": len(body),
+            "sha256": hashlib.sha256(body).hexdigest(), "content_type": content_type}
+    token = uuid.uuid4().hex
+    request_tmp, info_tmp = folder / f".request-{token}.tmp", folder / f".case-{token}.tmp"
+    try:
+        request_tmp.write_bytes(bytes(body))
+        info_tmp.write_text(json.dumps(info, ensure_ascii=True), encoding="utf-8")
+        os.replace(request_tmp, folder / "request.bin")
+        os.replace(info_tmp, folder / "case.json")
+    finally:
+        for leftover in (request_tmp, info_tmp):
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+    return "saved"
+
+
+def _read_info(folder: Path) -> dict[str, Any] | None:
+    try:
+        info = json.loads((folder / "case.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict) or valid_case(info.get("slug")) != folder.name:
+        return None
+    return info
+
+
+def list_cases(root: Path | None = None) -> list[dict[str, Any]]:
+    root = root or catalog_root()
+    rows = []
+    for slug in SCENARIOS:
+        info = _read_info(root / "cases" / slug)
+        if info is None or not (root / "cases" / slug / "request.bin").is_file():
+            continue
+        rows.append({"slug": slug, "label": SCENARIOS[slug], "captured_at": info.get("captured_at"),
+                     "engine_revision": info.get("engine_revision"), "depth": info.get("depth"),
+                     "megabytes": round(int(info.get("bytes") or 0) / 1048576, 1)})
+    return rows
+
+
+def load_case(slug: str, root: Path | None = None) -> tuple[bytes, str, dict[str, Any]]:
+    folder = _case_dir(root or catalog_root(), slug)
+    info = _read_info(folder)
+    if info is None:
+        raise ValueError("scenario not captured")
+    body = (folder / "request.bin").read_bytes()
+    if len(body) > MAX_CASE_BYTES or hashlib.sha256(body).hexdigest() != info.get("sha256"):
+        raise ValueError("captured request changed or is damaged")
+    return body, str(info.get("content_type") or ""), info
+
+
+def replay_body(body: bytes, content_type: str, depth: str | None = None) -> tuple[bytes, str]:
+    """Rebuild a captured request for replay: same parts and bytes, the
+    scenario marker removed, optionally another quality depth."""
+    if depth is not None and depth not in DEPTHS:
+        raise ValueError("invalid depth")
+    message = BytesParser(policy=policy.default).parsebytes(
+        f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8") + body)
+    if not message.is_multipart():
+        raise ValueError("captured request is not multipart")
+    boundary = "retake-bench-" + uuid.uuid4().hex
+    out: list[bytes] = []
+    found = False
+    for part in message.iter_parts():
+        if part.get_content_disposition() != "form-data":
+            continue
+        name = part.get_param("name", header="content-disposition")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z_]{1,32}", name):
+            continue
+        payload = part.get_payload(decode=True) or b""
+        if name == "metadata":
+            metadata = json.loads(payload.decode("utf-8"))
+            if not isinstance(metadata, dict):
+                raise ValueError("invalid metadata")
+            metadata.pop("benchmarkCase", None)
+            if depth is not None:
+                metadata["qualityDepth"] = depth
+            payload = json.dumps(metadata).encode("utf-8")
+            found = True
+            head = f'Content-Disposition: form-data; name="metadata"\r\n\r\n'
+        else:
+            mime = part.get_content_type()
+            if not re.fullmatch(r"image/(png|jpeg|webp)", mime):
+                raise ValueError("unexpected part")
+            extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}[mime]
+            head = (f'Content-Disposition: form-data; name="{name}"; filename="part-{len(out)}.{extension}"\r\n'
+                    f"Content-Type: {mime}\r\n\r\n")
+        out += [f"--{boundary}\r\n".encode("ascii") + head.encode("ascii"), payload, b"\r\n"]
+    if not found:
+        raise ValueError("captured request has no metadata")
+    out.append(f"--{boundary}--\r\n".encode("ascii"))
+    return b"".join(out), f"multipart/form-data; boundary={boundary}"
+
+
+def _number(value: Any, low: float, high: float) -> float | None:
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and low <= number <= high else None
+
+
+def _fields(value: Any) -> dict[str, str]:
+    rows = str(value or "").split(";")
+    if not rows or rows[0] != "v1":
+        return {}
+    return {key: item for key, _, item in (row.partition("=") for row in rows[1:]) if key}
+
+
+def summarize(headers: dict[str, str]) -> dict[str, Any]:
+    """The numbers a comparison needs, from one result's engine headers.
+    Missing or malformed values stay ``None`` (reported as not measured)."""
+    h = {str(k).lower(): v for k, v in headers.items()}
+    resources = _fields(h.get("x-retake-resources"))
+    timing = _fields(h.get("x-retake-stage-timing"))
+    adaptive = _fields(h.get("x-retake-adaptive-rounds"))
+    revision = h.get("x-retake-quality-revision")
+    total = timing.get("total")
+    return {
+        "revision": revision if isinstance(revision, str) and REVISION.fullmatch(revision) else None,
+        "identity": _number(h.get("x-retake-similarity"), -1, 1),
+        "peak": _number(h.get("x-retake-ultra-peak-identity"), -1, 1),
+        "naturalness": _number(h.get("x-retake-naturalness"), 0, 100),
+        "search_stop": (str(h.get("x-retake-ultra-search-stop") or "")[:40] or None),
+        "engine_seconds": _number(total, 0, 10 ** 6),
+        "vram_peak": _number(resources.get("vram_peak"), 0, 10 ** 7),
+        "vram_total": _number(resources.get("vram_total"), 0, 10 ** 7),
+        "gpu_util_mean": _number(resources.get("util_mean"), 0, 100),
+        "ram_peak": _number(resources.get("ram_peak"), 0, 10 ** 8),
+        "ram_total": _number(resources.get("ram_total"), 0, 10 ** 8),
+        "retake_peak": _number(resources.get("retake_peak"), 0, 10 ** 8),
+        "adaptive": adaptive.get("status"),
+        "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
+        "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},
+    }
+
+
+def engine_headers(headers: dict[str, str], *, limit: int = 2000, count: int = 240) -> dict[str, str]:
+    """Only the engine's own ``x-retake-*`` headers, bounded, one line each."""
+    rows: dict[str, str] = {}
+    for key, value in headers.items():
+        name = str(key).lower()
+        if name.startswith("x-retake-") and re.fullmatch(r"x-retake-[a-z0-9-]{1,60}", name) and len(rows) < count:
+            rows[name] = re.sub(r"[\r\n]+", " ", str(value))[:limit]
+    return rows
+
+
+def parse_report_headers(text: str) -> dict[str, dict[str, str]]:
+    """``[scenario]`` sections of ``x-retake-name: value`` lines, as written by
+    the benchmark report or copied from the web diagnostic report. Lines
+    before any section belong to ``rapor``."""
+    text = text.replace("\\n", "\n")
+    sections: dict[str, dict[str, str]] = {}
+    current = "rapor"
+    for line in text.splitlines():
+        stripped = line.strip()
+        section = re.fullmatch(r"\[([a-z0-9-]{1,32})\]", stripped)
+        if section:
+            current = section.group(1)
+            continue
+        match = re.match(r"(x-retake-[a-z0-9-]{1,60})\s*:\s*(.*)$", stripped, re.IGNORECASE)
+        if match:
+            sections.setdefault(current, {})[match.group(1).lower()] = match.group(2).strip()[:2000]
+    return sections

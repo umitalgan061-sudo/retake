@@ -324,6 +324,43 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R105 — yerel test laboratuvarı: senaryo kataloğu, sıralı tekrar oynatma, Türkçe toplu rapor (Paket C, öne alındı)
+
+**Neden öne alındı:** her küçük motor sürümünden sonra aynı fotoğrafı web uygulamasında yeniden
+hazırlayıp 40–50 dakika işletmek gerekiyordu; R102, R101 ve R97–R100 ölçümleri gerçek GPU işini
+bekliyor. Kullanıcı 17 Aralık'ta R105'in öne alınmasını istedi.
+
+**Yapılan:**
+- Web uygulamasında "Test kataloğuna kaydet" seçimi (Kar, Scooter, Tişörtsüz ayna, Pembe saçlı ayna,
+  Gece, Kafe, Koltuk, Diğer). Yalnız motor `benchmark_catalog` bildirirse görünür; seçim bir iş için
+  geçerlidir ve sonra "Kaydetme"ye döner. Web yalnız senaryo adını gönderir.
+- Motor (`tools/benchmark_catalog.py`) o işin tarayıcıdan gelen isteğini birebir, yalnız bu bilgisayarda
+  `~/.retake/benchmark/cases/<senaryo>/` altına kaydeder (sha256 ile; toplam 2 GB sınırı; başka
+  senaryoyu silerek yer açmaz). Kayıt hatası işi asla durdurmaz. Fotoğraf dosya adları saklanmaz.
+- `tools/retake_benchmark.py` + `tools/run_retake_benchmark.ps1`: katalog listesi; hızlı (standart
+  derinlik) ve tam (kaydedilen derinlik) modlarında senaryoları sırayla yeniden oynatır. Her senaryodan
+  önce motorun boşta olmasını ve en az 4 GB boş RAM'i bekler (en çok 15 dk; hiçbir uygulamayı kapatmaz,
+  sonra senaryoyu atlar). Ctrl+C ile iptal, `-Devam <çalışma>` ile kaldığı yerden sürer.
+- Tekrar oynatma isteği `X-Retake-Benchmark-Replay` taşır, katalog işaretini çıkarır ve yeniden kayda
+  yol açmaz. Sonuç PNG'leri yalnız çalışma klasöründe kalır (`-GoruntuKaydetme` ile hiç saklanmaz).
+- Türkçe toplu rapor: dört sürüm ayrı yazılır (canlı web kabuğu, yerel depodaki kurulu motor, çalışma
+  başında çalışan motor, her senaryoyu gerçekten üreten motor). Üreten motor çalışan motordan farklıysa
+  sonuç "yeni sürüm testi sayılmaz" diye işaretlenir. Senaryo başına kimlik, ham tepe, doğallık, süre,
+  VRAM/RAM tepe, GPU ortalaması, Retake süreç RAM'i, R102 gölge kazancı ve R58/R76/R95/R97–R102 başlıklarının
+  ölçülüp ölçülmediği. Raporda fotoğraf, dosya adı, klasör yolu, EXIF veya konum yok; ham motor başlıkları
+  `[senaryo]` bölümleri olarak eklenir.
+- Karşılaştırma: iki çalışma kimliği veya iki rapor dosyası (web tanı raporu dahil) için senaryo başına
+  kimlik/doğallık/süre/RAM/VRAM farkı ve başarısız iş sayısı; iki motor sürümü (`-Onceki r102 -Yeni r105`)
+  için mevcut R55 `quality_benchmark.py` karşılaştırması medyan ve "yetersiz örnek" kuralıyla kullanılır.
+  Laboratuvar her tamamlanan işi R55 kayıt biçiminde `~/.retake/benchmark/runs.jsonl` dosyasına da ekler
+  (yeni kategori `local-lab`; R55'e `deep` derinliği eklendi).
+
+**Sınırlar:** yalnız Ultra yüz değiştirme isteği (`/api/face-swap`) kaydedilir; yerel FLUX yeniden çizim
+(`/api/generate`) isteği henüz kataloğa girmiyor, bu yüzden R58 ve R76 başlıkları laboratuvar raporunda
+"ölçülmedi" görünebilir. R68 yüz geometrisi tarayıcıda ölçüldüğü için laboratuvar raporunda yok. Motorun
+o anki işi iptal ucu yok; iptal yeni senaryo başlatmayı durdurur. Gerçek Windows bilgisayarda
+çalıştırılmadı; testler sahte motorla yapıldı. Revizyon r105, kabuk v100.
+
 ## R102 — uyarlamalı tur bütçesi: tur izi, gölge karar, çevrimdışı simülatör (Paket C)
 
 **Kanıt (17 Aralık kar fotoğrafı, max, sonuç r97):** 24 doğrulanmış turun kimlik tepesi 8. turda

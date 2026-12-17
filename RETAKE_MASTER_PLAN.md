@@ -192,3 +192,9 @@ R27 ağız onarımı, açıklığı içeren ağız bölgesini korele ettiği iç
 
 ### R102 — uyarlamalı tur bütçesi (gölge + deneysel bayrak)
 Kar fotoğrafında kimlik 8. turda durdu, 16 tur ≈ 19 dk boşa gitti. Her turun süresi, kimliği ve korunan adayın kimlik/doğallığı izlenir; çok ölçütlü kural (kimlik +0,005 veya aynı kimlikte +3 doğallık) max'te 8, deep'te 6 turdan sonra 6/4 tur kazanımsızlıkta durur. Gölge başlık kazanılacak süreyi ve sonraki turların gerçek katkısını ölçer; çevrimdışı simülatör kopyalanan raporlarda çalışır. Kesme yalnız `RETAKE_ADAPTIVE_ROUNDS=1` ile. Gerçek işte ölçülmedi.
+
+### R105 — yerel test laboratuvarı (öne alındı)
+Kullanıcının seçtiği senaryonun isteği yalnız kendi bilgisayarında kataloglanır; laboratuvar senaryoları sırayla, kaynak bekleyerek yeniden oynatır, dört sürümü ayırır, Türkçe toplu rapor ve karşılaştırma üretir, sonuçları R55 kayıt dosyasına ekler. Sıradaki: `/api/generate` yeniden çizim isteğini de kataloglamak; motor tarafında iş iptali; kayıtlı aday PNG'leri üzerinde yeniden üretimsiz çevrimdışı ölçüm.
+
+### Gerçek GPU/Windows doğrulaması bekleyenler (tek laboratuvar çalışmasında toplanacak)
+R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.

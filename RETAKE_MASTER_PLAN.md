@@ -199,8 +199,11 @@ GPU'nun %11–19 kullanımını açıklamak için kaynak örnekleri aşamalara d
 ### R104 — bellek bütçesi (gölge + kapalı deneysel koruma)
 Model yükleyen her adımdan önce boş RAM ve Windows taahhüdü ölçülür; gölge başlık korumanın nerede bekleyeceğini söyler. `RETAKE_MEMORY_GUARD=1` yalnız sınırlı bekleme ve motorun kendi çöpünü toplama yapar; uygulama kapatma, öncelik veya sistem ayarı yoktur. Varsayılan olması gerçek Windows laboratuvar karşılaştırmasına bağlı.
 
+### R106 — çok ölçütlü kalite (gölge)
+Her aday kimlikle birlikte doğallık, en zayıf bölge, göz, ağız ve ton üzerinden karşılaştırılır; göz kapağı düşmesi, ağız açıklığı kaybı, güçlü ton kayması ve zayıf bölge veto sayılır. Dengeli seçim en çok 0,010 kosinüs kimlikten vazgeçebilir. Yalnız rapor; karar moduna geçiş laboratuvar kanıtı ve kullanıcı A/B onayından sonra.
+
 ### R105 — yerel test laboratuvarı (öne alındı)
 Kullanıcının seçtiği senaryonun isteği yalnız kendi bilgisayarında kataloglanır; laboratuvar senaryoları sırayla, kaynak bekleyerek yeniden oynatır, dört sürümü ayırır, Türkçe toplu rapor ve karşılaştırma üretir, sonuçları R55 kayıt dosyasına ekler. Sıradaki: `/api/generate` yeniden çizim isteğini de kataloglamak; motor tarafında iş iptali; kayıtlı aday PNG'leri üzerinde yeniden üretimsiz çevrimdışı ölçüm.
 
 ### Gerçek GPU/Windows doğrulaması bekleyenler (tek laboratuvar çalışmasında toplanacak)
-R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R103 aşama darboğazı, R104 bellek bütçesi eşikleri, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.
+R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R103 aşama darboğazı, R104 bellek bütçesi eşikleri, R106 çok ölçütlü eşikler, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.

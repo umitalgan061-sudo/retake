@@ -53,6 +53,7 @@ FEATURES = (
     ("R102 adaptif tur", "x-retake-adaptive-rounds"),
     ("R103 aşama darboğazı", "x-retake-stage-resources"),
     ("R104 bellek bütçesi", "x-retake-memory-budget"),
+    ("R106 çok ölçütlü kalite", "x-retake-multi-objective"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
 BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
@@ -240,6 +241,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
     adaptive = _fields(h.get("x-retake-adaptive-rounds"))
     stage_resources = _fields(h.get("x-retake-stage-resources"))
     budget = _fields(h.get("x-retake-memory-budget"))
+    objective = _fields(h.get("x-retake-multi-objective"))
     revision = h.get("x-retake-quality-revision")
     total = timing.get("total")
     return {
@@ -261,6 +263,8 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "memory_low": _number(budget.get("low"), 0, 10 ** 4),
         "memory_min_free": _number(budget.get("min_free_ram"), 0, 10 ** 8),
         "memory_mode": budget.get("mode") if budget.get("mode") in ("shadow", "guard") else None,
+        "objective_status": objective.get("status") if objective.get("status") in ("agree", "differs", "no-eligible") else None,
+        "objective_vetoes": [v for v in str(objective.get("vetoes") or "").split(",") if re.fullmatch(r"[a-z-]{1,24}", v)],
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

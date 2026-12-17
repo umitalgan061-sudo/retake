@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R106: çok ölçütlü kalite gölgesi `X-Retake-Multi-Objective` (kimlik + doğallık + bölge + göz + ağız + ton, vetolar,
+dengeli seçim); seçim değişmez. Revizyon r108, kabuk v103.
 R104: ağır adımlardan önce bellek denetimi `X-Retake-Memory-Budget` (gölge); `RETAKE_MEMORY_GUARD=1` sınırlı bekleme,
 varsayılan kapalı, hiçbir uygulama kapatılmaz. Revizyon r107, kabuk v102.
 R103: aşama başına GPU/CPU/RAM ve tahmini darboğaz `X-Retake-Stage-Resources` (yalnız rapor); laboratuvar raporunda

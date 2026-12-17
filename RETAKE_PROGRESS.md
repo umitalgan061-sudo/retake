@@ -324,6 +324,28 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R106 — çok ölçütlü kalite karşılaştırması (gölge)
+
+**Neden:** Ultra seçici kimlik önceliklidir; kullanıcı yalnız kimlik için anatomiyi bozan adayın
+avantaj kazanmamasını ve tek ölçüte bağlı kalınmamasını istedi (16 Aralık). Kimlik artmasa da
+doğallık, göz, ağız ve ton iyileşmesi değerlendirilmeli (17 Aralık, §3).
+
+**Yapılan:**
+- `tools/quality_objectives.py`: her ölçülen aday için kimlik, doğallık, en zayıf fotoğraf bölgesi
+  (kenar/ton/gren/ayrıntı/ışık), göz açıklığı (R97), açık ağzın korunan açıklığı (R98) ve kalan ten
+  kayması (R100). Ölçülmeyen ölçüt yazılmaz, iyi sayılmaz.
+- Uyarılar (veto): göz kapakları %70 veya altına düşmüş, açık ağız açıklığının %60'ından azı kalmış,
+  ten kayması 6 birim ve üstü, bir fotoğraf bölgesi 45/100 altında.
+- Seçilen aday başka bir aday tarafından her ortak ölçütte geçiliyor mu (baskınlık) ve "dengeli seçim":
+  uyarısız, kimliği en iyiden en çok 0,010 kosinüs geride olanlar arasında en zayıf kalite ölçütü en
+  yüksek aday. Fark 3 puandan küçükse seçicinin adayı korunur.
+- `X-Retake-Multi-Objective` başlığı; web raporu ve R105 laboratuvarı Türkçe okur. **Seçim
+  değişmez**; karar moduna geçiş gerçek GPU laboratuvar sonuçlarına ve kullanıcının A/B
+  değerlendirmesine bağlı. Revizyon r108, kabuk v103.
+
+**Ölçülmedi:** gerçek işte çalışmadı. Eşikler (0,010 kosinüs bandı, 3 puan, veto sınırları) ilk
+tahmindir; laboratuvar verisiyle ayarlanacak.
+
 ## R104 — bellek bütçesi: ağır adımlardan önce RAM/taahhüt denetimi (gölge + kapalı deneysel koruma)
 
 **Neden:** 17 Aralık kar fotoğrafında sistem RAM'i %99,5'e çıktı. Model yükleyen her adım (FaceFusion

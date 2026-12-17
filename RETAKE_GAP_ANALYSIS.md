@@ -70,3 +70,6 @@ uçtan uca kalite kazancı kanıtlanmadı.
 
 ### R92 güncellemesi
 R90 main'e girdi; R91 #223 merge 5e1e9e7 (PR CI başarılı). R92 adayında native PNG üzerinde baş ölçeği/çözünürlük yeniden ölçülür; bu nihai ArcFace değildir. Model kalibrasyonu, gerçek Windows/GPU, nihai ArcFace, bağımsız LoRA doğrulaması ve iOS inference açık. Son belgelenen Hosting R83; kota çözülmedi.
+
+### R95 aday — kontrollü yeniden çizim gren onarımı
+R93 #225 main 68022c6, ana dal CI başarılı; Hosting kota korumasında durdu. R95 yerel FLUX adayında mevcut gren algoritmasını deneysel gerçek piksel onarımına bağlar, tam elips içi ve diğer yüz koruması, sabit maske ile tüm doğallık kontrolleri, kimlik ve geometri yeniden ölçümü. `RETAKE_REDRAW_GRAIN_REPAIR=1` veya yerel kalibrasyon `-Profile grain`, varsayılan kapalı. Motor r95, web v94 aday; CI, fiziksel RTX ve kalite A/B bekliyor. R94 ayrı PR'da, birleşik CI bekliyor.

@@ -174,3 +174,6 @@ Motor PNG'sini gerçekten doğrula ve çöz; yerel sağlayıcı, model, deneme v
 
 ### R92 — tarayıcı nihai PNG geometrisi
 R79/R81 koruma kapısından geçen gerçek native PNG üzerinde seçili yüz bölgesi tekrar FaceLandmarker ile ölçülür; çözünürlük ve baş ölçeği ayrı aday kanıtı olur. Karar ve kimlik skoru değiştirilmez. Motor ArcFace skoru nihai PNG kimliği değildir; JPEG dönüşümü ve sonraki pekiştirme bu kanıtı taşımaz. Gerçek tarayıcı/GPU ve nihai ArcFace açık.
+
+### R95 aday — kontrollü yeniden çizim gren onarımı
+R93 #225 main 68022c6, ana dal CI başarılı; Hosting kota korumasında durdu. R95 yerel FLUX adayında mevcut gren algoritmasını deneysel gerçek piksel onarımına bağlar, tam elips içi ve diğer yüz koruması, sabit maske ile tüm doğallık kontrolleri, kimlik ve geometri yeniden ölçümü. `RETAKE_REDRAW_GRAIN_REPAIR=1` veya yerel kalibrasyon `-Profile grain`, varsayılan kapalı. Motor r95, web v94 aday; CI, fiziksel RTX ve kalite A/B bekliyor. R94 ayrı PR'da, birleşik CI bekliyor.

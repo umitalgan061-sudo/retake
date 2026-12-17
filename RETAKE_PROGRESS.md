@@ -563,3 +563,6 @@ Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanıl
 
 ### R91 ve R92
 R91 #223, merge 5e1e9e7, PR Web quality başarılı (50022958520). Kalibrasyon PNG ve eşli makbuz doğrulaması tamamlandı; fiziksel GPU ayrı. R92 aday: doğrulanmış native PNG'nin baş ölçeği ve çözünürlüğü tarayıcıda yeniden ölçülür; motor kimlik skoru açıkça motor adayına ait olarak etiketlenir. Rapor/ölçüm değişikliği, seçim kuralı yok.
+
+### R95 aday — kontrollü yeniden çizim gren onarımı
+R93 #225 main 68022c6, ana dal CI başarılı; Hosting kota korumasında durdu. R95 yerel FLUX adayında mevcut gren algoritmasını deneysel gerçek piksel onarımına bağlar, tam elips içi ve diğer yüz koruması, sabit maske ile tüm doğallık kontrolleri, kimlik ve geometri yeniden ölçümü. `RETAKE_REDRAW_GRAIN_REPAIR=1` veya yerel kalibrasyon `-Profile grain`, varsayılan kapalı. Motor r95, web v94 aday; CI, fiziksel RTX ve kalite A/B bekliyor. R94 ayrı PR'da, birleşik CI bekliyor.

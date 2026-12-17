@@ -504,6 +504,7 @@ async function checkFaceFusionStatus() {
         qualityDepths: health.quality_depths === true,
         ultraDepths: health.ultra_depths && typeof health.ultra_depths === "object" ? health.ultra_depths : null,
         finalFaceEditProof: health.final_face_edit_proof === true,
+        finalIdentityVerify: health.final_identity_verify === true,
         personalModel: Boolean(health.personal_model),
         message: describeQualityCompatibility(health.quality_revision) || (health.final_face_edit_proof !== true
           ? 'Eski motor: son yüz değişimi denetimi için yerel Retake motorunu güncelle. Tarayıcı son görüntüyü yine kontrol eder.'
@@ -2854,10 +2855,14 @@ async function runGenerativeEdit(options = {}) {
       form.append("generative_reference", await drawToJpeg(image, fitted.width, fitted.height), `retake-source-${order + 1}.jpg`);
     }
     // R62: the engine puts the photo's own pixels back on every other detected face.
+    const finalVerify = local && !jobEngine.remote && Boolean(jobEngine.token) &&
+      ["http://127.0.0.1:4173","http://localhost:4173"].includes(location.origin) &&
+      state.faceFusionStatus.finalIdentityVerify === true;
     const protectFaces = targetSnapshot.faces.map((face, index) => (index === faceIndex ? null
       : generativeFaceBounds(face, natural.width, natural.height, scene.scale))).filter(Boolean).slice(0, 8);
     form.append("metadata", JSON.stringify({
       ...(local ? { eyewearRemove: !state.engine.remote && accessories.eyewear === "remove" } : {}),
+      ...(finalVerify ? {finalVerify:true} : {}),
       consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt } : {}),
       protectFaces,
       targetSize: { width: scene.width, height: scene.height }
@@ -2931,11 +2936,15 @@ async function runGenerativeEdit(options = {}) {
         for (const index of deliveryOrder) {
           const candidate = ranked[index];
           const native = await composeNativeRedraw(candidate.blob, plan, targetSnapshot.image).catch(() => null);
-          if (native?.blob) candidate.blob = native.blob;
+          const identity = finalVerify && native?.blob && nativeProofPassed(native.proof)
+            ? await verifyFinalNative(readEngine,jobPath,candidate.rank,candidate.blob,native.blob) : null;
+          if (finalVerify) candidate.finalIdentity=identity || "v1;status=unmeasured";
+          const accepted=Boolean(native?.blob) && (!finalVerify || identity?.startsWith("v1;status=passed;"));
+          if (accepted) candidate.blob = native.blob;
           else done = false;
-          candidate.nativeValue = nativeCompositeDiagnostic(plan, Boolean(native?.blob));
+          candidate.nativeValue = nativeCompositeDiagnostic(plan, accepted);
           candidate.nativeProof = native?.blob && nativeProofPassed(native.proof) ? native.proof : (native?.proof && !nativeProofPassed(native.proof) ? native.proof : "v1;status=unmeasured");
-          if (native?.blob && nativeProofPassed(native.proof)) candidate.nativeOutput = "verified-native";
+          if (accepted && nativeProofPassed(native.proof)) candidate.nativeOutput = "verified-native";
         }
         if (deliveryOrder.length) {
           const verified = verifiedNativeDelivery(ranked, decision);
@@ -2945,6 +2954,11 @@ async function runGenerativeEdit(options = {}) {
         }
       } else if (plan.mode === "compare" && decision.index !== null) {
         nativeCompare = await composeNativeRedraw(ranked[decision.index].blob, plan, targetSnapshot.image).catch(() => null);
+        if (finalVerify && nativeCompare?.blob) {
+          const identity=await verifyFinalNative(readEngine,jobPath,ranked[decision.index].rank,ranked[decision.index].blob,nativeCompare.blob);
+          if (identity?.startsWith("v1;status=passed;")) nativeCompare.finalIdentity=identity;
+          else nativeCompare=null;
+        }
         done = Boolean(nativeCompare?.blob);
       }
       nativeValue = nativeCompositeDiagnostic(plan, done);
@@ -2958,6 +2972,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-measurement-scope": "engine-before-browser",
       "browser-redraw-reference-coverage": referenceEvidence,
       ...(candidate.nativeProof ? {"browser-redraw-native-proof":candidate.nativeProof} : {}),
+      ...(candidate.finalIdentity ? {"browser-redraw-final-identity":candidate.finalIdentity} : {}),
       ...(local ? {"browser-redraw-native-output":candidate.nativeOutput || "engine-copy"} : {}),
       ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
@@ -2989,7 +3004,7 @@ async function runGenerativeEdit(options = {}) {
     });
     if (nativeCompare?.blob) {
       addResult(nativeCompare.blob, label(chosen, `Yeniden üretim · ${chosen.rank}. aday · tam çözünürlük karşılaştırması`),
-        candidateScores({...chosen,nativeProof:nativeCompare.proof,nativeOutput:"verified-native"}), saveOptions);
+        candidateScores({...chosen,nativeProof:nativeCompare.proof,nativeOutput:"verified-native",finalIdentity:nativeCompare.finalIdentity}), saveOptions);
     }
     for (const index of deliveryOrder) {
       const candidate = ranked[index];
@@ -3000,6 +3015,7 @@ async function runGenerativeEdit(options = {}) {
     if (polish && decision.index !== null) {
       polishBlob = ranked[decision.index].blob;
       polishMeta = scaleDiagnostics(ranked[decision.index]);
+      delete polishMeta["browser-redraw-final-identity"]; // new pixels require a new measurement
     }
     showToast(options.recovery === true ? "Karşılaştırma adayları hazır; önceki sonuç seçili."
       : "Yeniden üretim hazır · " + (describeSimilarity(chosen.similarity, before, level) || "kimlik ölçülemedi") + (accessoryEvidence ? " · aksesuar tercihi otomatik doğrulanmadı." : "."));
@@ -3134,6 +3150,24 @@ async function verifyNativeRedraw(blob, original, plan) {
   } finally {
     if(loaded) URL.revokeObjectURL(loaded.url);
   }
+}
+
+async function verifyFinalNative(readEngine,jobPath,rank,candidate,final) {
+  try {
+    if (!crypto.subtle || final.size>25*1024*1024) return null;
+    const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await blob.arrayBuffer())),v=>v.toString(16).padStart(2,"0")).join("");
+    const [candidateSha256,finalHash]=await Promise.all([hash(candidate),hash(final)]);
+    const form=new FormData();
+    form.append("metadata",JSON.stringify({rank,candidateSha256}));
+    form.append("final",final,"final.png");
+    const response=await readEngine(jobPath+"/verify-final",{method:"POST",body:form,signal:AbortSignal.timeout(560000)});
+    if(!response.ok)return null;
+    const value=await response.json();
+    if(value.ok!==true||value.rank!==rank||value.candidate_sha256!==candidateSha256||value.final_sha256!==finalHash||value.scope!=="selected-single-face-png")return null;
+    if(value.status!=="passed"||!Number.isFinite(value.before)||!Number.isFinite(value.after)||
+        Math.abs(value.before)>1||Math.abs(value.after)>1||value.after<value.before)return null;
+    return "v1;status=passed;before="+value.before.toFixed(6)+";after="+value.after.toFixed(6);
+  } catch {return null;}
 }
 
 async function composeNativeRedraw(blob, plan, original) {

@@ -198,7 +198,10 @@ class PersistentIdentityScorer:
         where missing; an older worker gives all None: unmeasured)."""
         return self._call(centroid, probe_paths, faces=True, points=True)
 
-    def _call(self, centroid: list[float], probe_paths: list[Path], *, faces: bool, points: bool = False
+    def score_single_faces(self, centroid, probe_paths):
+        return self._call(centroid,probe_paths,faces=True,single_face=True)
+
+    def _call(self, centroid: list[float], probe_paths: list[Path], *, faces: bool, points: bool = False, single_face: bool = False
               ) -> tuple | None:
         if self.disabled or not centroid or not probe_paths:
             return None
@@ -214,11 +217,15 @@ class PersistentIdentityScorer:
                            "probes": [str(path) for path in probe_paths]}
                 if faces:
                     request["faces"] = True
+                if single_face:
+                    request["single_face"] = True
                 self._process.stdin.write(json.dumps(request) + "\n")
                 self._process.stdin.flush()
                 report = self._read_until(REPORT_PREFIX, self._clock() + self.call_timeout, request_id)
                 if report.get("ok") is not True:
                     raise RuntimeError(str(report.get("error") or "ArcFace ölçümü başarısız."))
+                if single_face and report.get("single_face") is not True:
+                    raise RuntimeError("Single-face verification not acknowledged.")
                 values = report.get("similarities")
                 if not isinstance(values, list) or len(values) != len(probe_paths):
                     raise RuntimeError("ArcFace sunucusu eksik sonuç döndürdü.")

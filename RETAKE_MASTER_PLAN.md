@@ -168,3 +168,7 @@ Salt okunur ön kontrol, özel vaka manifesti, eşleştirilmiş ve açıkça etk
 ### R90 — Firebase'den bağımsız yerel web
 
 HEAD Git nesnelerinden sabit, allowlist/ignore ve referans manifesti kontrollü localhost:4173 web sunumu. Host/Origin/cross-site koruması; çalışma ağacı özel dosyaları ve Git içeriği sunulmaz. Mevcut motor ayrı 8765; Firebase gerekmiyor, ilk MediaPipe kurulumu için ağ gerekebilir. Gerçek tarayıcı ve Windows testi açık.
+
+### R91 — seçili tek yüz ve exact PNG doğrulaması (deneysel)
+
+Yerel web ve eşleştirilmiş motor açık `RETAKE_FINAL_VERIFY=1` ile, yalnız local generative işte memory-only centroid/iş/aday kapsamı. Browser native PNG ve motor adayının SHA-256 bağlamı, aynı seçili crop, NMS sonrası tam bir yüz, konum/ölçek ve yeniden ArcFace; gerilemede native teslim reddi. Diğer yüzle çakışan crop ölçülmez. Normal varsayılan değişmez; JPEG/polish/klasik swap kapsam dışı, gerçek GPU ve tarayıcı A/B açık.

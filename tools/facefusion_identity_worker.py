@@ -220,6 +220,21 @@ def probe_with_models(models, centroid: list[float], probe_paths: list[Path],
     return similarities
 
 
+def probe_single_faces(models, centroid, probe_paths):
+    """Explicit one-face-only measurement, no largest-face fallback."""
+    values, boxes = [], []
+    for path in probe_paths:
+        found = []
+        try:
+            vector = embed_largest_face(models,path,require_single=True,box_out=found)
+            values.append(round(similarity_to_centroid(vector,centroid),6))
+            boxes.append(found[0] if found else None)
+        except (RuntimeError,ValueError,TypeError):
+            values.append(None)
+            boxes.append(None)
+    return values,boxes
+
+
 def probe(facefusion_dir: Path, centroid_file: Path, probe_paths: list[Path]) -> dict[str, object]:
     """Similarity of each probe image's largest face to the stored centroid."""
     centroid = json.loads(centroid_file.read_text(encoding="utf-8"))
@@ -274,7 +289,10 @@ def serve(facefusion_dir: Path, models=None, stdin=None, stdout=None) -> int:
                 break
             request_id = request.get("id") if isinstance(request, dict) else None
             centroid, probes = _valid_request(request)
-            if request.get("faces") is True:
+            if request.get("single_face") is True:
+                values,boxes=probe_single_faces(models,centroid,probes)
+                emit(REPORT_PREFIX,{"id":request_id,"ok":True,"single_face":True,"similarities":values,"faces":boxes})
+            elif request.get("faces") is True:
                 boxes: list = []
                 marks: list = []
                 values = probe_with_models(models, centroid, probes, faces=boxes, points=marks)

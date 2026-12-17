@@ -47,3 +47,5 @@ R77: R74/R75/R76 birlikte test edilir; ayrı dal yeşil sonuçları birleşik te
 R78: aday teslim sırası, tümü reddedilince boş teslim, karşılaştırma geçmişi koruma ve aday bazlı tanı (`r78-redraw-delivery.test.js`). GPU/gerçek tarayıcı doğrulaması açık.
 
 R79: sentetik RGBA farkı, izinli maske, korunan yüz, parça ofseti ve geçersiz rapor (r79-native-pixel-proof.test.js). Gerçek tarayıcı/telefon ve GPU A/B ayrı açık.
+
+R80: rank bazlı sayısal benchmark, eksik ölçüm ve geçersiz piksel kanıtı, vaka/kategori/derinlik izolasyonu (`test_r80_benchmark.py`).

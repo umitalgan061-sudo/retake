@@ -61,3 +61,5 @@ R84: ton onarımında yeni tam görüntü skoru, kırpım skoru gerilemesi, öl�
 R85: durgunluk yeni kazançla kesildiğinde durmama, minimum tur, açık izin, derinlik, yerel model ve çelişen metadata (`test_r85_early_recovery.py`, `r85-early-recovery.test.js`). Gerçek GPU süre ve kalite ayrı açık.
 
 R86: yerel hash kontrolü, hizalama, sahte ONNX çıktı sözleşmesi/etiket maskeleri, geçersiz geometri ve rapor (`test_r86_semantic_parser.py`, `r86-semantic-parser.test.js`). Gerçek kurulu ONNX model testi ayrı açık.
+
+R87: geçmiş kota engelinin kalması, başarılı deploy ile sıfırlanması, genel 429 ayrımı, canlı işaretçi yok/değişti durumunda prune reddi. Gerçek Firebase API testi ayrı açık.

@@ -79,6 +79,11 @@ jobs:
           else
             echo "matched=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check previous Hosting storage quota block
+        if: steps.current.outputs.current == 'true' && steps.live.outputs.matched == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/hosting_quota_guard.py
       - name: Validate deployment credential without exposing it
         if: steps.current.outputs.current == 'true' && steps.live.outputs.matched == 'false'
         env:

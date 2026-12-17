@@ -152,3 +152,7 @@ Mevcut deneysel yerel alternatif açıkken, Derin/Maksimum modda en az 12 doğru
 ### R86 — gerçek yerel semantik yüz maskesi adaptörü
 
 Kurulu FaceFusion BiSeNet dosyası ve yerel hash doğrulanır; 5 nokta ile FFHQ hizalama, CPU ONNX çıkarımı, belgelenmiş sınıflardan ayrı piksel maskeleri üretilir. `RETAKE_REDRAW_SEMANTIC_PARSE=1` deneysel; varsayılan kapalı, dosya indirme yok. Fotoğraf/aday başına gözlük etiketli piksel sayısı raporlanır, kalıntı yokluğu/onarıldı kanıtı değildir. Saç/sakal/şapka sözleşmesi ve bölgesel üretim açık. Gerçek ağırlıkla GPU/CPU PC doğrulaması bekliyor.
+
+### R87 — ücretsiz Hosting güvenliği
+
+Otomatik yayın öncesi GitHub yayın geçmişinden doğrulanmış Hosting storage 429 engeli kontrol edilir; açık manuel yeşil-main dispatch veya başarılı gerçek deploy ile tekrar denenir. Ham yayın seti boyutu raporlanır (proje kota kullanımının ölçümü değildir). Prune canlı finalized sürüm yoksa durur, her kalıcı silmeden önce canlı işaretçiyi tekrar okur. Kendi kendine silme/Blaze yok. 17 Aralık kota engeli çözülmedi; kullanıcı yetkili depolama raporu ve açık silme onayı gerekir.

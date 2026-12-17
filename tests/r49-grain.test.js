@@ -37,7 +37,7 @@ test("the automatic redraw draws six candidates, and the release is r49", async 
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
   assert.equal(AUTO_REDRAW_CANDIDATES, 6);
   assert.match(app, /const candidates = Math\.min\(AUTO_REDRAW_CANDIDATES, Number\(info\?\.max_candidates\) \|\| AUTO_REDRAW_CANDIDATES\);/);
-  assert.match(app, /runGenerativeEdit\(\{ automatic, provider: "local", polish: true, fallbackToSwap: true, route, candidates \}\)/);
+  assert.match(app, /runGenerativeEdit\(\{ automatic, provider: "local", polish: true, fallbackToSwap: !hasAccessoryPreference\(accessories\), route, candidates, accessories \}\)/);
   assert.match(app, /const candidates = Number\.isInteger\(options\.candidates\) && options\.candidates >= 1\s+\? options\.candidates : Number\(elements\.generativeCandidates\.value\);/);
   assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r\d+$/);
   assert.match(sw, /const SHELL_CACHE = "retake-shell-v\d+";/);

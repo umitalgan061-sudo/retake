@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r113";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r114";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v108";
+export const WEB_SHELL_VERSION = "retake-shell-v109";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -491,6 +491,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   else if (searchStop === "search-budget") lines.push("Arama: yeni tur başlatma süresi doldu.");
   else if (searchStop === "grid-or-budget") lines.push("Arama: varyasyon listesi veya süre bütçesi tamamlandı.");
   if (headers["x-retake-identity-sufficient"] === "no") lines.push("Kimlik: seçilen aday arama hedefinin altında kaldı.");
+  const identityLimit = describeIdentityLimit(headers["x-retake-identity-limit"]);
+  if (identityLimit) lines.push(identityLimit);
   const inputIdentity = describeInputIdentity(headers["x-retake-input-identity"], headers["x-retake-similarity-before"],
     headers["x-retake-identity-photo-level"]);
   if (inputIdentity) lines.push(inputIdentity);
@@ -1660,6 +1662,37 @@ export function describeRealismCrash(value) {
   return "Gerçekçilik süreci çökmesi: " + count + " kez, son neden: " + label + code + "." + memory + retry;
 }
 
+
+// R112: which measurable conditions limit the identity score of the result.
+// Each is an engine estimate from numbers it already has; nothing changes.
+const IDENTITY_LIMIT_TEXT = {
+  "original-higher": "orijinal fotoğraftaki yüz sonuçtan daha yüksek puan alıyor; takas kimlik kaybettiriyor",
+  "pose-gap": "referans fotoğraflarından hiçbiri bu baş açısına yakın değil",
+  "small-face": "yüz kırpımda küçük, takas modeli yüzü büyüterek işliyor",
+  "pool-flat": "farklı referans grupları aynı sonucu verdi, referans seçimi burada fark yaratmıyor",
+  "at-reference-level": "sonuç zaten kendi fotoğraflarının birbirine benzediği düzeyde"
+};
+export function describeIdentityLimit(value) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;")) return "";
+  if (text === "v1;status=unmeasured") return "Kimliği sınırlayan etkenler: ölçülemedi.";
+  const fields = Object.fromEntries(text.slice(3).split(";").map(part => part.split("=")));
+  const cos = key => /^-?[01]\.\d{4}$/.test(fields[key] || "") ? Number(fields[key]) : null;
+  const achieved = cos("achieved");
+  if (achieved === null) return "";
+  const limits = String(fields.limits || "").split(",").filter(name => IDENTITY_LIMIT_TEXT[name]);
+  const fmt = v => v.toFixed(3).replace(".", ",");
+  let line = "Kimliği sınırlayan etkenler (motor tahmini): ";
+  line += limits.length ? limits.map(name => IDENTITY_LIMIT_TEXT[name]).join("; ") : "ölçülen etkenlerde belirgin bir sınır görülmedi";
+  const facts = [];
+  const before = cos("before");
+  if (before !== null) facts.push("orijinal " + fmt(before) + ", sonuç " + fmt(achieved));
+  if (fields.pose === "unmeasured") facts.push("baş açısı karşılaştırması ölçülmedi");
+  else if (/^\d+$/.test(fields.pose_close || "")) facts.push("yakın açılı referans " + fields.pose_close);
+  if (/^\d+$/.test(fields.pools || "") && Number(fields.pools) >= 2 && /^\d\.\d{3}$/.test(fields.pool_spread || ""))
+    facts.push(fields.pools + " referans grubu arasında fark " + fields.pool_spread.replace(".", ","));
+  return line + (facts.length ? " (" + facts.join(", ") + ")" : "") + ". ArcFace kosinüsü yüzde benzerlik değildir.";
+}
 
 // R111: each realism finalist starts a fresh worker that loads the diffusion
 // models again. The engine reports the worker's own load and render seconds;

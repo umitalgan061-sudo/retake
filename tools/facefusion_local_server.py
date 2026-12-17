@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .identity_limits import identity_limit_header
     from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header
     from .finishing_search import finishing_variants, select_measured_finish
     from .photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header
@@ -70,6 +71,7 @@ try:
         input_matched_identity_met
     )
 except ImportError:
+    from identity_limits import identity_limit_header
     from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header
     from finishing_search import finishing_variants, select_measured_finish
     from photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header
@@ -197,7 +199,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r113"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r114"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -2045,6 +2047,7 @@ def process_swap(
         identity_source_paths = weighted_identity_paths
         identity_source = identity_output
         identity_pool = "all-25"
+        identity_pool_scores: dict[str, float | None] = {}
         if centroid and len(source_plans) > 1:
             candidates: list[tuple[str, Path, list[Path], str]] = [
                 ("all-25", identity_output, weighted_identity_paths, identity_boost)
@@ -2062,6 +2065,7 @@ def process_swap(
             if len(candidates) > 1:
                 candidate_scores = measure_identity([path for _, path, _, _ in candidates])
                 best_index = choose_identity_pool(candidate_scores, variation)
+                identity_pool_scores = {entry[0]: value for entry, value in zip(candidates, candidate_scores)}
                 identity_pool, identity_source, identity_source_paths, identity_boost = candidates[best_index]
                 print(
                     "Kaynak havuzu karşılaştırması: "
@@ -3523,6 +3527,12 @@ def process_swap(
             "X-Retake-Reinforce-Guard": reinforce_guard,
             "X-Retake-Identity-Selection": selected_identity,
             "X-Retake-Identity-Source": identity_pool,
+            # R112: what limits this score (report only, estimate).
+            "X-Retake-Identity-Limit": identity_limit_header(
+                result_similarity, before_similarity,
+                sufficiency_from_level(identity_report.get("photo_level_similarity")),
+                identity_pool_scores, metadata.get("poseDistances"), outlier_indices,
+                metadata["faceBounds"]["width"])[:200],
             "X-Retake-Identity-Model": identity_model,
             "X-Retake-Texture-Source": chosen_texture,
             "X-Retake-Compositing": "preblended",
@@ -5085,7 +5095,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "

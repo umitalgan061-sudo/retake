@@ -324,6 +324,26 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R112 — kimliği sınırlayan etkenlerin teşhisi (yalnız rapor)
+
+**Neden:** programın kimlik maddesi (§6). Kar fotoğrafında kimlik 0,718'de kaldı, hedef 0,873'tü;
+aynı işlemi tekrarlamak sınırı aşmıyor. Önce sınırın nerede olduğunu bilmek gerekiyor.
+
+**Denetim:** dinamik referans seçimi zaten var: `plan_identity_source_sets` tümü, güvenilir,
+uzlaşı ve poz eşleşmeli havuzlar kuruyor; `portrait-4` yakın açılı dört referansı ekliyor;
+gerçek çıktı ArcFace ile ölçülerek havuz seçiliyor. Eksik olan, neden yükselmediğinin raporu.
+
+**Yapılan:**
+- `tools/identity_limits.py`: sonucun puanı, orijinal fotoğrafın puanı, kişinin kendi fotoğraf
+  düzeyi, havuz puanları, aykırı referanslar hariç poz mesafeleri ve kırpımdaki yüz genişliğinden
+  beş sınır çıkarılır: orijinal daha yüksek (≥0,03), yakın açılı referans yok (≤0,18 mesafede
+  hiç yok), küçük yüz (<112 px), havuzlar aynı (≥3 havuz, fark <0,01), kişinin kendi düzeyinde.
+- Başlık `X-Retake-Identity-Limit` (`est=1`); web raporu ve R105 laboratuvarı Türkçe okur.
+  Seçim mantığı değişmedi. Revizyon r114, kabuk v109.
+
+**Ölçülmedi:** eşikler gerçek fotoğraflarda doğrulanmadı. Laboratuvarın Kar ve Scooter
+senaryoları sınırın poz mu, referans mı, takas modeli mi olduğunu gösterecek.
+
 ## R111 — gerçekçilik sürecinin model yeniden yükleme süresi (yalnız rapor)
 
 **Neden:** programın işçi dayanıklılığı maddesi (§12) ve GPU kullanımının düşük kalması (§4).

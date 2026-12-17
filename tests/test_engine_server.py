@@ -748,6 +748,8 @@ class CachedPipelineTest(unittest.TestCase):
         }
         headers = self.run_swap(0, [])
         self.assertEqual(headers["X-Retake-Identity-Source"], "consensus")
+        # R112: the pool scores reach the identity-limit report.
+        self.assertIn("pool_best=consensus;pool_spread=0.120", headers["X-Retake-Identity-Limit"])
         self.assertIn(("hyperswap_1b_256", 25), self.source_sizes)
         self.assertIn(("hyperswap_1b_256", 12), self.source_sizes)
         self.assertEqual(headers["X-Retake-Compositing"], "preblended")

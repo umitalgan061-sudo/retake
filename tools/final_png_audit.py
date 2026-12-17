@@ -140,7 +140,7 @@ def identity_measure(facefusion_dir, root, references, final, face, protected):
     """Existing local ArcFace backend; selected crop must contain exactly one face."""
     with tempfile.TemporaryDirectory(prefix="retake-audit-",dir=root) as tmp:
         folder=Path(tmp)
-        models=worker.load_models(facefusion_dir)
+        models=worker.load_models(facefusion_dir,precheck=False)
         vectors=[]
         for i,raw in enumerate(references):
             p=folder/("reference-%02d.png"%i)
@@ -184,13 +184,18 @@ def main(argv=None):
         if not args.engine_stopped or not engine_stopped():
             raise ValueError("stop engine first")
         cfg=json.loads((Path.home()/".retake"/"background-config.json").read_text(encoding="utf-8-sig"))
-        folder=Path(cfg["facefusion_dir"])
+        folder=Path(cfg["facefusion_dir"]).resolve(strict=True)
         if any(v!="verified" for v in lab.model_integrity(folder).values()):
             raise ValueError("local model integrity failed")
         # Suppress worker stdout/stderr, which may contain paths. Temporary
         # images and all vectors are private, never written into the report.
         with open(os.devnull,"w") as sink,contextlib.redirect_stdout(sink),contextlib.redirect_stderr(sink):
-            report.update(identity_measure(folder,root,refs,final,face,protected))
+            original_cwd=Path.cwd()
+            try:
+                os.chdir(folder)
+                report.update(identity_measure(folder,root,refs,final,face,protected))
+            finally:
+                os.chdir(original_cwd)
         report["identity_status"]="measured" if report["selected_cosine"] is not None else "unmeasured"
         report["model"]="arcface_w600k_r50"
         report["repository_revision"]=lab.source_tag(lab.ROOT/"tools"/"facefusion_local_server.py",r'QUALITY_PIPELINE_REVISION = "([^"]+)"')

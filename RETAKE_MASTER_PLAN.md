@@ -189,3 +189,6 @@ R27 ağız onarımı, açıklığı içeren ağız bölgesini korele ettiği iç
 
 ### R101 — RAM baskısının kaynağı (yalnız rapor)
 17 Aralık kar fotoğrafı işinde sistem RAM'i %99,5'e çıktı, GPU ortalama %15 kullanıldı; rapor RAM'i kimin doldurduğunu söylemiyordu. Motor süreci ve alt süreçlerinin yerleşik belleği, sistem RAM tepesindeki payı, %95 üstü örnek payı ve Windows bellek taahhüdü `X-Retake-Resources` ile raporlanır. Karar değişmez; gerçek işte ölçülmedi.
+
+### R102 — uyarlamalı tur bütçesi (gölge + deneysel bayrak)
+Kar fotoğrafında kimlik 8. turda durdu, 16 tur ≈ 19 dk boşa gitti. Her turun süresi, kimliği ve korunan adayın kimlik/doğallığı izlenir; çok ölçütlü kural (kimlik +0,005 veya aynı kimlikte +3 doğallık) max'te 8, deep'te 6 turdan sonra 6/4 tur kazanımsızlıkta durur. Gölge başlık kazanılacak süreyi ve sonraki turların gerçek katkısını ölçer; çevrimdışı simülatör kopyalanan raporlarda çalışır. Kesme yalnız `RETAKE_ADAPTIVE_ROUNDS=1` ile. Gerçek işte ölçülmedi.

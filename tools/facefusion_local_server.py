@@ -49,6 +49,7 @@ try:
     from .job_telemetry import StageClock, ResourceSampler, gpu_snapshot
     from .realism_crash import record_crash, crash_header
     from .job_telemetry import system_memory
+    from .adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from .neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from .portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -94,6 +95,7 @@ except ImportError:
     from job_telemetry import StageClock, ResourceSampler, gpu_snapshot
     from realism_crash import record_crash, crash_header
     from job_telemetry import system_memory
+    from adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -189,7 +191,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r101"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r102"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3829,6 +3831,21 @@ def run_ultra_search(
     local_attempted = set()
     stale_rounds = 0
     search_stop = "grid-complete"
+    # R102: per-round trace for the adaptive round budget (shadow unless the
+    # user's RETAKE_ADAPTIVE_ROUNDS=1 opts in). Best candidate always kept.
+    round_trace: list[AdaptiveRound] = []
+    adaptive_active = os.environ.get("RETAKE_ADAPTIVE_ROUNDS") == "1"
+
+    def trace_round(variation: int, seconds: float, identity: float | None) -> None:
+        if len(round_trace) >= 64:
+            return
+        try:
+            best_id = verified_candidate_score(best_headers) if best_headers is not None else None
+            best_nat = naturalness_from_headers(best_headers) if best_headers is not None else None
+        except Exception:
+            best_id, best_nat = None, None
+        round_trace.append(AdaptiveRound(variation, float(seconds), identity, best_id, best_nat,
+                                         peak_identity if round_scores else None))
     unverified: dict[str, int] = {}
 
     def count_unverified(reason: str) -> None:
@@ -3869,6 +3886,7 @@ def run_ultra_search(
             )
         except Exception as error:
             timing["search"].append(clock() - round_started)
+            trace_round(variation, timing["search"][-1], None)
             errors.append(error)
             count_unverified(getattr(error, "reason", "") if isinstance(error, NoOpSwapError) else type(error).__name__)
             print(f"[Ultra] Aday atlandı: {error}", flush=True)
@@ -3879,6 +3897,7 @@ def run_ultra_search(
         announce_input_match()
         identity = verified_candidate_score(headers)
         if identity is None:
+            trace_round(variation, timing["search"][-1], None)
             count_unverified("detail-failed" if headers.get("X-Retake-Detail-Gate") not in (None, *DETAIL_GATE_OK)
                              else "unmeasured")
             print('[Ultra] Adayın kimlik ölçümü geçersiz; doğrulanmış tur sayılmadı.', flush=True)
@@ -3903,6 +3922,12 @@ def run_ultra_search(
         if collect_finalists:
             finalists = retain_judge_finalists(finalists, (image, headers, round_number), peak_identity)
         stale_rounds = stale_rounds + 1 if best_spec == previous_spec and peak_identity <= previous_peak + .001 else 0
+        trace_round(variation, timing["search"][-1], identity)
+        if adaptive_active and best_headers is not None and adaptive_rounds_stop(round_trace, depth.name):
+            search_stop = "adaptive-plateau"
+            print("[Ultra] Uyarlamalı tur bütçesi (deneysel): son turlar kimlik ve doğallıkta anlamlı kazanım "
+                  "getirmedi; en iyi aday korunarak kalan grid turları atlandı.", flush=True)
+            break
         if best_headers is not None and experimental_low_identity_stop(
                 round_scores.values(), best_headers, depth.name, stale_rounds,
                 consent=metadata.get("adaptiveRecovery") is True and not any(metadata.get(k) for k in
@@ -4410,6 +4435,9 @@ def run_ultra_search(
         "X-Retake-Ultra-Attempted": str(attempted),
         "X-Retake-Ultra-Search-Stop": search_stop,
         "X-Retake-Ultra-Plateau-Shadow": low_identity_plateau_header(round_scores.values(), best_headers),
+        "X-Retake-Ultra-Round-Trace": adaptive_trace_header(round_trace)[:1400],
+        "X-Retake-Adaptive-Rounds": adaptive_decision_header(round_trace, depth.name,
+                                                             active=search_stop == "adaptive-plateau")[:240],
         "X-Retake-Ultra-Peak-Identity": str(max(peak_identity, score_from_headers(best_headers))),
         "X-Retake-Ultra-Peak-Loss": f"{max(0.0, peak_identity-score_from_headers(best_headers)):.4f}",
         "X-Retake-Ultra-Peak-Guard": "max-bounded" if depth.name == "max" else "legacy",
@@ -4535,7 +4563,7 @@ def job_telemetry_headers(clock: Any, sampler: Any, server: Any = None) -> dict[
     headers: dict[str, str] = {}
     try:
         sampler.stop()
-        headers["X-Retake-Resources"] = sampler.header()[:400]
+        headers["X-Retake-Resources"] = sampler.header()[:560]
     except Exception as error:
         headers["X-Retake-Resources"] = f"v1;status=error:{type(error).__name__}"[:80]
     try:
@@ -4966,7 +4994,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "

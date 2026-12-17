@@ -310,7 +310,8 @@ def paired_delta(first,second):
         if any(type(v) not in (int,float) or not math.isfinite(v) for v in (a,b)): return None
         return round(b-a,6)
     return {"variant":variant["variant"],"attempt":base["attempt"],"cosine_delta":delta("cosine"),
-            "seconds_delta":delta("seconds"),"semantic_glasses_fraction_delta":delta("semantic_glasses_fraction"),
+            "seconds_delta":delta("seconds"),"grain_repair_gain":[base.get("grain_gain"),variant.get("grain_gain")],
+            "grain_repair_status":[base.get("grain_repair"),variant.get("grain_repair")],"semantic_glasses_fraction_delta":delta("semantic_glasses_fraction"),
             "outside_evidence":[base.get("outside_evidence"),variant.get("outside_evidence")],
             "scope":"motor-only","decision":"none"}
 

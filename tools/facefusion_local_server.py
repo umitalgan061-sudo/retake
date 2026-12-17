@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r86"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r88"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -892,6 +892,9 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
     instruction = metadata.get("instruction", "")
     if not isinstance(instruction, str) or len(instruction) > 2 * generative.MAX_INSTRUCTION:
         raise ValueError("Ek istek metni geçersiz.")
+    eyewear_remove = metadata.get("eyewearRemove", False)
+    if type(eyewear_remove) is not bool or (eyewear_remove and provider != "local"):
+        raise ValueError("Gözlük onarımı tercihi yalnızca yerel sağlayıcıda true/false olabilir.")
     # R50: the how-many-th redraw of this photo (new seeds each time).
     attempt = metadata.get("attempt", 0)
     if type(attempt) is not int or not 0 <= attempt <= 999:
@@ -912,7 +915,7 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
     return {"target": targets[0], "references": references, "generative_references": sources,
             "provider": provider, "candidates": candidates, "imageSize": size,
             "instruction": generative.clean_instruction(instruction), "faceBounds": face, "targetSize": target_size,
-            "attempt": attempt,
+            "attempt": attempt, "eyewearRemove": eyewear_remove,
             # R62: other people's faces (browser detections); invalid entries are dropped, never raised.
             "protectFaces": generative.clean_face_boxes(metadata.get("protectFaces"), target_size["width"],
                                                         target_size["height"])}
@@ -4527,18 +4530,22 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
             return score_identity(facefusion_dir, centroid, paths)
 
         semantic_options = {}
-        if config.provider == "local" and os.environ.get("RETAKE_REDRAW_SEMANTIC_PARSE") == "1":
+        repair_eyewear = (config.provider == "local" and request.get("eyewearRemove") is True
+                          and os.environ.get("RETAKE_REDRAW_EYEWEAR_REPAIR") == "1")
+        if config.provider == "local" and (repair_eyewear or os.environ.get("RETAKE_REDRAW_SEMANTIC_PARSE") == "1"):
             # Lazy: load only after FLUX releases its worker and face geometry exists.
             try:
-                from .semantic_head_parser import make_parser
+                from .semantic_head_parser import make_parser, coverage
             except ImportError:
-                from semantic_head_parser import make_parser
+                from semantic_head_parser import make_parser, coverage
             parser_state = []
             def parse_semantic(image, points):
                 if not parser_state:
-                    parser_state.append(make_parser(facefusion_dir))
+                    parser_state.append(make_parser(facefusion_dir, masks=True))
                 return parser_state[0](image,points) if parser_state[0] is not None else None
-            semantic_options["semantic_parser"] = parse_semantic
+            semantic_options["semantic_parser"] = lambda image,points: coverage(parse_semantic(image,points))
+            if repair_eyewear:
+                semantic_options["repair_parser"] = parse_semantic
         with tempfile.TemporaryDirectory(prefix="retake-generative-") as temp_name:
             outcome = generative.generate_and_verify(
                 request, config=config, temp_dir=Path(temp_name), verify_references=verify,
@@ -4907,7 +4914,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

@@ -91,7 +91,7 @@ def coverage(result):
     m=result["regions"]
     return tuple(int(v.sum()) for v in (result["valid"],m["glasses"],m["skin"],m["left-eye"]|m["right-eye"]))
 
-def make_parser(facefusion_dir):
+def make_parser(facefusion_dir, *, masks=False):
     """One lazy CPU session per job, no GPU residency or download."""
     model=checked_model(facefusion_dir)
     if model is None:
@@ -102,6 +102,8 @@ def make_parser(facefusion_dir):
         opts.intra_op_num_threads=2
         opts.inter_op_num_threads=1
         session=ort.InferenceSession(str(model),sess_options=opts,providers=["CPUExecutionProvider"])
+        if masks:
+            return lambda image,points:semantic_masks(image,points,session)
         return lambda image,points:coverage(semantic_masks(image,points,session))
     except Exception:
         return None
@@ -110,3 +112,83 @@ def semantic_header(photo,candidates):
     def fmt(v):
         return "na" if v is None else ",".join(str(x) for x in v)
     return "v1;photo="+fmt(photo)+"".join(f";{i}:{fmt(v)}" for i,v in enumerate(candidates[:6],1))
+
+
+def project_region(result, names, size):
+    """Nearest-neighbor inverse affine; only measured valid aligned pixels.
+    Returned boolean mask is in the same coordinates as the parser input.
+    Unknown class/geometry or oversized output abstains, never guesses.
+    """
+    import cv2
+    import numpy as np
+    try:
+        w,h=size
+        if (type(w) is not int or type(h) is not int or not 1<=w<=4096 or
+                not 1<=h<=4096 or w*h>16_000_000 or not names):
+            return None
+        affine=np.asarray(result["affine"],dtype=np.float64)
+        valid=np.asarray(result["valid"])
+        if affine.shape!=(2,3) or not np.isfinite(affine).all() or abs(np.linalg.det(affine[:,:2]))<1e-8 or valid.shape!=(EDGE,EDGE):
+            return None
+        union=np.zeros((EDGE,EDGE),bool)
+        for name in names:
+            mask=np.asarray(result["regions"][name])
+            if name not in REGIONS or mask.shape!=union.shape:
+                return None
+            union|=mask.astype(bool)
+        inverse=cv2.invertAffineTransform(affine)
+        return cv2.warpAffine((union&valid.astype(bool)).astype(np.uint8),inverse,(w,h),
+                              flags=cv2.INTER_NEAREST,borderMode=cv2.BORDER_CONSTANT)>0
+    except (KeyError,TypeError,ValueError,cv2.error):
+        return None
+
+
+def donor_glasses_patch(image, donor, target_semantic, donor_semantic):
+    """Experimental conservative pixel proposal, not inpainting.
+    Copy only glasses-labelled target pixels from a pose-aligned alternative
+    of the same person. Never overwrite target eye/eyebrow labels. No new
+    model or inferred hidden anatomy. Final identity and region checks required.
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+    try:
+        if image.size!=donor.size:
+            return None
+        w,h=image.size
+        allowed=project_region(target_semantic,["glasses"],(w,h))
+        protected=project_region(target_semantic,["left-eye","right-eye","left-eyebrow","right-eyebrow"],(w,h))
+        if allowed is None or protected is None:
+            return None
+        allowed &= ~protected
+        count=int(allowed.sum())
+        if count<12 or count>min(w*h*.08,20000):
+            return None
+        # Every donor pixel must have an independently measured suitable
+        # label; never paste donor glasses, hair, background or unknown labels.
+        source=np.asarray(donor_semantic["affine"],np.float64)
+        target=np.asarray(target_semantic["affine"],np.float64)
+        matrix=cv2.invertAffineTransform(target) @ np.vstack([source,[0,0,1]])
+        if not np.isfinite(matrix).all():
+            return None
+        scales=np.linalg.svd(matrix[:,:2],compute_uv=False)
+        if scales.min()<.85 or scales.max()>1.15:
+            return None
+        eligible=project_region(donor_semantic,["skin","left-eye","right-eye","nose"],(w,h))
+        glasses=project_region(donor_semantic,["glasses"],(w,h))
+        if eligible is None or glasses is None:
+            return None
+        safe=cv2.warpAffine((eligible&~glasses).astype(np.uint8),matrix,(w,h),flags=cv2.INTER_NEAREST)>0
+        if not safe[allowed].all():
+            return None
+        pixels=np.asarray(image.convert("RGB"))
+        warped=cv2.warpAffine(np.asarray(donor.convert("RGB")),matrix,(w,h),flags=cv2.INTER_LINEAR)
+        # Feather inwards only. No changes outside the binary permission mask.
+        alpha=np.minimum(cv2.distanceTransform(allowed.astype(np.uint8),cv2.DIST_L2,3)/2.,1.)
+        mixed=np.rint(pixels*(1-alpha[:,:,None])+warped*alpha[:,:,None]).clip(0,255).astype(np.uint8)
+        changed=np.any(mixed!=pixels,axis=2)
+        if not changed.any() or (changed&~allowed).any():
+            return None
+        return Image.fromarray(mixed),allowed
+    except (KeyError,TypeError,ValueError,cv2.error,np.linalg.LinAlgError):
+        return None

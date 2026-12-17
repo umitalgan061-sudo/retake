@@ -156,3 +156,7 @@ Kurulu FaceFusion BiSeNet dosyası ve yerel hash doğrulanır; 5 nokta ile FFHQ 
 ### R87 — ücretsiz Hosting güvenliği
 
 Otomatik yayın öncesi GitHub yayın geçmişinden doğrulanmış Hosting storage 429 engeli kontrol edilir; açık manuel yeşil-main dispatch veya başarılı gerçek deploy ile tekrar denenir. Ham yayın seti boyutu raporlanır (proje kota kullanımının ölçümü değildir). Prune canlı finalized sürüm yoksa durur, her kalıcı silmeden önce canlı işaretçiyi tekrar okur. Kendi kendine silme/Blaze yok. 17 Aralık kota engeli çözülmedi; kullanıcı yetkili depolama raporu ve açık silme onayı gerekir.
+
+### R88 — semantik maskeden sınırlı piksel onarımı
+
+Yerel BiSeNet maskesi ters affine ile kırpım koordinatına taşınır. Açık gözlük kaldır tercihi ve `RETAKE_REDRAW_EYEWEAR_REPAIR=1` birlikte varsa, aynı işteki ikinci uygun adaydan ölçülü gözlük maskesine en fazla bir piksel aktarım önerisi. Donör uygun semantik sınıfta olmalı, hedef göz/kaş etiketine dokunulmaz, maskenin dışı ve diğer kişiler korunur. Yeniden tam ve seçili yüz kimliği, baş ölçeği, poz, semantik alan ve koyu çizgi kazanımı aranır; reddedilirse eski aday. Bu inpainting değildir, tüm gözlük sapı/gölge temizliği garantisi yok; gerçek ONNX/GPU A/B gerekli, varsayılan kapalı.

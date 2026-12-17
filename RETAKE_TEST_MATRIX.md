@@ -63,3 +63,5 @@ R85: durgunluk yeni kazançla kesildiğinde durmama, minimum tur, açık izin, d
 R86: yerel hash kontrolü, hizalama, sahte ONNX çıktı sözleşmesi/etiket maskeleri, geçersiz geometri ve rapor (`test_r86_semantic_parser.py`, `r86-semantic-parser.test.js`). Gerçek kurulu ONNX model testi ayrı açık.
 
 R87: geçmiş kota engelinin kalması, başarılı deploy ile sıfırlanması, genel 429 ayrımı, canlı işaretçi yok/değişti durumunda prune reddi. Gerçek Firebase API testi ayrı açık.
+
+R88: ters affine, semantik maskenin dışına piksel aktarılmaması, göz/kaş koruma, donör gözlük veya bilinmeyen etiket reddi, rapor. Gerçek model ve kullanıcı A/B ayrı.

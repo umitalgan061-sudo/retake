@@ -47,6 +47,7 @@ try:
     from .retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from .image_intelligence import analyze_target
     from .job_telemetry import StageClock, ResourceSampler, gpu_snapshot
+    from .memory_budget import MemoryBudget, activate as activate_memory_budget, checkpoint as memory_checkpoint
     from .realism_crash import record_crash, crash_header
     from .job_telemetry import system_memory
     from .adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
@@ -94,6 +95,7 @@ except ImportError:
     from retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from image_intelligence import analyze_target
     from job_telemetry import StageClock, ResourceSampler, gpu_snapshot
+    from memory_budget import MemoryBudget, activate as activate_memory_budget, checkpoint as memory_checkpoint
     from realism_crash import record_crash, crash_header
     from job_telemetry import system_memory
     from adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
@@ -193,7 +195,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r106"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r107"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -982,6 +984,7 @@ def run_facefusion(
         "--output-image-quality", "100",
         "--log-level", "info"
     ]
+    memory_checkpoint("facefusion")  # R104: shadow unless RETAKE_MEMORY_GUARD=1
     completed = subprocess.run(
         command,
         cwd=str(facefusion_dir),
@@ -1070,6 +1073,7 @@ def run_face_enhancer(
         "--output-image-quality", "100",
         "--log-level", "info"
     ]
+    memory_checkpoint("enhancer")
     completed = subprocess.run(
         command, cwd=str(facefusion_dir), capture_output=True, text=True,
         encoding="utf-8", errors="replace", timeout=None, check=False, **subprocess_options()
@@ -1419,6 +1423,7 @@ def run_realism(
     output_dir = temp_dir / "realism"
     # Diffusion needs the GPU memory the ArcFace server holds.
     release_identity_scorer()
+    memory_checkpoint("realism")
     try:
         completed = subprocess.run(
             command, cwd=str(worker.parent), capture_output=True, text=True,
@@ -4559,10 +4564,16 @@ def measure_redraw_faces(centroid: list[float], paths: list[Path]) -> Any:
     return scorer.score_with_faces(centroid, paths)
 
 
-def job_telemetry_headers(clock: Any, sampler: Any, server: Any = None) -> dict[str, str]:
+def job_telemetry_headers(clock: Any, sampler: Any, server: Any = None, budget: Any = None) -> dict[str, str]:
     """R56: report-only stage timing and device resources. Never fails a job.
-    R57: the last finished job's values are kept for /health (no personal data)."""
+    R57: the last finished job's values are kept for /health (no personal data).
+    R104: the memory budget's checkpoints (shadow unless the guard flag is on)."""
     headers: dict[str, str] = {}
+    if budget is not None:
+        try:
+            headers["X-Retake-Memory-Budget"] = budget.header()[:400]
+        except Exception as error:
+            headers["X-Retake-Memory-Budget"] = f"v1;status=error:{type(error).__name__}"[:80]
     try:
         sampler.stop()
         headers["X-Retake-Resources"] = sampler.header()[:560]
@@ -4592,6 +4603,8 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
     """R41: worker thread for /api/generate (owns INFERENCE_LOCK)."""
     clock = StageClock(queued=time.time() - float(job.get("created") or time.time()))
     sampler = ResourceSampler(stage=lambda: clock.current).start()
+    budget = MemoryBudget()  # R104: shadow by default
+    activate_memory_budget(budget)
 
     def progress(step: int, text: str) -> None:
         job["step"] = min(step, job["total"] - 1)
@@ -4653,7 +4666,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         headers["X-Retake-Quality-Revision"] = QUALITY_PIPELINE_REVISION
         headers["X-Retake-Identity-Model"] = IDENTITY_VERIFIER_MODEL
         headers["X-Retake-Finished-At"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        headers.update(job_telemetry_headers(clock, sampler, server))
+        headers.update(job_telemetry_headers(clock, sampler, server, budget))
         remember_redraw_evidence(server, "delivered", headers)
         job["result"] = outcome.image
         job["headers"] = headers
@@ -4674,6 +4687,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
     finally:
         request = None
         sampler.stop()
+        activate_memory_budget(None)
         try:
             job["stage"] = "Yeniden üretim · kaynaklar temizleniyor" if terminal_status != "done" else job["stage"]
             cleanup_after_job(server)
@@ -4721,6 +4735,8 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     # R56 (Package B, report only): where the time went and the device memory peak.
     clock = StageClock(queued=time.time() - float(job.get("created") or time.time()))
     sampler = ResourceSampler(stage=lambda: clock.current).start()
+    budget = MemoryBudget()  # R104: shadow by default
+    activate_memory_budget(budget)
     done_stage = "Referans portresi · işlem tamamlandı" if direct else "Ultra · en iyi sonuç seçildi"
 
     def hold(remaining: float) -> None:
@@ -4831,7 +4847,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["result"] = result
         # R40: when the result was produced, so a report generated later (a
         # recovered result after an engine update) can say how old it is.
-        job["headers"] = {**headers, **photo_headers, **job_telemetry_headers(clock, sampler, server),
+        job["headers"] = {**headers, **photo_headers, **job_telemetry_headers(clock, sampler, server, budget),
                           "X-Retake-Finished-At": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         job["step"] = job["total"]
         job["minimum_remaining_seconds"] = 0.0
@@ -4847,6 +4863,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         # are already terminated by subprocess.run; their CUDA contexts exit.
         parsed = None
         sampler.stop()
+        activate_memory_budget(None)
         try:
             job["stage"] = "Ultra · işlem sonrası kaynaklar temizleniyor"
             cleanup_after_job(server)
@@ -5010,7 +5027,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Memory-Budget, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

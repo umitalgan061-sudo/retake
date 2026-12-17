@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r106";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r107";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v101";
+export const WEB_SHELL_VERSION = "retake-shell-v102";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -543,6 +543,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (resources) lines.push(resources);
   const stageResources = describeStageResources(headers["x-retake-stage-resources"]);
   if (stageResources) lines.push(stageResources);
+  const memoryBudget = describeMemoryBudget(headers["x-retake-memory-budget"]);
+  if (memoryBudget) lines.push(memoryBudget);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -1143,6 +1145,37 @@ export function describeStageResources(value) {
   return `Aşamalara göre kaynak (motor ölçümü; darboğaz bir tahmindir): ${shown.join(" · ")}.`
     + (idle !== null && idle <= 100 ? ` İş boyunca GPU örneklerinin %${idle}'i %20 kullanımın altında.` : "")
     + " CPU bütün çekirdeklerin ortalamasıdır; tek çekirdeğe bağlı bir yavaşlık düşük görünebilir.";
+}
+
+const MEMORY_STEP_NAMES = { facefusion: "FaceFusion", enhancer: "yüz iyileştirme", realism: "fotogerçekçilik", step: "diğer" };
+
+/** R104: memory checkpoints before heavy steps (shadow unless the guard flag is on). */
+export function describeMemoryBudget(value) {
+  const text = String(value || "");
+  if (!/^v1(;[a-z_]{1,24}=[a-z0-9_:,.-]{1,200}){1,20}$/.test(text)) return "";
+  const fields = Object.fromEntries(text.split(";").slice(1).map(part => part.split("=")));
+  const number = key => (/^\d{1,7}$/.test(fields[key] || "") ? Number(fields[key]) : null);
+  if (fields.status === "no-heavy-step") return "";
+  if (fields.status === "unmeasured") return "Bellek bütçesi ölçülmedi.";
+  const checks = number("checks"), low = number("low"), threshold = number("threshold_ram");
+  if (checks === null || low === null || low > checks || checks === 0) return "";
+  const minRam = number("min_free_ram"), minCommit = number("min_free_commit");
+  const lowest = [minRam !== null ? `en düşük boş RAM ${minRam} MB` : "boş RAM ölçülmedi",
+    ...(minCommit !== null ? [`en düşük boş taahhüt (RAM + sayfa dosyası) ${minCommit} MB`] : [])].join(", ");
+  const steps = String(fields.low_steps || "").split(",").map(item => item.split(":"))
+    .filter(([key, count]) => MEMORY_STEP_NAMES[key] && /^\d{1,4}$/.test(count || ""))
+    .map(([key, count]) => `${MEMORY_STEP_NAMES[key]} ×${count}`);
+  if (low === 0) return `Bellek bütçesi: ${checks} ağır adımın hiçbirinde bellek eşiğin altına inmedi (${lowest}).`;
+  const head = `${checks} ağır adımın ${low} tanesinde boş bellek eşiğin altındaydı`
+    + (threshold !== null ? ` (RAM eşiği ${threshold} MB)` : "") + `; ${lowest}`;
+  if (fields.mode === "guard") {
+    const recovered = number("recovered") ?? 0, kept = number("continued_low") ?? 0, waited = number("waited_s");
+    return `Bellek koruması açık (deneysel): ${head}. Bu adımlardan önce`
+      + (waited !== null ? ` toplam ${waited} sn` : "") + ` beklendi; ${recovered} adımda bellek düzeldi, ${kept} adımda düşük kaldı ve devam edildi.`
+      + " Hiçbir uygulama kapatılmadı.";
+  }
+  return `Bellek bütçesi (gölge, karar değişmedi): ${head}.`
+    + (steps.length ? ` Koruma açık olsaydı şu adımlardan önce beklerdi: ${steps.join(", ")}.` : "");
 }
 
 /** R56: device-wide VRAM and system RAM while the job ran; "ölçülmedi" when absent. */

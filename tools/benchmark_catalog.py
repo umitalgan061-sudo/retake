@@ -52,6 +52,7 @@ FEATURES = (
     ("R101 RAM kaynağı", "x-retake-resources"),
     ("R102 adaptif tur", "x-retake-adaptive-rounds"),
     ("R103 aşama darboğazı", "x-retake-stage-resources"),
+    ("R104 bellek bütçesi", "x-retake-memory-budget"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
 BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
@@ -238,6 +239,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
     timing = _fields(h.get("x-retake-stage-timing"))
     adaptive = _fields(h.get("x-retake-adaptive-rounds"))
     stage_resources = _fields(h.get("x-retake-stage-resources"))
+    budget = _fields(h.get("x-retake-memory-budget"))
     revision = h.get("x-retake-quality-revision")
     total = timing.get("total")
     return {
@@ -255,6 +257,10 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "retake_peak": _number(resources.get("retake_peak"), 0, 10 ** 8),
         "gpu_idle": _number(stage_resources.get("gpu_idle"), 0, 100),
         "bottlenecks": stage_bottlenecks(h.get("x-retake-stage-resources")),
+        "memory_checks": _number(budget.get("checks"), 0, 10 ** 4),
+        "memory_low": _number(budget.get("low"), 0, 10 ** 4),
+        "memory_min_free": _number(budget.get("min_free_ram"), 0, 10 ** 8),
+        "memory_mode": budget.get("mode") if budget.get("mode") in ("shadow", "guard") else None,
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

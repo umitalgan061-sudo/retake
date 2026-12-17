@@ -56,6 +56,7 @@ FEATURES = (
     ("R106 çok ölçütlü kalite", "x-retake-multi-objective"),
     ("R107 bakış yönü", "x-retake-gaze-shift"),
     ("R108 dudak ve diş tonu", "x-retake-lip-tone"),
+    ("R109 sakal tonu", "x-retake-beard-tone"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
 BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
@@ -246,6 +247,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
     objective = _fields(h.get("x-retake-multi-objective"))
     gaze = _fields(h.get("x-retake-gaze-shift"))
     lip = _fields(h.get("x-retake-lip-tone"))
+    beard = _fields(h.get("x-retake-beard-tone"))
     revision = h.get("x-retake-quality-revision")
     total = timing.get("total")
     return {
@@ -273,6 +275,8 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "gaze_flags": [flag for flag, on in (("shifted", bool(gaze.get("shifted"))),
                                              ("diverged", gaze.get("diverged") == "1")) if on],
         "lip_flags": [f for f in str(lip.get("flags") or "").split(",") if re.fullmatch(r"(lips|teeth)-[a-z]{3,10}", f)],
+        "beard_gap": _number(beard.get("gap"), -255, 255),
+        "beard_flags": [f for f in str(beard.get("flags") or "").split(",") if f in ("beard-lighter", "beard-smoothed")],
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

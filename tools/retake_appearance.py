@@ -130,3 +130,81 @@ def match_beard(
     touched = weight > 1e-3
     out[touched] = converted[touched]
     return out
+
+
+# R109: report-only beard check on the delivered pixels. The lower face's tone
+# relative to the cheeks (OpenCV Lab, the same units as the profile offset)
+# is compared with the person's own relation from the 25-photo profile, and a
+# fine-detail ratio (lower face against cheeks) shows whether hair texture
+# survived. Never changes a pixel; quality_objectives reads it in shadow.
+BEARD_VISIBLE = -15.0      # the person's lower face is at least this much darker: stubble/beard
+BEARD_FULL = -25.0         # a clear beard, whose texture should show
+BEARD_LIGHTER = 15.0       # delivered beard this much lighter than the person's (L units)
+BEARD_SMOOTH = 1.15        # lower-face fine detail below 1.15× the cheeks' reads smoothed
+BEARD_MIN_PIXELS = 30
+
+
+def _fine_energy(luma: np.ndarray, mask: np.ndarray, sigma: float) -> float:
+    band = luma - cv2.GaussianBlur(luma, (0, 0), sigma)
+    return float(np.sqrt(np.mean(band[mask] ** 2)))
+
+
+def beard_measure(target: np.ndarray, visible: np.ndarray, points: np.ndarray, face_width: float) -> dict | None:
+    """Delivered and photo lower-face/cheek relation (L, a, b) and the delivered texture ratio."""
+    lower, cheeks = face_regions(points, target.shape[:2], face_width)
+    if int(lower.sum()) < BEARD_MIN_PIXELS or int(cheeks.sum()) < BEARD_MIN_PIXELS // 3:
+        return None
+    relation = lambda lab: lab[lower].mean(axis=0) - lab[cheeks].mean(axis=0)
+    delivered = _lab(visible)
+    luma = delivered[:, :, 0]
+    sigma = max(0.8, face_width * 0.006)
+    cheek_energy = _fine_energy(luma, cheeks, sigma)
+    texture = None if cheek_energy < 0.3 else _fine_energy(luma, lower, sigma) / cheek_energy
+    return {"delivered": relation(delivered), "photo": relation(_lab(target)), "texture": texture}
+
+
+def beard_tone_header(target, result, landmarks, face_width, person_offset=None) -> str:
+    """Report-only X-Retake-Beard-Tone value (R109)."""
+    import math
+    if (target is None or result is None or target.ndim != 3 or result.ndim != 3
+            or target.shape[:2] != result.shape[:2]):
+        return "v1;status=unmeasured:size"
+    if not math.isfinite(face_width) or face_width < 48:
+        return "v1;status=unmeasured:small-face"
+    try:
+        points = np.asarray(landmarks, np.float32)
+    except (TypeError, ValueError):
+        return "v1;status=unmeasured:no-mesh"
+    if points.shape != (478, 2) or not np.isfinite(points).all():
+        return "v1;status=unmeasured:no-mesh"
+    if result.shape[2] == 4:
+        matte = result[:, :, 3:4] > 0
+        visible = np.where(matte, result[:, :, :3], target[:, :, :3]).astype(np.uint8)
+    else:
+        visible = result[:, :, :3].astype(np.uint8)
+    measured = beard_measure(target[:, :, :3], visible, points, face_width)
+    if measured is None:
+        return "v1;status=unmeasured:too-small"
+    fmt = lambda v: ",".join(f"{float(x):+.1f}" for x in v)
+    parts = [f"delivered={fmt(measured['delivered'])}", f"photo={fmt(measured['photo'])}"]
+    flags = []
+    person = None
+    if person_offset is not None:
+        try:
+            person = np.asarray(person_offset, np.float32).reshape(3)
+        except (TypeError, ValueError):
+            person = None
+        if person is not None and not np.isfinite(person).all():
+            person = None
+    if person is None:
+        parts.append("person=unmeasured")
+    else:
+        gap = float(measured["delivered"][0] - person[0])
+        parts += [f"person={fmt(person)}", f"gap={gap:+.1f}"]
+        if person[0] <= BEARD_VISIBLE and gap >= BEARD_LIGHTER:
+            flags.append("beard-lighter")
+    texture = measured["texture"]
+    parts.append("texture=unmeasured" if texture is None else f"texture={texture:.2f}")
+    if person is not None and person[0] <= BEARD_FULL and texture is not None and texture < BEARD_SMOOTH:
+        flags.append("beard-smoothed")
+    return "v1;" + ";".join(parts) + (";flags=" + ",".join(flags) if flags else "")

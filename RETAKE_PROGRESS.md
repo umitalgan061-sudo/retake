@@ -324,6 +324,27 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R109 — sakal tonu ve dokusu ölçümü (yalnız rapor, gölge kalite ölçütü)
+
+**Neden:** programın sakal/bıyık maddesi. Takas modelleri sakalı açık ve ince çizer; mevcut
+`match_beard` bunu kişinin 25 fotoğraflık profiline göre düzeltiyordu ama teslim edilen sonuçta
+sakalın kişinin kendisine ne kadar yaklaştığı raporlanmıyordu.
+
+**Yapılan:**
+- `tools/retake_appearance.py` `beard_tone_header`: teslim edilen fotoğrafta alt yüzün yanağa göre
+  Lab farkı, aynı fark fotoğrafın kendisinde (sahnenin ışığı için bağlam) ve kişinin profilindeki
+  farkla birlikte yazılır; `gap` sonucun profile göre ne kadar açık kaldığıdır. Alt yüzün ince
+  dokusunun yanağa oranı da yazılır.
+- Uyarılar: kişinin profilinde sakal/kirli sakal görünüyorsa (−15 L veya koyu) ve sonuç 15 L veya
+  daha açıksa "sakal açık"; profil belirgin sakal gösteriyorsa (−25 L) ve doku oranı 1,15 altındaysa
+  "doku yumuşamış". Profil yoksa yargı yazılmaz.
+- Başlık `X-Retake-Beard-Tone`; R106 gölgesine "sakal tonu" ölçütü ve uyarıları; web raporu ve R105
+  laboratuvarı Türkçe okur. Revizyon r111, kabuk v106.
+
+**Ölçülmedi:** gerçek fotoğrafta ve GPU işinde çalışmadı. Eşikler `match_beard` notundaki ölçümden
+(profil −70, takas −46, düzeltilmiş −64) türetilmiş ilk tahminlerdir. Doku oranı gren ve ışıktan
+etkilenebilir; laboratuvar verisiyle ayarlanacak. Düzeltme davranışı değişmedi.
+
 ## R108 — dudak ve diş tonu ölçümü (yalnız rapor, gölge kalite ölçütü)
 
 **Neden:** programın ağız/dudak maddesi. R98 ağız açıklığını ve hizasını ölçüyordu; dudak renginin

@@ -289,6 +289,10 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
     if s.get("memory_checks") and s.get("memory_low") is not None:
         parts.append(f"bellek eşiği altında {s['memory_low']:.0f}/{s['memory_checks']:.0f} ağır adım"
                      + (" (gölge)" if s.get("memory_mode") == "shadow" else " (koruma açık)" if s.get("memory_mode") == "guard" else ""))
+    if s.get("objective_status"):
+        parts.append({"agree": "çok ölçütlü seçim aynı", "differs": "çok ölçütlü seçim farklı aday (gölge)",
+                      "no-eligible": "çok ölçütlü seçim: uygun aday yok"}[s["objective_status"]]
+                     + (f", uyarı {'/'.join(s['objective_vetoes'])}" if s.get("objective_vetoes") else ""))
     if s["adaptive"] == "would-stop" and s["adaptive_saved_s"] is not None:
         parts.append(f"adaptif bütçe {minutes(s['adaptive_saved_s'])} kazandırırdı (gölge)")
     elif s["adaptive"]:

@@ -50,6 +50,7 @@ try:
     from .memory_budget import MemoryBudget, activate as activate_memory_budget, checkpoint as memory_checkpoint
     from .realism_crash import record_crash, crash_header
     from .job_telemetry import system_memory
+    from .quality_objectives import evaluate as objectives_evaluate, header as objectives_header, candidate_label as objectives_label
     from .adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
     from .benchmark_catalog import valid_case as benchmark_case, save_case as save_benchmark_case, list_cases as benchmark_cases, REPLAY_HEADER as BENCHMARK_REPLAY_HEADER
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
@@ -98,6 +99,7 @@ except ImportError:
     from memory_budget import MemoryBudget, activate as activate_memory_budget, checkpoint as memory_checkpoint
     from realism_crash import record_crash, crash_header
     from job_telemetry import system_memory
+    from quality_objectives import evaluate as objectives_evaluate, header as objectives_header, candidate_label as objectives_label
     from adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
     from benchmark_catalog import valid_case as benchmark_case, save_case as save_benchmark_case, list_cases as benchmark_cases, REPLAY_HEADER as BENCHMARK_REPLAY_HEADER
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
@@ -195,7 +197,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r107"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r108"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3644,6 +3646,18 @@ def summarize_realism_attempts(winner, configured, reports):
     }
 
 
+def multi_objective_shadow(records: list, best_spec: Any, best_headers: dict[str, str]) -> str:
+    """R106 (report only): the chosen candidate against every measured one on several
+    objectives at once. Never changes the choice and never fails the job."""
+    try:
+        winner = objectives_label(best_spec)
+        pairs = [(objectives_label(spec), headers) for spec, headers in records if spec != best_spec]
+        pairs.append((winner, best_headers))  # the delivered version of the winner
+        return objectives_header(objectives_evaluate(pairs, winner))[:400]
+    except Exception as error:
+        return f"v1;status=error:{type(error).__name__}"[:80]
+
+
 def run_ultra_search(
     facefusion_dir: Path, pixel_boost: str, enhancer_enabled: bool,
     parsed: tuple, progress, caches: dict[str, Any] | None = None,
@@ -4445,6 +4459,7 @@ def run_ultra_search(
         "X-Retake-Ultra-Round-Trace": adaptive_trace_header(round_trace)[:1400],
         "X-Retake-Adaptive-Rounds": adaptive_decision_header(round_trace, depth.name,
                                                              active=search_stop == "adaptive-plateau")[:240],
+        "X-Retake-Multi-Objective": multi_objective_shadow(records, best_spec, best_headers),
         "X-Retake-Ultra-Peak-Identity": str(max(peak_identity, score_from_headers(best_headers))),
         "X-Retake-Ultra-Peak-Loss": f"{max(0.0, peak_identity-score_from_headers(best_headers)):.4f}",
         "X-Retake-Ultra-Peak-Guard": "max-bounded" if depth.name == "max" else "legacy",
@@ -5018,7 +5033,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "

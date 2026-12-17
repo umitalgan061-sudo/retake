@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r107";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r108";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v102";
+export const WEB_SHELL_VERSION = "retake-shell-v103";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -545,6 +545,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (stageResources) lines.push(stageResources);
   const memoryBudget = describeMemoryBudget(headers["x-retake-memory-budget"]);
   if (memoryBudget) lines.push(memoryBudget);
+  const multiObjective = describeMultiObjective(headers["x-retake-multi-objective"]);
+  if (multiObjective) lines.push(multiObjective);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -1176,6 +1178,37 @@ export function describeMemoryBudget(value) {
   }
   return `Bellek bütçesi (gölge, karar değişmedi): ${head}.`
     + (steps.length ? ` Koruma açık olsaydı şu adımlardan önce beklerdi: ${steps.join(", ")}.` : "");
+}
+
+const OBJECTIVE_NAMES = { identity: "kimlik", naturalness: "doğallık", regions: "en zayıf fotoğraf bölgesi",
+  eyes: "göz açıklığı", mouth: "ağız açıklığı", tone: "ten rengi" };
+const OBJECTIVE_VETOES = { "eyes-lowered": "göz kapakları düşmüş", "mouth-opening": "ağız açıklığı kaybolmuş",
+  "tone-drift": "ten rengi belirgin kaymış", "region-border": "kenar geçişi zayıf", "region-tone": "ton bölgesi zayıf",
+  "region-grain": "gren zayıf", "region-detail": "ayrıntı zayıf", "region-light": "ışık zayıf" };
+
+/** R106 (shadow): the chosen candidate against all measured candidates on several objectives. */
+export function describeMultiObjective(value) {
+  const text = String(value || "");
+  if (!/^v1(;[a-z_]{1,16}=[A-Za-z0-9_:,.+?-]{1,200}){2,12}$/.test(text)) return "";
+  const fields = Object.fromEntries(text.split(";").slice(1).map(part => part.split("=")));
+  const count = /^\d{1,4}$/.test(fields.candidates || "") ? Number(fields.candidates) : null;
+  if (/^unmeasured/.test(fields.status || "") || count === null) return "Çok ölçütlü kalite karşılaştırması ölçülmedi.";
+  const measured = String(fields.measured || "").split(",").map(key => OBJECTIVE_NAMES[key]).filter(Boolean);
+  const vetoes = String(fields.vetoes || "").split(",").map(key => OBJECTIVE_VETOES[key]).filter(Boolean);
+  const parts = [`Çok ölçütlü kalite (gölge, seçim değişmedi): ${count} aday`
+    + (measured.length ? ` ${measured.join(", ")} ile birlikte karşılaştırıldı` : " karşılaştırıldı")];
+  if (vetoes.length) parts.push(`seçilen adayda uyarı: ${vetoes.join(", ")}`);
+  if (fields.dominated_by) parts.push("başka bir aday ölçülen her ölçütte en az onun kadar iyi ve birinde açıkça daha iyiydi");
+  if (fields.status === "agree") parts.push("dengeli seçim de aynı adayı alırdı");
+  else if (fields.status === "differs") {
+    const cost = /^[+-]\d\.\d{4}$/.test(fields.identity_cost || "") ? Number(fields.identity_cost) : null;
+    const gains = String(fields.gains || "").split(",").map(item => item.split(":"))
+      .filter(([key, raw]) => OBJECTIVE_NAMES[key] && /^[+-]\d\.\d{2}$/.test(raw || ""))
+      .map(([key, raw]) => `${OBJECTIVE_NAMES[key]} ${raw.startsWith("-") ? "−" : "+"}${Math.round(Math.abs(Number(raw)) * 100)} puan`);
+    parts.push("dengeli seçim başka bir adayı alırdı"
+      + (gains.length ? ` (${gains.join(", ")}` + (cost !== null ? `; kimlik kosinüsü ${cost.toFixed(4).replace(".", ",")})` : ")") : ""));
+  } else if (fields.status === "no-eligible") parts.push("uyarısız ve kimliği yakın bir aday yoktu");
+  return parts.join("; ") + ".";
 }
 
 /** R56: device-wide VRAM and system RAM while the job ran; "ölçülmedi" when absent. */

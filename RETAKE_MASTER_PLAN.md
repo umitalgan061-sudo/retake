@@ -97,3 +97,7 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 ### R73 — görsel eleştirmen ve durgun arama kanıtı
 
 Göz hizasına dönüştürülmüş sol/köprü/sağ bölgelerde koyu çizgisel piksel oranı (her yerel yeniden çizim adayı, gölge); bu segmentasyon veya kalıntı yokluğu doğrulaması değildir. Ultra doğrulanmış kimlik skorlarının sırasından düşük kimlik durgunluğu ölçülür; ilk eşik turu raporlanır, yöntem henüz değişmez. Gerçek GPU kalibrasyonu ve bağımsız aksesuar sınıflandırma/onarım açık.
+
+### R74 — FLUX işçi aşama süreleri
+
+Yerel yeniden çizimin başarılı tek seferlik FLUX işçisinde girdi, model yükleme, CUDA senkronizasyonu dahil üretim ve PNG/base64 kodlama ayrı duvar saati ölçümleri. Eski işçiyle uyumlu, hatalı ölçüm yok sayılır. Süreç başlatma/başarısız yeniden denemeler ve saf GPU çekirdek süresi bu ölçümün dışında; FaceFusion model yükleme ayrı açık.

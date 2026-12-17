@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r73";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r74";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -266,6 +266,14 @@ export function describeFinishes(headers) {
 }
 
 /** R47: which way the main button / automatic start took for this result. */
+export function describeRedrawWorkerTiming(value) {
+  if (value === "v1;status=unmeasured") return "Yerel yeniden çizim işçisi: model yükleme ve üretim ayrı ölçülmedi.";
+  const m = /^v1;input=(\d{1,5}\.\d{3});load=(\d{1,5}\.\d{3});inference=(\d{1,5}\.\d{3});encode=(\d{1,5}\.\d{3})$/.exec(String(value||""));
+  if (!m || m.slice(1).some(v=>Number(v)>86400)) return "";
+  const n = v=>Number(v).toFixed(1);
+  return "Yerel FLUX işçisi (başarılı çalıştırma, duvar saati): girdi "+n(m[1])+" sn · model yükleme "+n(m[2])+" sn · üretim "+n(m[3])+" sn · kodlama "+n(m[4])+" sn. Üretim süresi GPU-CPU aktarımını da içerebilir; başarısız deneme ve işçi başlangıcı dahil değil.";
+}
+
 export function describeEyewearShadow(value) {
   const match = /^v1;mode=shadow;photo=(na|\d{1,3},\d{1,3},\d{1,3})((?:;[1-6]:(?:na|\d{1,3},\d{1,3},\d{1,3})){0,6})$/.exec(String(value||""));
   if (!match) return "";
@@ -425,6 +433,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
         + (late ? " " + late : ""));
     }
   }
+  const workerTiming = describeRedrawWorkerTiming(headers["x-retake-redraw-worker-timing"] || headers["browser-redraw-worker-timing"]);
+  if (workerTiming) lines.push(workerTiming);
   const stageTiming = describeStageTiming(headers["x-retake-stage-timing"]);
   if (stageTiming) lines.push(stageTiming);
   const resources = describeResources(headers["x-retake-resources"]);

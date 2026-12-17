@@ -2903,6 +2903,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-choice": decision.status,
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
+      ...(diagnostics["x-retake-redraw-worker-timing"] ? {"browser-redraw-worker-timing": diagnostics["x-retake-redraw-worker-timing"]} : {}),
       ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": nativeValue } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });

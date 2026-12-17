@@ -51,7 +51,7 @@ import {
 import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
-  EDIT_METHODS, chooseEditRoute, describeEditRoute,
+  EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic
@@ -157,6 +157,9 @@ const elements = {
   generativeCandidates: $("#generativeCandidates"),
   generativeSize: $("#generativeSize"),
   generativeInstruction: $("#generativeInstruction"),
+  generativeEyewear: $("#generativeEyewear"),
+  generativeHat: $("#generativeHat"),
+  generativeEarrings: $("#generativeEarrings"),
   generativeCost: $("#generativeCost"),
   generativePolish: $("#generativePolish"),
   generativeButton: $("#generativeButton"),
@@ -367,6 +370,7 @@ function updateGenerativeAvailability(enabled, hasTarget) {
     ? describeGenerativeCost(provider, info.providers[provider], count, elements.generativeSize.value)
     : "";
   elements.generativeSize.disabled = provider !== "gemini";
+  for (const control of [elements.generativeEyewear, elements.generativeHat, elements.generativeEarrings].filter(Boolean)) control.disabled = state.isSwapping;
   if (elements.editMethodRow) {
     elements.editMethodRow.hidden = !providers.includes("local");
     editMethodInputs().forEach((input) => { input.disabled = state.isSwapping; });
@@ -419,7 +423,7 @@ function updateSwapAvailability() {
   const copy = elements.swapButton.querySelector(".button-copy");
   if (copy) {
     const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
-    const redraw = chooseEditRoute({ method: selectedEditMethod(), assessment: currentInputAssessment(), providers: info?.providers }).route === "redraw";
+    const redraw = chooseEditRoute({ method: selectedEditMethod(), assessment: currentInputAssessment(), providers: info?.providers, accessories: selectedAccessories() }).route === "redraw";
     copy.textContent = redraw ? (state.result ? "Yeniden baştan çiz" : "Kişiyi baştan çiz") : state.result ? "Yeniden oluştur" : "Yüzümü uygula";
   }
   const tag = elements.swapButton.querySelector(".button-state");
@@ -2641,6 +2645,14 @@ function restoreAskBeforeRun() {
   });
 }
 
+function selectedAccessories() {
+  return normalizeAccessoryPolicy({
+    eyewear: elements.generativeEyewear?.value,
+    hat: elements.generativeHat?.value,
+    earrings: elements.generativeEarrings?.value
+  });
+}
+
 function selectedEditMethod() {
   if (!elements.editMethodRow || elements.editMethodRow.hidden) return "swap";
   const value = editMethodInputs().find((input) => input.checked)?.value;
@@ -2663,7 +2675,12 @@ async function runPrimaryEdit(options = {}) {
   const automatic = options?.automatic === true;
   if (state.isSwapping) return;
   const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
-  const route = chooseEditRoute({ method: selectedEditMethod(), assessment: currentInputAssessment(), providers: info?.providers });
+  const accessories = selectedAccessories();
+  const route = chooseEditRoute({ method: selectedEditMethod(), assessment: currentInputAssessment(), providers: info?.providers, accessories });
+  if (route.route === "blocked") {
+    showToast(describeEditRoute(route));
+    return;
+  }
   if (route.route === "redraw") {
     // R70: uncertain analysis is not a frontal face. Until a local GPU A/B
     // validates the new route, ask before using the existing redraw path.
@@ -2681,7 +2698,7 @@ async function runPrimaryEdit(options = {}) {
     // padel runs only one of four candidates kept the head size (2,19 · 1,11 ·
     // 2,37 · 2,66): two more seeds give two more chances (~+1 min).
     const candidates = Math.min(AUTO_REDRAW_CANDIDATES, Number(info?.max_candidates) || AUTO_REDRAW_CANDIDATES);
-    return runGenerativeEdit({ automatic, provider: "local", polish: true, fallbackToSwap: true, route, candidates });
+    return runGenerativeEdit({ automatic, provider: "local", polish: true, fallbackToSwap: !hasAccessoryPreference(accessories), route, candidates, accessories });
   }
   const note = describeEditRoute(route);
   if (note) showToast(note);
@@ -2723,8 +2740,14 @@ async function runGenerativeEdit(options = {}) {
   const candidates = Number.isInteger(options.candidates) && options.candidates >= 1
     ? options.candidates : Number(elements.generativeCandidates.value);
   const imageSize = elements.generativeSize.value;
-  const instruction = elements.generativeInstruction.value.replace(/\s+/g, " ").trim().slice(0, 300);
+  const accessories = normalizeAccessoryPolicy(options.accessories ?? selectedAccessories());
+  const accessoryEvidence = accessoryDiagnostic(accessories);
   const local = provider === "local";
+  if (accessoryEvidence && !local) {
+    showToast("Aksesuar tercihi yalnız ücretsiz yerel sağlayıcıda uygulanır. Ücretli veya harici sağlayıcıya gönderilmedi.");
+    return;
+  }
+  const instruction = buildAccessoryInstruction(accessories, elements.generativeInstruction.value);
   const polish = typeof options.polish === "boolean" ? options.polish : elements.generativePolish.checked;
   const routeNote = describeEditRoute(options.route);
   const companyName = provider === "gemini" ? "Google (Gemini API)" : "OpenAI";
@@ -2878,11 +2901,12 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
       "browser-redraw-choice": decision.status,
+      ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
       ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": nativeValue } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });
     const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale)
-      : decision.index === null ? " · baş ölçülemedi" : "");
+      : decision.index === null ? " · baş ölçülemedi" : "") + (accessoryEvidence ? " · aksesuar kontrolü bekliyor" : "");
     const shownBefore = state.result;
     if (nativeCompare) {
       // An extra view to compare against: the person's A/B decides whether it becomes the default.
@@ -2916,8 +2940,8 @@ async function runGenerativeEdit(options = {}) {
     } else if (decision.status === "next-candidate") {
       showToast(`En yakın aday başı büyüttüğü için ${ranked[decision.index].rank}. aday kullanılıyor.`);
     }
-    showToast("Yeniden üretim hazır · " + (describeSimilarity(similarity, before, level) || "kimlik ölçülemedi") + ".");
-    setRuntimeStatus("Yeniden üretim tamamlandı · sonuç hazır");
+    showToast("Yeniden üretim hazır · " + (describeSimilarity(similarity, before, level) || "kimlik ölçülemedi") + (accessoryEvidence ? " · aksesuar tercihi otomatik doğrulanmadı." : "."));
+    setRuntimeStatus(accessoryEvidence ? "Aday hazır · aksesuar kontrolü bekliyor" : "Yeniden üretim tamamlandı · sonuç hazır");
   } catch (error) {
     console.error("Yeniden üretim başarısız:", error);
     failed = true;
@@ -2940,7 +2964,7 @@ async function runGenerativeEdit(options = {}) {
     updateSwapAvailability();
   }
   if (polishBlob) await polishRegenerated(polishBlob, polishMeta);
-  else if ((failed || headSizeRejected) && options.fallbackToSwap === true && state.target === targetSnapshot) {
+  else if ((failed || headSizeRejected) && options.fallbackToSwap === true && !accessoryEvidence && state.target === targetSnapshot) {
     showToast(headSizeRejected ? "Baş boyutu korunamadı; orijinal fotoğrafta yüz değiştirme ile devam ediliyor."
       : "Baştan çizim tamamlanamadı; yüz değiştirme ile devam ediliyor.");
     const scales = (rejectedScales || []).map((scale) => Number.isFinite(scale) ? scale.toFixed(2) : "na").join(",");
@@ -3390,7 +3414,7 @@ async function runFaceFusionEdit(options = {}) {
       }
     }
     const qualityComparison = createQualityBaseline(await withComparisonOutput(compareContext, delivered.blob),scores.diagnostics);
-    addResult(delivered.blob, resultLabel, {...scores,qualityComparison,faceEdit:delivered.faceEdit,nativeFinish:delivered.nativeFinish,portraitGeometry:delivered.portraitGeometry,sourcePortraitQuality:delivered.sourcePortraitQuality});
+    addResult(delivered.blob, resultLabel + (options.redrawDiagnostics?.["browser-redraw-accessories"] ? " · aksesuar kontrolü bekliyor" : ""), {...scores,qualityComparison,faceEdit:delivered.faceEdit,nativeFinish:delivered.nativeFinish,portraitGeometry:delivered.portraitGeometry,sourcePortraitQuality:delivered.sourcePortraitQuality});
     if (!direct) elements.disabledNote.textContent = "Ultra Mod her işlemde yeni adayları karşılaştırır; yalnızca en iyi doğrulanmış fotoğraf gösterilir.";
     const scoreText = [
       describeSimilarity(scores.similarity, scores.before, scores.referenceMedian),
@@ -3840,7 +3864,7 @@ function initializeInteractions() {
   restoreAskBeforeRun();
   elements.directPortraitButton.addEventListener("click", () => runFaceFusionEdit({ directPortrait: true }));
   elements.generativeButton.addEventListener("click", () => runGenerativeEdit());
-  for (const control of [elements.generativeProvider, elements.generativeCandidates, elements.generativeSize]) {
+  for (const control of [elements.generativeProvider, elements.generativeCandidates, elements.generativeSize, elements.generativeEyewear, elements.generativeHat, elements.generativeEarrings].filter(Boolean)) {
     control.addEventListener("change", updateSwapAvailability);
   }
   elements.useResultAsTargetButton.addEventListener("click", async () => {

@@ -84,3 +84,8 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 - D/F: R57 sahil raporunda no-mesh + sert yan ışık, 24 tur, 1595 sn, 0.4628/0.8725 kosinüs. R70 tarayıcıda ölçülemeyen pozu zor olarak sınıflandırır; mevcut ücretsiz baştan çizim yolunu açık kullanıcı onayıyla önerir. Motor planı yalnız gölge modda değişir. Gerçek GPU A/B bekliyor.
 - Sonraki bağımsız işler: gözlük çerçeve/sap/kalıntı segmentasyonu ve kalite kapısı (önce gölge); poz/saç/örtülme için güven ölçümü; arama durgunluğu ve yöntem değişimi (önce gölge); CPU/model yükleme telemetrisi; izinli sentetik regresyonlar. Mevcut maske, diğer yüz koruması ve ücret/onay kuralları değişmez.
 - Kullanıcı görselleri, embedding ve yollar repo/CI içine alınmaz. R69 yerel motor raporda görüldü fakat R57 üretimine geriye dönük kanıt değildir.
+
+### R71 — açık aksesuar tercihleri
+
+- Kullanıcı seçimiyle gözlük, şapka ve küpe koru/kaldır seçenekleri, ücretsiz yerel baştan çizim yoluna aktarılır. Klasik swap ile çelişirse durur; yerel model yoksa harici sağlayıcıya geçmez. Başarısızlıkta sessiz swap geri dönüşü yok.
+- Talimat üretim ve cilalama raporunda ölçülmedi olarak gösterilir. Bu paket segmentasyon veya kalıntı tespiti değildir; otomatik doğrulama ve gerçek GPU A/B hâlâ açık.

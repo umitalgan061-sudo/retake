@@ -324,6 +324,29 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R113 — öz düzeltme döngüsü: kalan kusurlar ve ek tur planı (gölge)
+
+**Neden:** programın öz düzeltme maddesi (§8): analiz → kusur → yöntem → yeni aday → yeniden ölç
+→ iyileştiyse kabul, kötüleştiyse geri dön.
+
+**Denetim:** bu döngü bitirme zincirinde zaten var. Doku, gren, ten tonu, ağız ve göz adımları
+yalnız yüz bölgesinde aday üretir, ölçer, kimlik tabanı ve görsel/detay kapılarından geçerse kabul
+eder; geçmezse önceki görüntü kalır. Eksik olan: zincir tek tur, her adımın kendi tetikleyicisi
+var ve yeni ölçümler (R97 göz yüksekliği, R98 ağız, R100 ton, R107 bakış, R108 dudak, R109 sakal)
+zincirden sonra kusur görse bile hiçbir adım yeniden bakmıyor.
+
+**Yapılan:**
+- `tools/self_correction.py`: teslim edilen sonuçtaki her R106 uyarısı için mevcut onarım adımı ve
+  adımın durumu sınıflanır: onarıldı ama hâlâ uyarı, denendi-doğrulanamadı, çalışmadı, kusuru
+  görmedi, ölçemedi, yöntem yok. Çalışmamış veya kusuru görmemiş adımlar için en fazla bir ek tur
+  planlanır (sonsuz döngü yok); reddedilmiş onarım yeniden denenmez.
+- Başlık `X-Retake-Self-Correction` (`mode=shadow`); web raporu ve R105 laboratuvarı Türkçe okur.
+  Hiçbir onarım çalıştırılmaz. Revizyon r115, kabuk v110.
+
+**Ölçülmedi:** gerçek fotoğrafta çalışmadı. Laboratuvar sonuçları ek turun hangi kusurlarda
+gerçekten işe yarayacağını gösterince, varsayılan kapalı bir bayrakla karar moduna alınabilir.
+Bakış, dudak ve sakal için ayrı bölgesel onarım yöntemi sonraki iş.
+
 ## R112 — kimliği sınırlayan etkenlerin teşhisi (yalnız rapor)
 
 **Neden:** programın kimlik maddesi (§6). Kar fotoğrafında kimlik 0,718'de kaldı, hedef 0,873'tü;

@@ -306,6 +306,10 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
                      + (f", ton {s['tone_now']}→{s['tone_would']} (gölge)" if s.get("tone_now") and s["tone_now"] != s["tone_would"] else ""))
     if s.get("identity_limits"):
         parts.append("kimlik sınırı " + "/".join(s["identity_limits"]) + " (tahmin)")
+    if s.get("correction_defects"):
+        parts.append(f"kalan kusur {s['correction_defects']:.0f}"
+                     + (", tekrar denenirdi: " + "/".join(s["correction_retry"]) if s.get("correction_retry") else "")
+                     + " (gölge)")
     if s.get("realism_launches") and s.get("realism_load_s") is not None:
         parts.append(f"gerçekçilik süreci {s['realism_launches']:.0f} kez, model yükleme {minutes(s['realism_load_s'])}"
                      + (f", açık kalsa ~{minutes(s['realism_would_save_s'])} (tahmin)"

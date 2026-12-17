@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R113: bitirme zinciri sonrası kalan kusurlar, onarım adımlarının durumu ve en fazla bir ek tur planı
+`X-Retake-Self-Correction` (gölge; hiçbir onarım çalışmaz). Revizyon r115, kabuk v110.
 R112: kimliği sınırlayan etkenler `X-Retake-Identity-Limit` (poz boşluğu, küçük yüz, aynı havuzlar, orijinal daha yüksek,
 kişinin kendi düzeyi; tahmin, seçim değişmedi). Revizyon r114, kabuk v109.
 R111: gerçekçilik süreci başlatma sayısı ve sürecin bildirdiği model yükleme/işleme süreleri `X-Retake-Realism-Reload`

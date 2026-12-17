@@ -34,7 +34,7 @@ MIN_SAMPLES = 3
 CATEGORIES = (
     "close-selfie", "frontal", "three-quarter", "profile", "small-face", "far-sport",
     "group", "night", "glasses", "beard", "occlusion", "mixed-light", "motion-blur",
-    "low-resolution", "wide-angle",
+    "low-resolution", "wide-angle", "high-resolution", "gaze", "hair", "padel",
 )
 CASE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 REVISION = re.compile(r"^portrait-quality-\d{8}-r\d{2,3}$")
@@ -122,6 +122,54 @@ def _field(header: str, key: str) -> str:
     return ""
 
 
+def _rank_row(header: str, rank: int) -> str:
+    parts = str(header).split(";")
+    if not parts or parts[0] != "v1":
+        return ""
+    found = [part.split(":",1)[1] for part in parts[1:] if part.startswith(f"{rank}:")]
+    return found[0] if len(found) == 1 else ""
+
+
+def _redraw_metrics(fields: dict[str,str]) -> dict[str, float | None]:
+    # R80: per-candidate values must use the reported candidate rank. Legacy
+    # report without rank cannot prove rank-specific data belongs to the view.
+    rank = fields.get("browser-redraw-rank","")
+    rank = int(rank) if re.fullmatch(r"[1-6]",rank) else None
+    def number(value,low,high):
+        return _number(value,low,high)
+    def header(key):
+        return fields.get("x-retake-redraw-"+key, fields.get("browser-redraw-"+key,""))
+    values = {"redraw_candidate_rank":rank}
+    timings = header("worker-timing")
+    for key in ("input","load","inference","encode"):
+        values["flux_worker_"+key+"_seconds"] = number(_field(timings,key),0,86400)
+    tone = header("tone") if rank == 1 else ""
+    for key in ("da","db"):
+        values["tone_"+key] = number(_field(tone,key),-255,255)
+    gaze = header("gaze")
+    photo = number(_field(gaze,"photo"),-1,1)
+    found = number(_rank_row(gaze,rank),-1,1) if rank else None
+    values["gaze_estimate_abs_delta"] = abs(found-photo) if found is not None and photo is not None else None
+    eye = _rank_row(header("eyewear-shadow"),rank).split(",") if rank else []
+    for i,key in enumerate(("left","bridge","right")):
+        values["eye_dark_"+key+"_percent"] = number(eye[i],0,100) if len(eye)==3 else None
+    for key,limits,names in (
+        ("pose",((-1,1),(-360,360),(-2,2),(-2,2)),("yaw_proxy_delta","roll_delta_deg","mouth_width_delta","eye_mouth_height_delta")),
+        ("proportions",((0,20),(-2,2)),("face_aspect_ratio","eye_span_delta"))):
+        row=_rank_row(header(key),rank).split(",") if rank else []
+        for i,name in enumerate(names):
+            values[name]=number(row[i],*limits[i]) if len(row)==len(names) else None
+    proof=fields.get("browser-redraw-native-proof","")
+    checked=number(_field(proof,"checked"),1,64_000_000)
+    changed=number(_field(proof,"changed"),0,64_000_000)
+    max_delta=number(_field(proof,"max"),0,255)
+    valid=checked is not None and changed is not None and max_delta is not None and changed<=checked and ((changed==0)==(max_delta==0))
+    values["native_protected_pixels"]=checked if valid else None
+    values["native_changed_pixels"]=changed if valid else None
+    values["native_max_channel_delta"]=max_delta if valid else None
+    return values
+
+
 def build_record(report: str, case: str, category: str, *, peak_vram_mb: float | None = None,
                  peak_ram_mb: float | None = None, recorded_at: float | None = None) -> dict[str, Any]:
     if not CASE_ID.match(case or ""):
@@ -149,6 +197,12 @@ def build_record(report: str, case: str, category: str, *, peak_vram_mb: float |
     metrics["peak_vram_mb"] = (_number(peak_vram_mb, 0.0, 1_000_000.0) if peak_vram_mb is not None else reported_vram)
     metrics["peak_ram_mb"] = (_number(peak_ram_mb, 0.0, 10_000_000.0) if peak_ram_mb is not None else reported_ram)
     metrics["engine_seconds"] = _number(_field(fields.get("x-retake-stage-timing", ""), "total"), 0.0, 86400.0)
+    for key in ("cpu_mean","cpu_peak","util_mean"):
+        metrics[key] = _number(_field(resources,key),0,100)
+    plateau=fields.get("x-retake-ultra-plateau-shadow","")
+    metrics["plateau_first_verified_round"] = (_number(_field(plateau,"first"),8,1000)
+        if _field(plateau,"status")=="plateau" else None)
+    metrics.update(_redraw_metrics(fields))
     depth = fields.get("@depth", "")
     engine = fields.get("@engine", "")
     return {
@@ -175,7 +229,7 @@ def read_runs(path: Path) -> list[dict[str, Any]]:
 
 
 def _median(values: Iterable[Any]) -> tuple[float | None, int]:
-    numbers = [value for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    numbers = [value for value in values if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)]
     return (statistics.median(numbers) if numbers else None, len(numbers))
 
 
@@ -190,17 +244,24 @@ def compare(runs: list[dict[str, Any]], baseline: str, candidate: str) -> str:
     """Turkish markdown comparison of two revisions, per case."""
     lines = [f"# Retake benchmark: {baseline} → {candidate}", "",
              "Değerler gerçek motor raporlarından. ArcFace kosinüsü yüzde değildir. "
-             f"Bir tarafta {MIN_SAMPLES} ölçümden az varsa fark kanıt sayılmaz.", ""]
-    cases = sorted({(run["category"], run["case"]) for run in runs
+             f"Bir tarafta {MIN_SAMPLES} ölçümden az varsa fark kanıt sayılmaz.",
+             "Aynı vaka, kategori ve derinlik ayrı karşılaştırılır. Seed/model/ayar eşitliği bu rapordan doğrulanamaz; farklar betimseldir, nedensel kalite kanıtı değildir.", ""]
+    cases = sorted({(run["category"], run["case"], run.get("depth") or "unknown") for run in runs
                     if run["revision"] in (baseline, candidate)})
     if not cases:
         return "\n".join(lines + ["Bu iki sürüm için kayıt yok."])
     metrics = ("identity_cosine", "identity_relative", "naturalness", "elapsed_seconds",
-               "redraw_seconds", "redraw_output_aspect", "engine_seconds", "peak_vram_mb", "peak_ram_mb")
-    for category, case in cases:
-        side = {revision: [run for run in runs if run["case"] == case and run["revision"] == revision]
+               "redraw_seconds", "redraw_output_aspect", "engine_seconds", "peak_vram_mb", "peak_ram_mb",
+               "cpu_mean","cpu_peak","util_mean","flux_worker_input_seconds","flux_worker_load_seconds",
+               "flux_worker_inference_seconds","flux_worker_encode_seconds","plateau_first_verified_round",
+               "tone_da","tone_db","gaze_estimate_abs_delta","eye_dark_left_percent","eye_dark_bridge_percent",
+               "eye_dark_right_percent","yaw_proxy_delta","roll_delta_deg","mouth_width_delta","eye_mouth_height_delta",
+               "face_aspect_ratio","eye_span_delta","native_protected_pixels","native_changed_pixels","native_max_channel_delta")
+    for category, case, depth in cases:
+        side = {revision: [run for run in runs if run["case"] == case and run["category"] == category
+                            and (run.get("depth") or "unknown")==depth and run["revision"] == revision]
                 for revision in (baseline, candidate)}
-        lines += [f"## {case} ({category})", "",
+        lines += [f"## {case} ({category}, {depth})", "",
                   f"Kayıt: {len(side[baseline])} eski · {len(side[candidate])} yeni", "",
                   "| Ölçüm | Eski (medyan, n) | Yeni (medyan, n) | Fark |", "| --- | --- | --- | --- |"]
         for metric in metrics:

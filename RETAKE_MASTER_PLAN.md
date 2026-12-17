@@ -121,3 +121,7 @@ Baş kapısından geçmeyen aday artık normal sonuç geçmişine girmez. En yü
 ### R79 — nihai PNG piksel bütünlüğü
 
 Tarayıcı tam çözünürlükte birleştirdiği PNG'yi yeniden çözer; baş kutusu dışı ve korunan yüz piksellerini 256×256 parçalarla karşılaştırır. Ölçülemeyen veya fark bulunan native çıktı teslim edilmez; mevcut motor kopyası karşılaştırma olarak kalır. 64 MP üstünde native birleştirme yapılmaz. Ölçüm RGBA canvas pikselidir, EXIF/renk profili veya nihai ArcFace garantisi değildir.
+
+### R80 — yerel kalibrasyon genişletmesi
+
+Yeni ölçümler sayısal allowlist ile benchmark'a eklenir, aday sırası ve kategori/derinlik ayrımı korunur. Gerçek seed/model/ayar eşitliği ayrıca kullanıcı tarafından sağlanır; otomatik A/B kanıtı değildir.

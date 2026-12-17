@@ -66,3 +66,5 @@ R73 #204: main CI başarılı ve Hosting 49982690706 başarılı. R76 #207 merge
 R78 aday: web kabuğu v82, motor r77; gerçek teslim seçimi ve rapor kapsamı düzeltmesi. Birleşik CI ve yayın bekliyor.
 
 R79 aday: web kabuğu v83, nihai native PNG koruma kapısı. CI/Hosting ve gerçek tarayıcı testleri bekliyor.
+
+R80 aday: yerel benchmark ölçümleri ve karşılaştırma izolasyonu, web ve motor revizyonu değişmez. CI bekliyor.

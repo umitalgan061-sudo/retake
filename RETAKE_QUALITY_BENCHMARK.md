@@ -70,3 +70,7 @@ python tools\quality_benchmark.py report --runs C:\RetakePrivate\benchmark\runs.
 diye işaretlenir; kazanç iddiası için en az 3'er ölçüm gerekir. Tam otomatik çalıştırıcı
 (aynı hedefi tarayıcı olmadan motora göndermek) yüz işaretlerini tarayıcı hazırladığı için
 henüz yok; Paket R/V'de ele alınacak.
+
+## R80 — ölçüm kapsamı ve karşılaştırma
+
+R72 CPU/GPU, R73 durgunluk ve göz çevresi çizgileri, R74 FLUX işçi süreleri, R65/R68 poz/oran, R76 bakış tahmini ve R79 native PNG kanıtı beyaz listedeki sayılarla kaydedilir. Aday sırası olmayan eski raporların adaya özgü metrikleri ölçülmedi sayılır; 1. adayın tonu başka adaya aktarılmaz. Vaka + kategori + derinlik birlikte gruplanır. Seed/model/ayar eşitliği tanı raporundan kanıtlanamaz; aynı koşullarda üçer tekrar ve kullanıcı A/B protokolü hâlâ gerekli. Yeni kategoriler: high-resolution, gaze, hair, padel.

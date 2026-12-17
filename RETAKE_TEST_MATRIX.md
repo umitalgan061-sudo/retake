@@ -75,3 +75,5 @@ R91: gerçek sentetik PNG çözme, bozuk/kesik PNG, yanlış sahne geometrisi/sa
 R92: native geometri makbuzu, geçersiz boyut/ölçü, motor kopyasının dışlanması, pekiştirme sonrası eski kanıtın taşınmaması (r92-native-geometry.test.js). Fiziksel tarayıcı/ArcFace ve JPEG/strength dönüşümü sonrası ölçüm ayrı açık.
 
 R94: referans kapsamı, eksik/bozuk descriptor, görünüm ayrımı, minimum örnek, ağırlık ve 2B oran testleri; tarayıcı gerçek fotoğraf testi açık.
+
+R96: sentetik bölgesel medyan/MAD, açı grubu izolasyonu, geçersiz koordinat çerçevesi, eksik örnek, sıfır genişlik ve kapalı göz açıklığı. Gerçek fotoğraf/3B/GPU doğrulaması ayrı açık.

@@ -75,6 +75,33 @@ export function describeGenerativeCost(provider, info, count, size) {
   return `${candidates} aday ayrı ayrı faturalanır.`;
 }
 
+// R71: opt-in accessory instructions. They request an edit; they are not
+// segmentation evidence or a guarantee that the resulting pixels comply.
+export const ACCESSORY_KEYS = Object.freeze(["eyewear", "hat", "earrings"]);
+export function normalizeAccessoryPolicy(value = {}) {
+  return Object.fromEntries(ACCESSORY_KEYS.map(key => [key, ["keep", "remove"].includes(value?.[key]) ? value[key] : "auto"]));
+}
+export function hasAccessoryPreference(value) {
+  return Object.values(normalizeAccessoryPolicy(value)).some(choice => choice !== "auto");
+}
+const ACCESSORY_PROMPTS = Object.freeze({
+  eyewear: {keep: "Keep the scene's eyewear unchanged.", remove: "Remove all eyewear: lenses, rims, arms, shadows and reflections. Reconstruct natural eyes."},
+  hat: {keep: "Keep the scene's hat unchanged.", remove: "Remove the scene's hat; reconstruct natural hair."},
+  earrings: {keep: "Keep the scene's earrings unchanged.", remove: "Remove the scene's earrings; reconstruct natural ears."}
+});
+export function buildAccessoryInstruction(value, extra = "") {
+  const policy = normalizeAccessoryPolicy(value);
+  const other = String(extra ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim();
+  const required = ACCESSORY_KEYS.map(key => ACCESSORY_PROMPTS[key][policy[key]] || "").filter(Boolean).join(" ");
+  // Reserve room for every explicit choice before any free-text request.
+  return (required ? required + (other ? " Other compatible wishes: " + other : "") : other).slice(0, 300);
+}
+export function accessoryDiagnostic(value) {
+  const policy = normalizeAccessoryPolicy(value);
+  if (!hasAccessoryPreference(policy)) return "";
+  return ACCESSORY_KEYS.map(key => key + "=" + policy[key]).join(";") + ";status=unmeasured";
+}
+
 export const EDIT_METHODS = Object.freeze(["auto", "swap", "redraw"]);
 const REDRAW_REASONS = new Set(["tiny-face", "small-face", "turned", "profile"]);
 const UNCERTAIN_REASONS = new Set(["no-mesh", "pose-unmeasured"]);
@@ -86,9 +113,14 @@ const UNCERTAIN_REASONS = new Set(["no-mesh", "pose-unmeasured"]);
  * any other photo is face-swapped. "redraw" without a local model falls back
  * to the swap and says why.
  */
-export function chooseEditRoute({ method = "auto", assessment = null, providers = null } = {}) {
+export function chooseEditRoute({ method = "auto", assessment = null, providers = null, accessories = null } = {}) {
   const chosen = EDIT_METHODS.includes(method) ? method : "auto";
   const local = Boolean(providers && typeof providers === "object" && Object.hasOwn(providers, "local"));
+  if (hasAccessoryPreference(accessories)) {
+    if (!local) return { route: "blocked", reason: "accessory-no-local-model" };
+    if (chosen === "swap") return { route: "blocked", reason: "accessory-swap-conflict" };
+    return { route: "redraw", reason: "accessory-request" };
+  }
   if (chosen === "swap") return { route: "swap", reason: "chosen" };
   const reasons = Array.isArray(assessment?.reasons) ? assessment.reasons : [];
   const uncertain = !assessment || reasons.some((reason) => UNCERTAIN_REASONS.has(reason));
@@ -106,6 +138,9 @@ export function describeEditRoute(route) {
     return "Otomatik yöntem: " + route.reasons.map((reason) => words[reason]).join(", ") +
       "; yüz değiştirme bu fotoğrafta girişteki kafayla sınırlı kalır, bu yüzden kişi baştan çiziliyor.";
   }
+  if (route?.reason === "accessory-request") return "Aksesuar tercihi için ücretsiz yerel yeniden çizim kullanılacak. Aksesuar sonucunun otomatik piksel doğrulaması henüz yok.";
+  if (route?.reason === "accessory-no-local-model") return "Aksesuar tercihi için yerel FLUX.2 Klein gerekli; başka sağlayıcıya geçilmedi.";
+  if (route?.reason === "accessory-swap-conflict") return "Aksesuar tercihi için Otomatik veya Baştan çiz yöntemini seç. Klasik yüz değiştirme bu tercihi doğrulayamaz.";
   if (route?.reason === "uncertain-input") return "Baş açısı veya yüz noktaları doğrulanamadı; giriş düz yüz olarak kabul edilmiyor. Ücretsiz yerel baştan çizim öneriliyor.";
   if (route?.reason === "no-local-model-uncertain") return "Baş açısı doğrulanamadı ve yerel FLUX yok; yüz değiştirme sonucu sınırlı kalabilir.";
   if (route?.reason === "no-local-model") return "Baştan çizim için yerel FLUX.2 Klein bulunamadı; yüz değiştirme ile devam ediliyor.";

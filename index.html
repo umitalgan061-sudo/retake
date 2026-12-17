@@ -186,6 +186,12 @@
                 <label>Aday<select id="generativeCandidates" aria-label="Aday sayısı"><option value="2">2</option><option value="4" selected>4</option><option value="6">6</option></select></label>
                 <label>Çözünürlük<select id="generativeSize" aria-label="Çözünürlük"><option value="1K">1K</option><option value="2K" selected>2K</option></select></label>
               </div>
+              <div class="generative-options" aria-label="Aksesuar tercihleri">
+                <label>Gözlük<select id="generativeEyewear" aria-label="Gözlük tercihi" autocomplete="off"><option value="auto" selected>Varsayılan</option><option value="keep">Koru</option><option value="remove">Kaldır</option></select></label>
+                <label>Şapka<select id="generativeHat" aria-label="Şapka tercihi" autocomplete="off"><option value="auto" selected>Varsayılan</option><option value="keep">Koru</option><option value="remove">Kaldır</option></select></label>
+                <label>Küpe<select id="generativeEarrings" aria-label="Küpe tercihi" autocomplete="off"><option value="auto" selected>Varsayılan</option><option value="keep">Koru</option><option value="remove">Kaldır</option></select></label>
+              </div>
+              <p class="quality-depth-note">Açık aksesuar tercihleri ücretsiz yerel yeniden çizimde kullanılır. Sonucun aksesuar kontrolü henüz görsel inceleme gerektirir.</p>
               <input id="generativeInstruction" class="generative-instruction" type="text" maxlength="300" autocomplete="off" placeholder="İsteğe bağlı: ör. hafif gülümsesin, kameraya baksın" aria-label="İsteğe bağlı ek istek">
               <label class="generative-polish" for="generativePolish"><input id="generativePolish" type="checkbox" checked> Sonra Retake ile yüz kimliğini pekiştir (önerilir)</label>
               <p id="generativeCost" class="quality-depth-note" aria-live="polite"></p>

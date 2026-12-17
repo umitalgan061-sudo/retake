@@ -44,3 +44,7 @@ güncellendiği anlamına gelmez.
 ### R70 aday durumu (17 Aralık)
 
 Web kabuğu v75: belirsiz poz için mevcut yerel yeniden çizim yolunu kullanıcı onayıyla öneren düzeltme. Motor revizyonu R69 olarak kalır (yeni motor karar kuralı değil, gölge plan düzeltmesi). CI, Hosting ve gerçek GPU doğrulaması bu kayıt sırasında bekliyor; R69 son doğrulanmış yayın.
+
+### R71 aday durumu
+
+Web kabuğu v76, opt-in aksesuar tercihleri; motor kalite revizyonu değişmez. CI/Hosting ve gerçek GPU doğrulaması bekliyor. Aksesuar segmentasyonu ve kalıntı doğrulaması henüz yok.

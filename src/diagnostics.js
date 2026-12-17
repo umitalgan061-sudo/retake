@@ -164,6 +164,8 @@ export function describeStepBudget(headers) {
     "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
   }[headers["x-retake-eye-opening"]];
   if (eyes) lines.push(eyes);
+  const accessory = describeAccessoryEvidence(headers["browser-redraw-accessories"]);
+  if (accessory) lines.push(accessory);
   const route = describeRoute(headers["browser-route"]);
   if (route) lines.push(route);
   const headScale = Number.parseFloat(headers["browser-redraw-head-scale"]);
@@ -262,6 +264,15 @@ export function describeFinishes(headers) {
 }
 
 /** R47: which way the main button / automatic start took for this result. */
+export function describeAccessoryEvidence(value) {
+  const match = /^eyewear=(auto|keep|remove);hat=(auto|keep|remove);earrings=(auto|keep|remove);status=unmeasured$/.exec(String(value || ""));
+  if (!match) return "";
+  const labels = ["gözlük", "şapka", "küpe"];
+  const choices = {keep: "koru", remove: "kaldır"};
+  const requests = match.slice(1).map((choice, index) => choices[choice] ? labels[index] + ": " + choices[choice] : "").filter(Boolean);
+  return requests.length ? "Aksesuar tercihi: " + requests.join(" · ") + ". İstek yerel yeniden çizime iletildi; kalıntı/piksel kontrolü ölçülmedi, görsel doğrulama gerekiyor." : "";
+}
+
 export function describeRoute(value) {
   const route = String(value || "");
   if (!route) return "";

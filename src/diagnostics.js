@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r110";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r111";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v105";
+export const WEB_SHELL_VERSION = "retake-shell-v106";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -199,6 +199,8 @@ export function describeStepBudget(headers) {
   if (gazeShift) lines.push(gazeShift);
   const lipTone = describeLipTone(headers["x-retake-lip-tone"]);
   if (lipTone) lines.push(lipTone);
+  const beardTone = describeBeardTone(headers["x-retake-beard-tone"]);
+  if (beardTone) lines.push(beardTone);
   const toneDrift = describeToneDrift(headers["x-retake-tone-drift"]);
   if (toneDrift) lines.push(toneDrift);
   const mouthAlignment = describeMouthAlignment(headers["x-retake-mouth-alignment"], headers["x-retake-mouth-preservation"]);
@@ -1185,11 +1187,12 @@ export function describeMemoryBudget(value) {
 }
 
 const OBJECTIVE_NAMES = { identity: "kimlik", naturalness: "doğallık", regions: "en zayıf fotoğraf bölgesi",
-  eyes: "göz açıklığı", gaze: "bakış yönü", lips: "dudak/diş tonu", mouth: "ağız açıklığı", tone: "ten rengi" };
+  eyes: "göz açıklığı", gaze: "bakış yönü", lips: "dudak/diş tonu", beard: "sakal tonu", mouth: "ağız açıklığı", tone: "ten rengi" };
 const OBJECTIVE_VETOES = { "eyes-lowered": "göz kapakları düşmüş",
   "gaze-shifted": "bakış yönü kaymış", "gaze-diverged": "gözler farklı yönlere bakıyor",
   "lips-pale": "dudak solmuş", "lips-flushed": "dudak fazla kızarmış", "lips-lighter": "dudak açılmış",
-  "lips-darker": "dudak koyulaşmış", "teeth-brighter": "dişler fazla parlak", "teeth-duller": "dişler matlaşmış/kaybolmuş", "mouth-opening": "ağız açıklığı kaybolmuş",
+  "lips-darker": "dudak koyulaşmış", "teeth-brighter": "dişler fazla parlak", "teeth-duller": "dişler matlaşmış/kaybolmuş",
+  "beard-lighter": "sakal kişinin kendisinden açık", "beard-smoothed": "sakal dokusu yumuşamış", "mouth-opening": "ağız açıklığı kaybolmuş",
   "tone-drift": "ten rengi belirgin kaymış", "region-border": "kenar geçişi zayıf", "region-tone": "ton bölgesi zayıf",
   "region-grain": "gren zayıf", "region-detail": "ayrıntı zayıf", "region-light": "ışık zayıf" };
 
@@ -1761,5 +1764,29 @@ export function describeLipTone(value) {
     : `diş parlaklığı ${teeth[1].startsWith("-") ? "−" : "+"}%${Math.abs(Number(teeth[1])).toFixed(0)}`);
   const flags = (/(?:^|;)flags=([a-z,-]+)(?:;|$)/.exec(text)?.[1] || "").split(",").map(f => LIP_FLAG_TEXT[f]).filter(Boolean);
   return "Dudak ve diş tonu (çevredeki cilde göre fotoğraf–sonuç farkı; tahmini ölçüm, yalnız rapor, seçimi değiştirmez): "
+    + parts.join(", ") + "." + (flags.length ? " Uyarı: " + flags.join(", ") + "." : "");
+}
+
+// R109: lower face against the cheeks in the delivered pixels, beside the
+// person's own relation from the 25-photo profile. Report only.
+export function describeBeardTone(value) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;")) return "";
+  const status = /(?:^|;)status=([a-z-]+)(?::([a-z-]+))?/.exec(text);
+  if (status) return "Sakal tonu (motor ölçümü): ölçülemedi" + (status[2] ? " (" + status[2] + ")" : "") + ".";
+  const num = "([+-]\\d{1,3}\\.\\d)";
+  const delivered = new RegExp("(?:^|;)delivered=" + num + "," + num + "," + num + "(?:;|$)").exec(text);
+  if (!delivered) return "";
+  const signed = raw => { const n = Math.round(Math.abs(Number(raw))); return n === 0 ? "0" : (raw.startsWith("-") ? "−" : "+") + n; };
+  const parts = [`sonuçta alt yüz yanaktan ${signed(delivered[1])} L`];
+  const person = new RegExp("(?:^|;)person=" + num + "," + num + "," + num + "(?:;|$)").exec(text);
+  const gap = /(?:^|;)gap=([+-]\d{1,3}\.\d)(?:;|$)/.exec(text);
+  if (person) parts.push(`kişinin kendi fotoğraflarında ${signed(person[1])} L` + (gap ? ` (fark ${signed(gap[1])})` : ""));
+  else parts.push("kişinin profili ölçülmedi");
+  const texture = /(?:^|;)texture=(\d{1,2}\.\d{2})(?:;|$)/.exec(text);
+  if (texture) parts.push(`ince doku yanağın ${texture[1].replace(".", ",")} katı`);
+  const flagText = { "beard-lighter": "sakal kişinin kendisinden belirgin açık", "beard-smoothed": "sakal dokusu yumuşamış görünüyor" };
+  const flags = (/(?:^|;)flags=([a-z,-]+)(?:;|$)/.exec(text)?.[1] || "").split(",").map(f => flagText[f]).filter(Boolean);
+  return "Sakal tonu (alt yüzün yanağa göre farkı, Lab L; tahmini ölçüm, yalnız rapor, seçimi değiştirmez): "
     + parts.join(", ") + "." + (flags.length ? " Uyarı: " + flags.join(", ") + "." : "");
 }

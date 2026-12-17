@@ -197,7 +197,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r110"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r111"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3406,6 +3406,21 @@ def process_swap(
                     metadata["targetLandmarks"], float(metadata["faceBounds"]["width"]))
             except Exception as error:
                 lip_tone = f"v1;status=error:{type(error).__name__}"[:60]
+        # R109: report-only beard tone/texture against the person's own profile.
+        beard_tone = "v1;status=unmeasured:no-landmarks"
+        if metadata.get("targetLandmarks"):
+            try:
+                try:
+                    from .retake_appearance import beard_tone_header
+                except ImportError:
+                    from retake_appearance import beard_tone_header
+                beard_tone = beard_tone_header(
+                    cv2.imread(str(target_path), cv2.IMREAD_COLOR),
+                    cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED),
+                    metadata["targetLandmarks"], float(metadata["faceBounds"]["width"]),
+                    beard["offset"] if beard else None)
+            except Exception as error:
+                beard_tone = f"v1;status=error:{type(error).__name__}"[:60]
         result = encode_preblended_result(target_path, final_output)
         headers = {
             "X-Retake-Naturalness": "" if natural.get("score") is None else f"{natural['score']:.1f}",
@@ -3420,6 +3435,7 @@ def process_swap(
             "X-Retake-Eye-Height": eye_height[:120],
             "X-Retake-Gaze-Shift": gaze_shift[:120],
             "X-Retake-Lip-Tone": lip_tone[:120],
+            "X-Retake-Beard-Tone": beard_tone[:160],
             "X-Retake-Skin-Tone": tone_status,
             "X-Retake-Tone-Drift": tone_drift[:120],
             "X-Retake-Grain-Match": grain_status,
@@ -5057,7 +5073,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "

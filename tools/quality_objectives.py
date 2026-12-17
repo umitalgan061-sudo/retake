@@ -7,7 +7,8 @@ reports, without changing the choice:
 * whether the chosen candidate is *dominated*: another candidate is at least as
   good on every shared measured objective and clearly better on one;
 * which of the chosen candidate's measurements are *vetoes* (lowered eyelids,
-  a moved or diverging gaze (R107), a lip or tooth tone change (R108),
+  a moved or diverging gaze (R107), a lip or tooth tone change (R108), a lighter or
+  smoothed beard than the person's own (R109),
   a lost mouth opening, a strong tone drift, a weak photographic region);
 * the *balanced* pick: among candidates without vetoes whose identity is within
   a small band of the best identity, the one whose weakest quality objective is
@@ -32,7 +33,8 @@ TONE_STRONG = 6.0          # residual chroma drift (a*, b* units) after the tone
 REGION_WEAK = 45.0         # a naturalness region below this (0..100)
 GAZE_SHIFTED = 0.12        # same line as fine_features.GAZE_SHIFTED (eye widths)
 LIP_FLAGS = ("lips-pale", "lips-flushed", "lips-lighter", "lips-darker", "teeth-brighter", "teeth-duller")
-QUALITY_KEYS = ("naturalness", "regions", "eyes", "gaze", "mouth", "lips", "tone")
+BEARD_FLAGS = ("beard-lighter", "beard-smoothed")
+QUALITY_KEYS = ("naturalness", "regions", "eyes", "gaze", "mouth", "lips", "beard", "tone")
 MAX_CANDIDATES = 120
 
 
@@ -99,6 +101,11 @@ def objectives(headers: dict[str, str]) -> tuple[dict[str, float], list[str]]:
         light, red = abs(float(lip_values.group(1))), abs(float(lip_values.group(2)))
         out["lips"] = max(0.0, 1 - max(red / 9.0, light / 40.0))
         vetoes.extend(flag for flag in str(lip.get("flags") or "").split(",") if flag in LIP_FLAGS)
+    beard = _fields(h.get("x-retake-beard-tone"))
+    gap = _float(beard.get("gap"), -255, 255)
+    if gap is not None:
+        out["beard"] = max(0.0, 1 - max(0.0, gap) / 40.0)
+        vetoes.extend(flag for flag in str(beard.get("flags") or "").split(",") if flag in BEARD_FLAGS)
     tone = _fields(h.get("x-retake-tone-drift"))
     after = re.fullmatch(r"([+-]?\d{1,3}(?:\.\d+)?),([+-]?\d{1,3}(?:\.\d+)?)", tone.get("after", ""))
     if after:

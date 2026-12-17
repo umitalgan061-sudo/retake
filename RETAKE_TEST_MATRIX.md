@@ -69,3 +69,5 @@ R88: ters affine, semantik maskenin dışına piksel aktarılmaması, göz/kaş 
 R89: eşleştirilmiş seed planı, model CRC, özel klasör sınırı, sahte HTTP iş akışı ve sonuç kökeni (`test_r89_calibration_lab.py`). Fiziksel GPU ve Windows PowerShell gerçek çalıştırma ayrıca bekliyor.
 
 R90: geçici git snapshot testi (çalışma ağacı, untracked, listelenmemiş referanslar), Host/Origin/URL güvenliği. Gerçek tarayıcı/Windows ayrı açık.
+
+R91: gerçek sentetik PNG çözme, bozuk/kesik PNG, yanlış sahne geometrisi/sağlayıcı/deneme, farklı model/boyut eşleştirme reddi ve motor dış bölge raporu. Fiziksel GPU ve native tarayıcı PNG testi ayrı bekliyor.

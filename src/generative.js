@@ -77,6 +77,7 @@ export function describeGenerativeCost(provider, info, count, size) {
 
 export const EDIT_METHODS = Object.freeze(["auto", "swap", "redraw"]);
 const REDRAW_REASONS = new Set(["tiny-face", "small-face", "turned", "profile"]);
+const UNCERTAIN_REASONS = new Set(["no-mesh", "pose-unmeasured"]);
 
 /**
  * R44: which edit the main button (and the automatic start) runs.
@@ -89,9 +90,11 @@ export function chooseEditRoute({ method = "auto", assessment = null, providers 
   const chosen = EDIT_METHODS.includes(method) ? method : "auto";
   const local = Boolean(providers && typeof providers === "object" && Object.hasOwn(providers, "local"));
   if (chosen === "swap") return { route: "swap", reason: "chosen" };
-  if (!local) return { route: "swap", reason: chosen === "redraw" ? "no-local-model" : "no-local-model-auto" };
-  if (chosen === "redraw") return { route: "redraw", reason: "chosen" };
   const reasons = Array.isArray(assessment?.reasons) ? assessment.reasons : [];
+  const uncertain = !assessment || reasons.some((reason) => UNCERTAIN_REASONS.has(reason));
+  if (!local) return { route: "swap", reason: chosen === "redraw" ? "no-local-model" : uncertain ? "no-local-model-uncertain" : "no-local-model-auto" };
+  if (chosen === "redraw") return { route: "redraw", reason: "chosen" };
+  if (uncertain) return { route: "redraw", reason: "uncertain-input", reasons: reasons.filter((reason) => UNCERTAIN_REASONS.has(reason)) };
   const hard = reasons.filter((reason) => REDRAW_REASONS.has(reason));
   return hard.length ? { route: "redraw", reason: "hard-input", reasons: hard } : { route: "swap", reason: "clear-input" };
 }
@@ -103,6 +106,8 @@ export function describeEditRoute(route) {
     return "Otomatik yöntem: " + route.reasons.map((reason) => words[reason]).join(", ") +
       "; yüz değiştirme bu fotoğrafta girişteki kafayla sınırlı kalır, bu yüzden kişi baştan çiziliyor.";
   }
+  if (route?.reason === "uncertain-input") return "Baş açısı veya yüz noktaları doğrulanamadı; giriş düz yüz olarak kabul edilmiyor. Ücretsiz yerel baştan çizim öneriliyor.";
+  if (route?.reason === "no-local-model-uncertain") return "Baş açısı doğrulanamadı ve yerel FLUX yok; yüz değiştirme sonucu sınırlı kalabilir.";
   if (route?.reason === "no-local-model") return "Baştan çizim için yerel FLUX.2 Klein bulunamadı; yüz değiştirme ile devam ediliyor.";
   return "";
 }

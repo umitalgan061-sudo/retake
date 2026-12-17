@@ -318,7 +318,7 @@ def difficulty(profile: dict[str, Any]) -> dict[str, Any]:
         factors.append(("modest-face", 0.15))
     pose = _value(profile, "pose")
     if pose is None:
-        factors.append(("pose-unmeasured", 0.1))
+        factors.append(("pose-unmeasured", 0.55))
     else:
         yaw = abs(pose["yaw"])
         if yaw >= 40:
@@ -363,11 +363,14 @@ def processing_plan(profile: dict[str, Any], capabilities: dict[str, Any] | None
         return {"route": "no-change", "candidate_budget": 0, "difficulty": hard,
                 "reasons": ["target-unreadable"], "mode": "shadow"}
     face = (_value(profile, "face_size") or {}).get("min_edge_px", 0)
-    pose = _value(profile, "pose") or {}
+    pose = _value(profile, "pose")
     reasons: list[str] = []
     if face < 48:
         route = "minimal-fix"
         reasons.append("face under 48 px: identity transfer cannot be verified reliably")
+    elif pose is None:
+        route = "pose-aware-hybrid"
+        reasons.append("pose unmeasured: do not assume frontal; require geometry evidence before selecting a route")
     elif abs(pose.get("yaw", 0)) >= 40:
         route = "pose-aware-hybrid"
         reasons.append("strong yaw: pick references from the angle bank, check head proportion")

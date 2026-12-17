@@ -504,14 +504,16 @@ export function assessInputDifficulty({ faceWidth, faceHeight, yaw = null, meshF
     else if (turn >= INPUT_TURNED_DEGREES) reasons.push("turned");
   }
   if (!meshFound) reasons.push("no-mesh");
-  const hard = reasons.some((reason) => ["tiny-face", "profile", "no-mesh"].includes(reason)) || reasons.length >= 2;
+  else if (turn === null) reasons.push("pose-unmeasured");
+  const hard = reasons.some((reason) => ["tiny-face", "profile", "no-mesh", "pose-unmeasured"].includes(reason)) || reasons.length >= 2;
   const level = reasons.length === 0 ? "ok" : hard ? "hard" : "limited";
   const words = {
     "tiny-face": `yüz çok küçük (${Math.round(side)} px)`,
     "small-face": `yüz küçük (${Math.round(side)} px)`,
     "profile": `baş çok yana dönük (yaklaşık ${turn}°)`,
     "turned": `baş yana dönük (yaklaşık ${turn}°)`,
-    "no-mesh": "yüz noktaları doğrulanamadı"
+    "no-mesh": "yüz noktaları doğrulanamadı",
+    "pose-unmeasured": "baş açısı doğrulanamadı"
   };
   const text = level === "ok" ? "" :
     "Giriş değerlendirmesi: " + reasons.map((reason) => words[reason]).join(", ") + ". " +

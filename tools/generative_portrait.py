@@ -1169,6 +1169,77 @@ def pose_header(photo: dict[str, float] | None, candidates: list[dict[str, float
     return ";".join(parts)
 
 
+# --- R76: gaze direction against the photo (report only, estimate) ----------
+
+GAZE_NOTE = 0.35        # sclera-asymmetry difference worth naming
+GAZE_SIDE = 0.25        # |asymmetry| at or above which the eyes look to one side
+GAZE_MIN_EYE_SPAN = 18  # eye-to-eye distance (px) below which gaze is not estimated
+
+
+def eye_sclera_asymmetry(image: Any, centre: Any, span: float) -> float | None:
+    """Where the eye's white shows around the iris, in a window centred on one
+    eye landmark: (white right of the iris - white left) / all white. Negative
+    when the iris sits toward the image's right (eyes looking right), positive
+    toward the left, near 0 when looking ahead. An estimate from pixels only;
+    None when the window is off the image or shows too little white."""
+    import numpy as np
+
+    try:
+        cx, cy = float(centre[0]), float(centre[1])
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not (math.isfinite(cx) and math.isfinite(cy) and math.isfinite(span)):
+        return None
+    half_w, half_h = max(3, int(round(0.30 * span))), max(2, int(round(0.11 * span)))
+    width, height = image.size
+    left, top, right, bottom = int(round(cx)) - half_w, int(round(cy)) - half_h, int(round(cx)) + half_w + 1, int(round(cy)) + half_h + 1
+    if left < 0 or top < 0 or right > width or bottom > height:
+        return None
+    window = np.asarray(image.convert("RGB").crop((left, top, right, bottom)), dtype=np.float32)
+    lowest = window.min(axis=2)                      # white: high in every channel
+    brightness = window.mean(axis=2)
+    if float(brightness.max() - brightness.min()) < 40:
+        return None                                  # closed or blurred eye: no contrast
+    dark = brightness <= np.percentile(brightness, 20)
+    white = (lowest >= np.percentile(lowest, 85)) & (lowest >= brightness.min() + 0.6 * (brightness.max() - brightness.min()))
+    if int(dark.sum()) < 2 or int(white.sum()) < 4:
+        return None
+    columns = np.arange(window.shape[1], dtype=np.float32)[None, :].repeat(window.shape[0], axis=0)
+    iris_x = float(columns[dark].mean())
+    white_x = columns[white]
+    right_side, left_side = float((white_x > iris_x + 0.5).sum()), float((white_x < iris_x - 0.5).sum())
+    if right_side + left_side < 4:
+        return None
+    return (right_side - left_side) / (right_side + left_side)
+
+
+def gaze_features(image: Any, points: Any) -> float | None:
+    """Mean sclera asymmetry of the eyes that can be measured (see
+    eye_sclera_asymmetry). None when no eye can be measured or the face is
+    too small for the estimate."""
+    try:
+        (lx, ly), (rx, ry) = [(float(p[0]), float(p[1])) for p in list(points)[:2]]
+    except (TypeError, ValueError, IndexError):
+        return None
+    span = math.hypot(rx - lx, ry - ly)
+    if not math.isfinite(span) or span < GAZE_MIN_EYE_SPAN:
+        return None
+    found = [value for value in (eye_sclera_asymmetry(image, (lx, ly), span),
+                                 eye_sclera_asymmetry(image, (rx, ry), span)) if value is not None]
+    return sum(found) / len(found) if found else None
+
+
+def gaze_header(photo: float | None, candidates: list[float | None]) -> str:
+    """``v1;photo=-0.62;1:+0.05;2:na`` — the photo's estimate, then each
+    delivered candidate's own estimate, in delivered order. Changes nothing."""
+    if photo is None:
+        return "v1;status=unmeasured:photo-eyes"
+    parts = [f"v1;photo={photo:+.2f}"]
+    for number, found in enumerate(candidates, start=1):
+        parts.append(f"{number}:na" if found is None else f"{number}:{found:+.2f}")
+    return ";".join(parts)
+
+
 # --- R64: transitions at the edge of the redrawn head (report only) ----------
 
 TRANSITION_ZONES = ("top", "left", "right", "bottom")   # hair, ear/cheek sides, chin and neck
@@ -1691,6 +1762,21 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         except Exception as error:  # evidence must never fail the redraw
             pose_text = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers["X-Retake-Redraw-Pose"] = pose_text[:300]
+        # R76 (report only): where the eyes look, from the white around the iris.
+        try:
+            if face_points is None:
+                gaze_text = "v1;status=unmeasured:no-landmarks"
+            else:
+                with Image.open(scene_path) as opened:
+                    photo_crop = opened.convert("RGB").crop(crop)
+                gaze_found = []
+                for index in keep[:RESCALE_SHADOW_MAX]:
+                    with Image.open(io.BytesIO(images[order[keep.index(index)]])) as opened:
+                        gaze_found.append(gaze_features(opened.convert("RGB").crop(crop), face_points[1:][index]))
+                gaze_text = gaze_header(gaze_features(photo_crop, face_points[0]), gaze_found)
+        except Exception as error:  # evidence must never fail the redraw
+            gaze_text = f"v1;status=error:{type(error).__name__}"[:60]
+        gate_headers["X-Retake-Redraw-Gaze"] = gaze_text[:300]
         # R68 (report only): face width/height and eye span against the photo.
         try:
             if gate_status != "measured":

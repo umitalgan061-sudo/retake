@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R76: teslim edilen adayların bakış yönü, göz beyazının iris çevresindeki dağılımından tahmin
+edilir (`X-Retake-Redraw-Gaze`); yalnız rapor, seçimi değiştirmez. Revizyon r76.
 R69: motor yeniden çizdiği baş kutusunu (`X-Retake-Redraw-Box`) ve kutu dışında değişen
 pikselleri (`X-Retake-Redraw-Outside`, beklenen 0) bildirir; tarayıcı yalnız başı fotoğrafın
 kendi çözünürlüğüne yerleştirir. Küçültme yoksa varsayılan, varsa yalnız karşılaştırma görünümü.

@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r73";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r76";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -406,6 +406,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (transitions) lines.push(transitions);
   const pose = describePose(headers["x-retake-redraw-pose"]);
   if (pose) lines.push(pose);
+  const gaze = describeGaze(headers["x-retake-redraw-gaze"]);
+  if (gaze) lines.push(gaze);
   const light = describeLight(headers["x-retake-redraw-light"]);
   if (light) lines.push(light);
   const proportions = describeProportions(headers["x-retake-redraw-proportions"]);
@@ -761,6 +763,9 @@ export function describeRedrawCheck(headers = {}) {
     if (Number(aspect) >= 1.08 || Number(aspect) <= 0.92) flags.push(`yüz oranı değişmiş (${aspect} kat)`);
     if (eyes !== "na" && Math.abs(Number(eyes)) >= 0.04) flags.push("göz aralığı değişmiş");
   }
+  // R76: gaze is an estimate; it adds a finding when measured but is not counted as a dimension.
+  const gaze = /^v1;photo=([+-]\d\.\d{2});1:([+-]\d\.\d{2})(?:;|$)/.exec(String(headers["x-retake-redraw-gaze"] || ""));
+  if (gaze && Math.abs(Number(gaze[2]) - Number(gaze[1])) >= 0.35) flags.push("bakış yönü fotoğraftan farklı (tahmin)");
   const measuredCount = Object.keys(CHECK_NAMES).length - unmeasured.length;
   if (!measuredCount) return `Otomatik kalite özeti (yeniden çizim): ölçülemedi (${unmeasured.join(", ")}); motor r66'dan eski olabilir.`;
   const found = flags.length ? `fotoğraftan farklı: ${flags.join(", ")}` : "ölçülen boyutlarda fotoğrafa yakın";
@@ -807,6 +812,26 @@ export function describePose(value) {
     return `${number}. aday ${notes.length ? notes.join(", ") : "fotoğrafa yakın"}`;
   }) : [];
   return `Baş açısı ve ifade (fotoğrafa göre, 5 yüz noktasından; yalnız rapor, seçimi değiştirmez): ${rows.length ? rows.join("; ") : "aday ölçülmedi"}.`;
+}
+
+/** R76: where the eyes look, estimated from the white around the iris (report only). */
+export function describeGaze(value) {
+  const text = String(value || "");
+  const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
+  if (status) return `Bakış yönü (fotoğrafa göre): ölçülemedi (${status[1]}).`;
+  const match = /^v1;photo=([+-]\d\.\d{2})((?:;\d:(?:na|[+-]\d\.\d{2})){0,6})$/.exec(text);
+  if (!match) return "";
+  const where = value => value <= -0.25 ? "görüntünün sağına" : value >= 0.25 ? "görüntünün soluna" : "ileri (kameraya)";
+  const photo = Number(match[1]);
+  const rows = match[2] ? match[2].slice(1).split(";").map(row => {
+    const [number, rest] = row.split(":");
+    if (rest === "na") return `${number}. aday ölçülemedi`;
+    const found = Number(rest);
+    return Math.abs(found - photo) >= 0.35
+      ? `${number}. aday ${where(found)} bakıyor, fotoğraftan farklı`
+      : `${number}. aday fotoğrafa yakın`;
+  }) : [];
+  return `Bakış yönü (göz beyazının iris çevresindeki dağılımından tahmin; yalnız rapor, seçimi değiştirmez): fotoğrafta ${where(photo)}; ${rows.length ? rows.join("; ") : "aday ölçülmedi"}.`;
 }
 
 /** R62: other people's faces kept as the photo's own pixels in every candidate. */

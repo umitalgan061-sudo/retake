@@ -97,3 +97,7 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 ### R73 — görsel eleştirmen ve durgun arama kanıtı
 
 Göz hizasına dönüştürülmüş sol/köprü/sağ bölgelerde koyu çizgisel piksel oranı (her yerel yeniden çizim adayı, gölge); bu segmentasyon veya kalıntı yokluğu doğrulaması değildir. Ultra doğrulanmış kimlik skorlarının sırasından düşük kimlik durgunluğu ölçülür; ilk eşik turu raporlanır, yöntem henüz değişmez. Gerçek GPU kalibrasyonu ve bağımsız aksesuar sınıflandırma/onarım açık.
+
+### R76 — bakış yönü (yalnız rapor)
+
+17 Aralık GPU raporunda (motor r69) sonuç kameraya bakarken fotoğraftaki kişi yana bakıyordu; R65 bunu göremedi. Göz beyazının iris çevresindeki dağılımından bakış yönü tahmini her teslim edilen aday için raporlanır (`X-Retake-Redraw-Gaze`). Seçimi değiştirmez; gerçek GPU raporlarında tutarlılık bekleniyor. Aynı rapor R69'u doğruladı: kutu dışı 0 piksel.

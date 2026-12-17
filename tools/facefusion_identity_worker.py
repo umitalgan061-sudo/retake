@@ -46,7 +46,7 @@ def _fail_reference(reference_path: Path, message: str) -> RuntimeError:
     return RuntimeError(f"{reference_path.name}: {message}")
 
 
-def load_models(facefusion_dir: Path):
+def load_models(facefusion_dir: Path, *, precheck: bool = True):
     sys.path.insert(0, str(facefusion_dir))
     from facefusion import choices, face_detector, face_recognizer, state_manager, vision
 
@@ -63,9 +63,9 @@ def load_models(facefusion_dir: Path):
     state_manager.init_item("face_detector_margin", [0, 0, 0, 0])
     state_manager.init_item("face_detector_score", 0.35)
 
-    if not face_detector.pre_check():
+    if precheck and not face_detector.pre_check():
         raise RuntimeError("FaceFusion YOLO yüz algılayıcı ağırlıkları hazırlanamadı.")
-    if not face_recognizer.pre_check():
+    if precheck and not face_recognizer.pre_check():
         raise RuntimeError("FaceFusion ArcFace ONNX ağırlığı hazırlanamadı.")
     return face_detector, face_recognizer, vision
 

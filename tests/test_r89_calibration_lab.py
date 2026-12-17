@@ -40,3 +40,20 @@ class CalibrationLabTest(unittest.TestCase):
     def test_no_remote_endpoint_or_unknown_status(self):
         with self.assertRaises(ValueError):lab.local_request("https://example.com","")
         self.assertIsNone(lab.safe_status("private/path"))
+
+    def test_real_png_manifest_and_semantic_fraction(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            for i in range(26):
+                Image.new("RGB",(64,64),(i,20,40)).save(root/(str(i)+".png"))
+            manifest={"case":"fixture","target":"25.png","references":[str(i)+".png" for i in range(25)],
+                "generative_references":["0.png","1.png"],"faceBounds":{"x":10,"y":10,"width":40,"height":40},
+                "protectFaces":[]}
+            (root/"case.json").write_text(json.dumps(manifest),encoding="utf-8")
+            case,files,meta=lab.load_case(root,"case.json")
+            self.assertEqual(case,"fixture")
+            self.assertEqual(len(files),28)
+            self.assertEqual(meta["targetSize"],{"width":64,"height":64})
+        self.assertEqual(lab.semantic_glasses_fraction("v1;photo=na;1:100,10,80,5"),.1)
+        self.assertIsNone(lab.semantic_glasses_fraction("v1;photo=na;1:100,50,80,5"))

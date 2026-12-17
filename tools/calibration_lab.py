@@ -149,9 +149,14 @@ def load_case(root, filename):
         raise ValueError("25 identity crops and 2-8 generation references required")
     from PIL import Image
     files=[]
+    total_bytes=0
     for kind,names in (("target",[data["target"]]),("reference",refs),("generative_reference",heads)):
         for name in names:
-            raw=private_file(root,name).read_bytes()
+            path=private_file(root,name)
+            total_bytes+=path.stat().st_size
+            if total_bytes>MAX_BODY-65536: raise ValueError("case exceeds request budget")
+            raw=path.read_bytes()
+            if len(raw)>MAX_FILE: raise ValueError("file changed during read")
             import io
             with Image.open(io.BytesIO(raw)) as img:
                 if img.format not in ("PNG","JPEG") or img.width*img.height>16_000_000 or min(img.size)<32:
@@ -159,6 +164,8 @@ def load_case(root, filename):
                 if img.getexif().get(274,1)!=1: raise ValueError("normalize EXIF orientation first")
                 size=img.size
                 mime="image/png" if img.format=="PNG" else "image/jpeg"
+            # Pillow PNG getexif() can load the stream. Verify a fresh reader.
+            with Image.open(io.BytesIO(raw)) as img:
                 img.verify()
             files.append((kind,mime,raw))
             if kind=="target": target_size={"width":size[0],"height":size[1]}
@@ -236,12 +243,22 @@ def run_job(token,files,meta,variant,attempt,revision,request=local_request,cloc
     if status!=200 or not png.startswith(b"\x89PNG\r\n\x1a\n") or h.get("x-retake-quality-revision")!=revision or h.get("x-retake-calibration-variant")!=variant:
         raise ValueError("result provenance mismatch")
     # No image, filename, job ID or biometric vector in numeric report.
-    return {"status":"measured","seconds":round(clock()-start,2),
-        "cosine":numeric_header(h,"x-retake-similarity",-1,1),
+    cosine=numeric_header(h,"x-retake-similarity",-1,1)
+    return {"status":"measured" if cosine is not None else "identity-unmeasured","seconds":round(clock()-start,2),
+        "cosine":cosine,
+        "semantic_glasses_fraction":semantic_glasses_fraction(h.get("x-retake-redraw-semantic")),
         "photo_level":numeric_header(h,"x-retake-identity-photo-level",-1,1),
         "tone_repair":safe_status(h.get("x-retake-redraw-tone-repair")),
         "eyewear_repair":safe_status(h.get("x-retake-redraw-eyewear-repair")),
         "engine_scope":"motor-only"}
+
+def semantic_glasses_fraction(value):
+    rows=str(value or "").split(";")
+    found=[row[2:] for row in rows[1:] if row.startswith("1:")]
+    if rows[0]!="v1" or len(found)!=1 or not re.fullmatch(r"\d{1,6},\d{1,6},\d{1,6},\d{1,6}",found[0]):
+        return None
+    total,glasses,skin,eyes=map(int,found[0].split(","))
+    return glasses/total if 0<total<=262144 and glasses+skin+eyes<=total else None
 
 def safe_status(value):
     match=re.fullmatch(r"v1;status=([a-z-]{1,24})",str(value or ""))
@@ -269,6 +286,12 @@ def main(argv=None):
             raise ValueError("required local model integrity not verified")
         root=private_root(args.private_dir);case,files,meta=load_case(root,args.case)
         if variant=="eyewear": meta["eyewearRemove"]=True
+        # The private JSONL alone binds all input bytes and settings. The
+        # digest is not printed or submitted to the engine.
+        digest=hashlib.sha256(json.dumps(meta,sort_keys=True).encode())
+        for kind,mime,raw in files:
+            digest.update(kind.encode()+b"\0"+mime.encode()+b"\0"+hashlib.sha256(raw).digest())
+        input_fingerprint=digest.hexdigest()
         # Exclusive new report, never overwrite a user file.
         output=root/("calibration-"+uuid.uuid4().hex+".jsonl")
         with output.open("x",encoding="utf-8") as handle:
@@ -278,9 +301,9 @@ def main(argv=None):
                 try: row.update(run_job(token,files,meta,mode,attempt,report["engine_revision"]))
                 except Exception:
                     row["status"]="transport-or-validation-error"
-                    handle.write(json.dumps(row)+"\n");handle.flush()
+                    handle.write(json.dumps({**row,"input_fingerprint":input_fingerprint})+"\n");handle.flush()
                     print(json.dumps(row));return 2
-                handle.write(json.dumps(row)+"\n");handle.flush()
+                handle.write(json.dumps({**row,"input_fingerprint":input_fingerprint})+"\n");handle.flush()
                 print(json.dumps(row))
                 if row["status"]!="measured": return 2
         return 0

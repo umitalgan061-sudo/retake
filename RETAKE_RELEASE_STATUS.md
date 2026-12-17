@@ -48,3 +48,7 @@ Web kabuğu v75: belirsiz poz için mevcut yerel yeniden çizim yolunu kullanıc
 ### R71 aday durumu
 
 Web kabuğu v76, opt-in aksesuar tercihleri; motor kalite revizyonu değişmez. CI/Hosting ve gerçek GPU doğrulaması bekliyor. Aksesuar segmentasyonu ve kalıntı doğrulaması henüz yok.
+
+### R72 aday durumu
+
+Motor R72 ve web kabuğu v77: CPU telemetrisi (yalnız rapor), örnek sınırı. CI/Hosting/PC doğrulaması bekliyor; gerçek GPU performansı henüz ölçülmedi.

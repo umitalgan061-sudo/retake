@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r69";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r72";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -902,6 +902,12 @@ export function describeResources(value) {
   }
   const ramPeak = number("ram_peak"), ramTotal = number("ram_total");
   parts.push(ramPeak !== null && ramTotal !== null && ramPeak <= ramTotal ? `sistem RAM tepe ${ramPeak}/${ramTotal} MB` : "sistem RAM ölçülmedi");
+  // R72: device CPU, not the Retake process alone. Old reports stay compatible.
+  if (fields.cpu || fields.cpu_mean || fields.cpu_peak || fields.cpu_samples) {
+    const cpuMean = number("cpu_mean"), cpuPeak = number("cpu_peak"), cpuSamples = number("cpu_samples");
+    parts.push(cpuMean !== null && cpuPeak !== null && cpuMean <= cpuPeak && cpuPeak <= 100 && cpuSamples > 0
+      ? `CPU kullanımı ort. %${cpuMean}, tepe %${cpuPeak} (${cpuSamples} aralık)` : "CPU ölçülmedi");
+  }
   const samples = number("samples");
   return `Kaynaklar (cihaz geneli, iş süresince${samples !== null ? `, ${samples} örnek` : ""}): ${parts.join(" · ")}.`;
 }

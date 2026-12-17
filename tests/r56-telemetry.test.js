@@ -48,3 +48,10 @@ test("R56 revision, exposed headers and shell", async () => {
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
   assert.match(sw, /const SHELL_CACHE = "retake-shell-v(6[3-9]|[7-9]\d)";/);
 });
+
+
+test("R72 CPU measurements are separate and range checked", () => {
+  assert.match(describeResources("v1;vram=unmeasured;ram_total=32000;ram_peak=30000;cpu_mean=53;cpu_peak=96;cpu_samples=40;samples=41;interval=2"), /CPU kullanımı ort\. %53, tepe %96 \(40 aralık\)/);
+  assert.match(describeResources("v1;vram=unmeasured;ram=unmeasured;cpu=unmeasured;samples=0;interval=2"), /CPU ölçülmedi/);
+  assert.match(describeResources("v1;vram=unmeasured;ram=unmeasured;cpu_mean=80;cpu_peak=20;cpu_samples=3"), /CPU ölçülmedi/);
+});

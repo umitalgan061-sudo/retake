@@ -89,3 +89,7 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 
 - Kullanıcı seçimiyle gözlük, şapka ve küpe koru/kaldır seçenekleri, ücretsiz yerel baştan çizim yoluna aktarılır. Klasik swap ile çelişirse durur; yerel model yoksa harici sağlayıcıya geçmez. Başarısızlıkta sessiz swap geri dönüşü yok.
 - Talimat üretim ve cilalama raporunda ölçülmedi olarak gösterilir. Bu paket segmentasyon veya kalıntı tespiti değildir; otomatik doğrulama ve gerçek GPU A/B hâlâ açık.
+
+### R72 — kaynak telemetrisi
+
+- Windows/Linux cihaz geneli CPU ortalama/tepe kullanımı, örnek sayısı; VRAM/RAM korunur. RAM ölçülemese de örnek sayısı sınırlanır. Model yükleme ve süreç başına CPU/GPU ayrıştırması açık; hızlanma iddiası yok.

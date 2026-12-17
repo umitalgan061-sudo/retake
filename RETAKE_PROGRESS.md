@@ -324,6 +324,28 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R98 — ağız açıklığı: kapanan ağzı konum hatası sanmamak (yalnız rapor; Paket C/N)
+
+**Kanıt (17 Aralık, kullanıcının GPU raporları, motor r89):** ayna fotoğrafında tarayıcı ağız
+açıklığını 0,24→0,05 ölçtü; motorun R27 ağız onarımı `X-Retake-Mouth-Preservation:
+alignment-uncertain` diyerek denenmedi. Neden: R27 konumu ağız bölgesinin faz korelasyonuyla
+ölçüyor ve bu bölge açıklığın kendisini içeriyor; ağız kapanınca içerik değiştiği için kayma
+yüksek çıkıyor, yani kapı ağız en çok değiştiğinde kapanıyor. Sentetik testte tam hizalı ama
+ağzı kapanmış sonuçta ağız bölgesi kayması 7,8 px ölçüldü (eşik 2,5 px).
+
+**Yapılan:** `tools/fine_features.py` içinde `mouth_anchor_shift`: burun tabanından iç üst dudağa
+kadar olan bant (çene kapanınca yer değiştirmez) ayrı faz korelasyonuyla ölçülür;
+`mouth_opening_keep` fotoğrafın ağız içi kontrastının sonuçta korunan payını verir. Motor
+`X-Retake-Mouth-Alignment` başlığını gönderir (`v1;full=7.8;anchor=0.5;keep=0.21` veya
+`status=unmeasured:…`); tanı raporu "Ağız açıklığı" satırını yazar ve onarım konum yüzünden
+atlanıp bant hizalıysa bunu ayrıca belirtir. Sentetik testte hizalı kapanmış ağızda bant 0,5 px
+altında kaldı; gerçek 4–5 px kaymalarda bant 4–5 px ölçtü ve onarım yine engellendi.
+
+**Karar:** varsayılan değişmedi. `RETAKE_MOUTH_ANCHOR_ALIGN=1` ile ağız bölgesi kayması eşiği
+aştığında üst dudak bandı hizalıysa mevcut R27 onarımı (fotoğrafın ağız içi, kimlik tabanı ve
+görsel kapılar) denenebilir; bayrak varsayılan kapalı. Gerçek fotoğrafta ölçüm ve tarayıcı
+geometrisiyle uyum açık. Revizyon r98, kabuk v95.
+
 ## R97 — göz açıklığı yüksekliği: inmiş kapağı motor da görsün (yalnız rapor; Paket C/N)
 
 **Kanıt (17 Aralık, kullanıcının GPU raporları, motor r89):** scooter fotoğrafında tarayıcı

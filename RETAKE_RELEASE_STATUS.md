@@ -95,3 +95,5 @@ R86 #217 merge 378e54b; PR CI 359 JS + 976 Python başarılı. R85 Hosting 49993
 R88 aday: motor r88, web kabuğu v90, deneysel gerçek semantik donor piksel onarımı. CI bekliyor, fiziksel doğrulama açık; Hosting kota engeli sürüyor.
 
 R87 main CI 360 JS + 980 Python başarılı; Hosting 50000312269 kota korumasıyla deploy öncesi durdu. R88 #219 merge 1bd04d3, PR CI 361 JS + 983 Python başarılı. R89 aday: yerel kalibrasyon laboratuvarı, motor r89/kabuk v91; gerçek GPU ve CI/yayın bekliyor.
+
+R90 aday: yerel web başlatıcı ve sabit commit snapshot, web/motor revizyonu R89 ile aynı. CI bekliyor; Firebase yayın değil.

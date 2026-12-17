@@ -301,6 +301,8 @@ def main():
     os.environ["HF_HUB_DISABLE_TELEMETRY"]="1"
     if args.one_shot_output:
         stage = "input"
+        tick = time.monotonic()
+        timings = {}
         try:
             print("RETAKE_FLUX_STAGE=input", file=sys.stderr, flush=True)
             raw = sys.stdin.buffer.read(MAX_BODY + 1)
@@ -309,14 +311,23 @@ def main():
             request = json.loads(raw)
             prompt, images = parse_edit(request)
             seeds = parse_seeds(request)
+            now = time.monotonic()
+            timings["input"] = round(now-tick,3)
+            tick = now
             stage = "load"
             print("RETAKE_FLUX_STAGE=load", file=sys.stderr, flush=True)
             pipe, torch, _ = load_local_pipeline(args.model_dir, args.offload)
+            now = time.monotonic()
+            timings["load"] = round(now-tick,3)
+            tick = now
             stage = "inference"
             print("RETAKE_FLUX_STAGE=inference", file=sys.stderr, flush=True)
             outputs = edit_seeds(pipe, torch, prompt, images, args.max_edge, seeds)
             # Surface asynchronous CUDA errors before publishing the output.
             torch.cuda.synchronize()
+            now = time.monotonic()
+            timings["inference"] = round(now-tick,3)
+            tick = now
             stage = "output"
             print("RETAKE_FLUX_STAGE=output", file=sys.stderr, flush=True)
             rows = []
@@ -324,7 +335,8 @@ def main():
                 buffer = io.BytesIO()
                 output.save(buffer, format="PNG")
                 rows.append({"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")})
-            response = {"data": rows}
+            timings["encode"] = round(time.monotonic()-tick,3)
+            response = {"data": rows, "retake_timings": timings}
             args.one_shot_output.write_text(json.dumps(response), encoding="utf-8")
         except Exception as error:
             # Class name only (e.g. RuntimeError): never message, path or prompt.

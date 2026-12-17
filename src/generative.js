@@ -102,6 +102,21 @@ export function accessoryDiagnostic(value) {
   return ACCESSORY_KEYS.map(key => key + "=" + policy[key]).join(";") + ";status=unmeasured";
 }
 
+// R75: one local-only recovery experiment, after a completed swap. No automatic
+// winner selection or recursive fallback; keep the incumbent visible.
+export function planLocalRecovery({enabled=false, method, local=false, remote=false,
+  external=false, ask=false, accessories=null, outcome=null, maxCandidates=0}={}) {
+  if (!enabled || method!=="auto" || !local || remote || external || ask ||
+      hasAccessoryPreference(accessories) || !outcome || outcome.identitySufficient!=="no") return null;
+  const m = /^v1;status=plateau;verified=(\d{1,3});peak=(-?\d\.\d{4});target=(-?\d\.\d{4});first=(\d{1,3})$/.exec(
+    String(outcome.diagnostics?.["x-retake-ultra-plateau-shadow"]||""));
+  if (!m || Number(m[1])<8 || Number(m[4])<8 || Number(m[4])>Number(m[1])) return null;
+  const peak=Number(m[2]), target=Number(m[3]), score=outcome.similarity;
+  if (Math.abs(peak)>1 || Math.abs(target)>1 || !Number.isFinite(score) || Math.abs(score)>1 ||
+      target-peak<.079 || target-score<.079 || !Number.isInteger(maxCandidates) || maxCandidates<1) return null;
+  return {candidates:Math.min(2,maxCandidates), reason:"low-identity-plateau"};
+}
+
 export const EDIT_METHODS = Object.freeze(["auto", "swap", "redraw"]);
 const REDRAW_REASONS = new Set(["tiny-face", "small-face", "turned", "profile"]);
 const UNCERTAIN_REASONS = new Set(["no-mesh", "pose-unmeasured"]);

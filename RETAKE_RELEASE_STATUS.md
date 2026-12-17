@@ -54,3 +54,11 @@ Web kabuğu v76, opt-in aksesuar tercihleri; motor kalite revizyonu değişmez. 
 Motor R72 ve web kabuğu v77: CPU telemetrisi (yalnız rapor), örnek sınırı. CI/Hosting/PC doğrulaması bekliyor; gerçek GPU performansı henüz ölçülmedi.
 
 R70 #201 ve R71 #202: main CI ve verified hosting başarılı. R72 #203: PR CI başarılı, merge c5e3286; main yayın/PC doğrulaması ayrı. R73 aday: gölge görsel ölçüm ve durgunluk, CI/Hosting/GPU bekliyor.
+
+R74 aday: FLUX işçi süre ayrımı, motor R74/kabuk v79; CI, Hosting ve fiziksel GPU doğrulaması bekliyor.
+
+R75 aday: varsayılan kapalı otomatik yerel alternatif karşılaştırma (web kabuğu v80, motor R74). CI/Hosting ve gerçek GPU doğrulaması bekliyor.
+
+### R77 uzlaştırma adayı (17 Aralık)
+
+R73 #204: main CI başarılı ve Hosting 49982690706 başarılı. R76 #207 merge c921ef54bffa; PR CI başarılı, main CI/yayın bu kayıtta bekliyor. R74 #205 ve R75 #206 önceki PR CI başarılı; R76 üstünde birleştirilen R77 adayı, motor r77/kabuk v81. Birleşik CI, yayın ve yerel GPU doğrulaması bekliyor. #153 eski dalı merge edilmez.

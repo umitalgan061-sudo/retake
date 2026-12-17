@@ -912,3 +912,96 @@ def open_eye_candidate(target, result, landmarks, face_width, height_trigger=Fal
     candidate = result.copy()
     candidate[:, :, :3] = blended
     return candidate, "proposed", tuple(lowered)
+
+
+# R107: report-only gaze check. Each eye's dark iris/pupil centroid inside the
+# photo's own eye-opening outline, measured in the photo and in the delivered
+# pixels, relative to the eye-corner midpoint and in eye widths. It never
+# changes a pixel; quality_objectives reads it as one more shadow objective.
+GAZE_DARK_SHARE = 0.25     # darkest quarter of the opening = iris/pupil
+GAZE_MIN_PIXELS = 8
+GAZE_SHIFTED = 0.12        # of the eye width: the gaze visibly moved
+GAZE_DIVERGED = 0.08       # both eyes moved this far, in opposite directions
+
+
+def _dark_centroid(luma: np.ndarray, binary: np.ndarray) -> np.ndarray | None:
+    values = luma[binary]
+    if values.size < GAZE_MIN_PIXELS:
+        return None
+    threshold = float(np.quantile(values, GAZE_DARK_SHARE))
+    dark = binary & (luma <= threshold)
+    if int(dark.sum()) < GAZE_MIN_PIXELS // 2:
+        return None
+    weight = np.where(dark, threshold - luma + 1.0, 0.0).astype(np.float64)
+    total = float(weight.sum())
+    if total <= 0:
+        return None
+    ys, xs = np.indices(luma.shape)
+    return np.array([float((xs * weight).sum()) / total, float((ys * weight).sum()) / total])
+
+
+def gaze_offsets(target: np.ndarray, image: np.ndarray, landmarks: Any) -> dict[str, Any] | None:
+    """Per eye: (dx, dy) gaze move in eye widths, or a reason it was skipped."""
+    if (target is None or image is None or target.ndim != 3 or image.ndim != 3
+            or target.shape[:2] != image.shape[:2]):
+        return None
+    points = valid_mesh(landmarks, target.shape[:2])
+    if points is None:
+        return None
+    before_luma = _luma(target[:, :, :3].astype(np.float32))
+    after_luma = _luma(image[:, :, :3].astype(np.float32))
+    offsets: dict[str, Any] = {}
+    for eye in ("eye_r", "eye_l"):
+        if _eye_openness(points, eye) < MIN_EYE_OPENNESS:
+            offsets[eye] = "closed"
+            continue
+        masks = _eye_masks(points, eye, target.shape[:2])
+        contrast = eye_contrast(target, points, eye)
+        if masks is None or contrast is None:
+            offsets[eye] = "too-small"
+            continue
+        if contrast < EYE_MIN_CONTRAST:
+            offsets[eye] = "closed"
+            continue
+        _, binary, _, _ = masks
+        corner_a, corner_b = IRISES[eye][2][2], IRISES[eye][2][3]
+        width = float(np.linalg.norm(points[corner_a] - points[corner_b]))
+        before = _dark_centroid(before_luma, binary)
+        after = _dark_centroid(after_luma, binary)
+        if width < 6 or before is None or after is None:
+            offsets[eye] = "too-small"
+            continue
+        dx, dy = (after - before) / width
+        offsets[eye] = (round(float(dx), 3) + 0.0, round(float(dy), 3) + 0.0)  # no "-0.000"
+    return offsets
+
+
+def gaze_shift_header(target, result, landmarks, face_width) -> str:
+    """Report-only X-Retake-Gaze-Shift value (R107)."""
+    if not math.isfinite(face_width) or face_width < 48:
+        return "v1;status=unmeasured:small-face"
+    visible = visible_result(target, result)
+    offsets = gaze_offsets(target, visible, landmarks) if visible is not None else None
+    if offsets is None:
+        return "v1;status=unmeasured:no-mesh"
+    parts, shifted, moves = [], [], {}
+    for eye, value in offsets.items():
+        if isinstance(value, tuple):
+            dx, dy = value
+            parts.append(f"{eye}={dx:+.3f},{dy:+.3f}")
+            moves[eye] = value
+            if math.hypot(dx, dy) >= GAZE_SHIFTED:
+                shifted.append(eye)
+        else:
+            parts.append(f"{eye}={value}")
+    if not moves:
+        return "v1;" + ";".join(parts) + ";status=unmeasured:no-open-eye"
+    largest = max(math.hypot(dx, dy) for dx, dy in moves.values())
+    extra = f";max={largest:.3f}"
+    if shifted:
+        extra += ";shifted=" + ",".join(shifted)
+    if len(moves) == 2:
+        (rx, _), (lx, _) = moves["eye_r"], moves["eye_l"]
+        if rx * lx < 0 and min(abs(rx), abs(lx)) >= GAZE_DIVERGED:
+            extra += ";diverged=1"
+    return "v1;" + ";".join(parts) + extra

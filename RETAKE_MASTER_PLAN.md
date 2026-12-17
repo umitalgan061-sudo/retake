@@ -202,8 +202,11 @@ Model yükleyen her adımdan önce boş RAM ve Windows taahhüdü ölçülür; g
 ### R106 — çok ölçütlü kalite (gölge)
 Her aday kimlikle birlikte doğallık, en zayıf bölge, göz, ağız ve ton üzerinden karşılaştırılır; göz kapağı düşmesi, ağız açıklığı kaybı, güçlü ton kayması ve zayıf bölge veto sayılır. Dengeli seçim en çok 0,010 kosinüs kimlikten vazgeçebilir. Yalnız rapor; karar moduna geçiş laboratuvar kanıtı ve kullanıcı A/B onayından sonra.
 
+### R107 — göz ve bakış (yalnız rapor)
+Teslim edilen fotoğrafta her gözün koyu iris/göz bebeği merkezi fotoğrafa göre ölçülür (`X-Retake-Gaze-Shift`, göz genişliği cinsinden). Kayma ve iki gözün ters yöne gitmesi R106 gölgesinde uyarıdır. Düzeltme adımı yok; ölçüm gerçek laboratuvar verisiyle güvenilir çıkarsa düzeltme önce gölgede denenir.
+
 ### R105 — yerel test laboratuvarı (öne alındı)
 Kullanıcının seçtiği senaryonun isteği yalnız kendi bilgisayarında kataloglanır; laboratuvar senaryoları sırayla, kaynak bekleyerek yeniden oynatır, dört sürümü ayırır, Türkçe toplu rapor ve karşılaştırma üretir, sonuçları R55 kayıt dosyasına ekler. Sıradaki: `/api/generate` yeniden çizim isteğini de kataloglamak; motor tarafında iş iptali; kayıtlı aday PNG'leri üzerinde yeniden üretimsiz çevrimdışı ölçüm.
 
 ### Gerçek GPU/Windows doğrulaması bekleyenler (tek laboratuvar çalışmasında toplanacak)
-R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R103 aşama darboğazı, R104 bellek bütçesi eşikleri, R106 çok ölçütlü eşikler, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.
+R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R103 aşama darboğazı, R104 bellek bütçesi eşikleri, R106 çok ölçütlü eşikler, R107 bakış eşikleri, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.

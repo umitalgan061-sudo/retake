@@ -7,6 +7,7 @@ reports, without changing the choice:
 * whether the chosen candidate is *dominated*: another candidate is at least as
   good on every shared measured objective and clearly better on one;
 * which of the chosen candidate's measurements are *vetoes* (lowered eyelids,
+  a moved or diverging gaze (R107),
   a lost mouth opening, a strong tone drift, a weak photographic region);
 * the *balanced* pick: among candidates without vetoes whose identity is within
   a small band of the best identity, the one whose weakest quality objective is
@@ -29,7 +30,8 @@ EYE_LOWERED = 0.70         # same line as fine_features.EYE_HEIGHT_LOWERED
 MOUTH_LOST = 0.60          # an open mouth keeping < 60 % of its opening
 TONE_STRONG = 6.0          # residual chroma drift (a*, b* units) after the tone step
 REGION_WEAK = 45.0         # a naturalness region below this (0..100)
-QUALITY_KEYS = ("naturalness", "regions", "eyes", "mouth", "tone")
+GAZE_SHIFTED = 0.12        # same line as fine_features.GAZE_SHIFTED (eye widths)
+QUALITY_KEYS = ("naturalness", "regions", "eyes", "gaze", "mouth", "tone")
 MAX_CANDIDATES = 120
 
 
@@ -76,6 +78,14 @@ def objectives(headers: dict[str, str]) -> tuple[dict[str, float], list[str]]:
         out["eyes"] = min(1.0, min(heights))
         if min(heights) <= EYE_LOWERED or eye.get("lowered"):
             vetoes.append("eyes-lowered")
+    gaze = _fields(h.get("x-retake-gaze-shift"))
+    moved = _float(gaze.get("max"), 0, 5)
+    if moved is not None:
+        out["gaze"] = max(0.0, 1 - moved / (2 * GAZE_SHIFTED))
+        if moved >= GAZE_SHIFTED or gaze.get("shifted"):
+            vetoes.append("gaze-shifted")
+        if gaze.get("diverged") == "1":
+            vetoes.append("gaze-diverged")
     mouth = _fields(h.get("x-retake-mouth-alignment"))
     keep = _float(mouth.get("keep"), 0, 5)
     if keep is not None:

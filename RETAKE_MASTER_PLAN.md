@@ -164,3 +164,7 @@ Yerel BiSeNet maskesi ters affine ile kırpım koordinatına taşınır. Açık 
 ### R89 — tek komutlu yerel kalibrasyon ilk çalışan kapsam
 
 Salt okunur ön kontrol, özel vaka manifesti, eşleştirilmiş ve açıkça etkinleştirilen localhost motoru, aynı seed ile baseline/ton/semantik/gözlük varyantı, gerçek iş API ve sayısal JSONL. Normal kullanıcı varsayılanı değişmez. Kurulu CRC ve yerel FLUX readiness doğrulanır, arşivlenmiş nihai PNG ve diğer deney profilleri henüz yok. Fiziksel A/B bekliyor.
+
+### R90 — Firebase'den bağımsız yerel web
+
+HEAD Git nesnelerinden sabit, allowlist/ignore ve referans manifesti kontrollü localhost:4173 web sunumu. Host/Origin/cross-site koruması; çalışma ağacı özel dosyaları ve Git içeriği sunulmaz. Mevcut motor ayrı 8765; Firebase gerekmiyor, ilk MediaPipe kurulumu için ağ gerekebilir. Gerçek tarayıcı ve Windows testi açık.

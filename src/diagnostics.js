@@ -18,16 +18,26 @@ const MAX_VALUE = 300;
 export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r77";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v85";
+export const WEB_SHELL_VERSION = "retake-shell-v86";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
 }
 
 // Proof for the redraw intermediate cannot describe the pixels after polish.
+export function describeReferenceCoverage(value) {
+  const m=/^v1;available=(\d{1,3});selected=(\d{1,2});pose=(\d{1,3});selected_pose=(\d{1,2});quality=(\d{1,3});shadow_overlap=(na|\d{1,2})$/.exec(String(value||""));
+  if (!m) return "";
+  const [available, selected, pose, selectedPose, quality]=m.slice(1,6).map(Number);
+  const overlap=m[6]==="na"?null:Number(m[6]);
+  if (available>256||selected>8||selected>available||pose>available||selectedPose>Math.min(selected,pose)||quality>available||
+      (overlap!==null&&(overlap>selected||pose!==available||quality!==available))) return "";
+  return `Referans kapsamı: ${selected}/${available} kullanılabilir referans seçildi; seçilen ${selectedPose}/${selected} poz ölçümü mevcut; kalite ağırlığı ${quality}/${available}. Alternatif sıralama (gölge, karar değiştirmez): ${overlap===null?"ölçülmedi":overlap+"/"+selected+" ortak referans"}.`;
+}
+
 export function redrawPolishEvidence(headers = {}) {
   const out = {};
-  for (const [key, value] of Object.entries(headers)) {
+  for (const [key, value] of Object.entries(headers || {})) {
     if (!/^browser-redraw-[a-z-]+$/.test(key) || typeof value !== "string") continue;
     if (key === "browser-redraw-native-proof" || key === "browser-redraw-native-output") {
       out[key.replace("browser-redraw-native-", "browser-redraw-upstream-native-")] = value;
@@ -428,6 +438,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (headers["browser-chain"] === "redraw-polish" && (headers["browser-redraw-upstream-native-proof"] || headers["browser-redraw-native-proof"])) {
     lines.push("PNG koruma kanıtı yalnız ara yeniden çizime aittir; kimlik pekiştirmesi sonrası nihai piksel eşitliği bu kanıtla doğrulanmaz.");
   }
+  const coverage = describeReferenceCoverage(headers["browser-redraw-reference-coverage"]);
+  if (coverage) lines.push(coverage);
   const redrawCheck = describeRedrawCheck(headers);
   if (redrawCheck) lines.push(redrawCheck);
   const redrawTone = describeRedrawTone(headers["x-retake-redraw-tone"]);

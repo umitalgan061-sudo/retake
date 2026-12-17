@@ -53,3 +53,5 @@ R80: rank bazlı sayısal benchmark, eksik ölçüm ve geçersiz piksel kanıtı
 R81: doğrulanmış native teslim sırası, tüm adayların reddi, sınır/çelişkili PNG kanıtı, gerçek aday sırası ve motor kopyasının benchmark kanıtı olarak sayılmaması. `tests/r81-native-delivery.test.js`, `tests/test_r81_benchmark.py`. Gerçek GPU ve tarayıcı ayrı.
 
 R82: web kabuğu sözleşmesi, ara çıktı PNG kanıtı, eksik aday sırası ve motor/web izolasyonu (`tests/r82-provenance.test.js`, `tests/test_r82_benchmark.py`).
+
+R83: referans bütçesinden önce uygunluk filtresi, hedef dışlama, eksik poz/kalite, gölge sıralama ve sayısal kapsam (`tests/r83-reference-coverage.test.js`, `tests/test_r83_reference_benchmark.py`).

@@ -172,6 +172,16 @@ def _redraw_metrics(fields: dict[str,str]) -> dict[str, float | None]:
     values["native_protected_pixels"]=checked if valid else None
     values["native_changed_pixels"]=changed if valid else None
     values["native_max_channel_delta"]=max_delta if valid else None
+    coverage=fields.get("browser-redraw-reference-coverage","")
+    counts=[number(_field(coverage,key),0,256) for key in ("available","selected","pose","selected_pose","quality")]
+    overlap=number(_field(coverage,"shadow_overlap"),0,8)
+    good=(all(v is not None and v.is_integer() for v in counts)
+          and counts[1]<=min(counts[0],8) and counts[2]<=counts[0]
+          and counts[3]<=min(counts[1],counts[2]) and counts[4]<=counts[0])
+    for key,value in zip(("available","selected","pose_known","selected_pose_known","quality_known"),counts):
+        values["reference_"+key]=value if good else None
+    values["reference_shadow_overlap"]=(overlap if good and overlap is not None and overlap.is_integer()
+        and overlap<=counts[1] and counts[2]==counts[0]==counts[4] else None)
     return values
 
 
@@ -263,7 +273,8 @@ def compare(runs: list[dict[str, Any]], baseline: str, candidate: str) -> str:
                "flux_worker_inference_seconds","flux_worker_encode_seconds","plateau_first_verified_round",
                "tone_da","tone_db","gaze_estimate_abs_delta","eye_dark_left_percent","eye_dark_bridge_percent",
                "eye_dark_right_percent","yaw_proxy_delta","roll_delta_deg","mouth_width_delta","eye_mouth_height_delta",
-               "face_aspect_ratio","eye_span_delta","native_protected_pixels","native_changed_pixels","native_max_channel_delta")
+               "face_aspect_ratio","eye_span_delta","native_protected_pixels","native_changed_pixels","native_max_channel_delta",
+               "reference_available","reference_selected","reference_pose_known","reference_selected_pose_known","reference_quality_known","reference_shadow_overlap")
     for category, case, depth in cases:
         side = {revision: [run for run in runs if run["case"] == case and run["category"] == category
                             and (run.get("depth") or "unknown")==depth and run["revision"] == revision]

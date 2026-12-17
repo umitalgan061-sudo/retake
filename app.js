@@ -49,7 +49,7 @@ import {
   depthLabel, depthMinutes, describeDepthDuration, normalizeDepth, requestedDepth
 } from "./src/depth.js";
 import {
-  chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
+  chooseGenerativeReferences, referenceCoverage, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, historyEvictionIndex, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
@@ -2830,9 +2830,11 @@ async function runGenerativeEdit(options = {}) {
     const faceBounds = generativeFaceBounds(targetSnapshot.faces[faceIndex], natural.width, natural.height, scene.scale);
     if (!faceBounds) throw new Error("Seçilen yüzün konumu ölçülemedi.");
     const readyReferences = state.references.filter((reference) => reference.status === "ready" && reference.image && reference.blob);
+    const eligibleReferences = Array.from({length: local ? inputs.referenceBlobs.length : readyReferences.length}, (_,index)=>index)
+      .filter(index => local ? inputs.referenceBlobs[index] instanceof Blob : readyReferences[index]?.image?.naturalWidth > 0);
     const chosenReferences = chooseGenerativeReferences(inputs.poseDistances, inputs.referenceWeights,
-      local ? MAX_LOCAL_REFERENCES : MAX_GENERATIVE_REFERENCES, inputs.exactReferenceIndex)
-      .filter((index) => local ? inputs.referenceBlobs[index] instanceof Blob : readyReferences[index]?.image?.naturalWidth > 0);
+      local ? MAX_LOCAL_REFERENCES : MAX_GENERATIVE_REFERENCES, inputs.exactReferenceIndex, eligibleReferences);
+    const referenceEvidence = referenceCoverage(inputs.poseDistances, inputs.referenceWeights, eligibleReferences, chosenReferences, inputs.exactReferenceIndex);
     if (chosenReferences.length < MIN_GENERATIVE_REFERENCES) throw new Error("Yeniden üretim için yeterli referans fotoğrafı yok.");
     const form = new FormData();
     form.append("target", await drawToJpeg(targetSnapshot.image, scene.width, scene.height), "retake-scene.jpg");
@@ -2951,6 +2953,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-choice": decision.status,
       "browser-redraw-rank": String(candidate.rank),
       "browser-redraw-measurement-scope": "engine-before-browser",
+      "browser-redraw-reference-coverage": referenceEvidence,
       ...(candidate.nativeProof ? {"browser-redraw-native-proof":candidate.nativeProof} : {}),
       ...(local ? {"browser-redraw-native-output":candidate.nativeOutput || "engine-copy"} : {}),
       ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),

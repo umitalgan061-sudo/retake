@@ -81,3 +81,8 @@ R72 CPU/GPU, R73 durgunluk ve göz çevresi çizgileri, R74 FLUX işçi süreler
 Motor r77 ile web kabuğu v85 ayrı izlenir. Sonuç oluşturulduğunda web kabuğu kaydedilir; sonradan açık olan sayfadan sürüm tahmin edilmez. Kimlik pekiştirmesinde önceki PNG kanıtı yalnız ara aşama kanıtıdır, nihai çıktı değildir. Eksik indirilen adayın sıra numarası boş bırakılır; listeler kaymaz. `quality_benchmark.py report-web` aynı motor revizyonunda iki doğrulanmış web kabuğunu karşılaştırır; bilinmeyen sürümleri dışlar. Gerçek GPU/tarayıcı doğrulaması bekler; kalite kararını değiştirmez.
 
 Örnek: `python tools/quality_benchmark.py report-web --runs C:\\RetakePrivate\\benchmark\\runs.jsonl --revision portrait-quality-20261216-r77 --baseline-shell retake-shell-v84 --candidate-shell retake-shell-v85`. Aynı ayar/seed ve bağımsız tekrarlar hâlâ gerekir.
+
+
+### R83 — referans kapsamı ve gölge poz/kalite önerisi
+
+Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanılamayan bir dosya FLUX'un sınırlı referans yuvasını tüketmez. Öz-test hedefi dışlanmaya devam eder. Mevcut poz-önce sıralama korunur; alternatif poz ve kalite sıralamasının örtüşmesi yalnız gölge modda, toplam sayılar olarak raporlanır (referans kimliği, embedding ve dosya yok). Eksik poz/kalite ölçümü alternatif kazanç sayılmaz. Web kabuğu v86, motor r77. Yeni model yok; fiziksel GPU A/B açık.

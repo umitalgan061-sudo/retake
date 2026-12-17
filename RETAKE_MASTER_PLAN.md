@@ -101,3 +101,7 @@ Göz hizasına dönüştürülmüş sol/köprü/sağ bölgelerde koyu çizgisel 
 ### R74 — FLUX işçi aşama süreleri
 
 Yerel yeniden çizimin başarılı tek seferlik FLUX işçisinde girdi, model yükleme, CUDA senkronizasyonu dahil üretim ve PNG/base64 kodlama ayrı duvar saati ölçümleri. Eski işçiyle uyumlu, hatalı ölçüm yok sayılır. Süreç başlatma/başarısız yeniden denemeler ve saf GPU çekirdek süresi bu ölçümün dışında; FaceFusion model yükleme ayrı açık.
+
+### R75 — sınırlı otomatik alternatif (deneysel, varsayılan kapalı)
+
+Otomatik swap tamamlanınca R73 doğrulanmış düşük kimlik durgunluğu varsa ve sonuç hâlâ hedefin en az 0.079 altında ise, açık kullanıcı tercihiyle aynı yerel motorda en çok 2 yeniden çizim adayı. Harici sağlayıcı, uzaktan motor, aksesuar tercihi, elle swap veya her işten önce sor etkinse çalışmaz. Eski sonuç seçili kalır, cilalama ve geri dönüş döngüsü yok. Daha erken tur durdurma ve otomatik kazanan seçimi ayrı GPU A/B bekler.

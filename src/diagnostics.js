@@ -383,6 +383,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
     lines.push("Ek arama nedenleri: " + Array.from(counts, ([reason, count]) =>
       count > 1 ? `${names[reason]} × ${count}` : names[reason]).join(" · "));
   }
+  if (headers["browser-redraw-recovery"] === "comparison-only:low-identity-plateau") lines.push("Deneysel alternatif: düşük kimlik durgunluğundan sonra ücretsiz yerel yeniden çizim. Yalnız karşılaştırma; önceki sonuç otomatik değiştirilmedi.");
   const plateau = describePlateauShadow(headers["x-retake-ultra-plateau-shadow"]);
   if (plateau) lines.push(plateau);
   const searchStop = headers["x-retake-ultra-search-stop"];

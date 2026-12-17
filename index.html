@@ -167,6 +167,10 @@
               <input id="askBeforeRunToggle" type="checkbox" autocomplete="off">
               <span><strong>Her işten önce sor</strong><small>Kapalıyken işlem onay paneli açmadan başlar; ne nereye gittiği kısa bir notla gösterilir. Ücretli OpenAI/Gemini çağrıları her zaman sorulur.</small></span>
             </label>
+            <label id="adaptiveRecoveryRow" class="real-face-toggle" for="adaptiveRecoveryToggle" hidden>
+              <input id="adaptiveRecoveryToggle" type="checkbox" autocomplete="off">
+              <span><strong>Deneysel: düşük kimlikte yerel alternatif dene</strong><small>Otomatik yöntemde doğrulanmış düşük kimlik durgunluğundan sonra en çok iki ücretsiz yerel baştan çizim adayı üretir. Önceki sonucu değiştirmez; karşılaştırmayı sen yaparsın. Varsayılan kapalı.</small></span>
+            </label>
             <div id="directPortraitRow" hidden>
               <button id="directPortraitButton" class="download-button" type="button" aria-describedby="directPortraitNote" disabled>Referans portresi oluştur</button>
               <p id="directPortraitNote" class="disabled-note" aria-live="polite"></p>

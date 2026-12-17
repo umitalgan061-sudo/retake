@@ -125,3 +125,8 @@ Tarayıcı tam çözünürlükte birleştirdiği PNG'yi yeniden çözer; baş ku
 ### R80 — yerel kalibrasyon genişletmesi
 
 Yeni ölçümler sayısal allowlist ile benchmark'a eklenir, aday sırası ve kategori/derinlik ayrımı korunur. Gerçek seed/model/ayar eşitliği ayrıca kullanıcı tarafından sağlanır; otomatik A/B kanıtı değildir.
+
+
+### R81 — doğrulanmış native teslim ve aday kanıtı
+
+R78–R80 ana dala alındı (PR #209–211). R81: replace modunda nihai PNG kanıtı başarısız/ölçülemeyen adayın motor kopyası normal sonuç olarak verilmez. Baş kapısından geçen doğrulanmış diğer adaylar değerlendirilir; hiçbiri geçmezse önceki sonuç korunur. Compare modu açıkça motor kopyası ve doğrulanmış native karşılaştırmayı ayırır. Ölçüm, yeniden çözülmüş RGBA ile sınırlıdır; motorun kalite revizyonu r77, web kabuğu v84. Yeni model veya kalibre edilmemiş kalite eşiği yok. Gerçek tarayıcı ve GPU A/B bekliyor.

@@ -202,6 +202,23 @@ export function redrawDeliveryOrder(candidates, decision, limits = REDRAW_HEAD_S
   return [...eligible.filter(i=>i!==decision.index).reverse(), decision.index];
 }
 
+// R81: a failed or unmeasured decoded native proof cannot be delivered as
+// a successful full-resolution replacement. Keep the best eligible verified
+// candidate; do not silently substitute the re-encoded engine copy.
+export function nativeProofPassed(value) {
+  const m = /^v1;checked=([1-9]\d{0,7});changed=0;max=0$/.exec(String(value || ""));
+  return Boolean(m && Number(m[1]) <= 64_000_000);
+}
+
+export function verifiedNativeDelivery(candidates, decision, limits = REDRAW_HEAD_SCALE) {
+  const eligible = redrawDeliveryOrder(candidates, decision, limits)
+    .filter(index => nativeProofPassed(candidates[index]?.nativeProof));
+  if (!eligible.length) return { order: [], decision: { ...decision, index: null, status: "native-proof" } };
+  const index = eligible[eligible.length - 1];
+  return { order: eligible, decision: { ...decision, index,
+    status: index === decision.index ? decision.status : "native-next-candidate" } };
+}
+
 // Keep a comparison's incumbent even when result history reaches capacity.
 export function historyEvictionIndex(items, protectedItem) {
   const index = items.findIndex(item=>item!==protectedItem);
@@ -261,7 +278,10 @@ export function redrawRunDiagnostics(candidates = [], seconds = null, chosen = n
     (Number.isFinite(candidate?.similarity) && candidate.similarity >= -1 && candidate.similarity <= 1
       ? candidate.similarity.toFixed(3) : "na"));
   if (similarities.some((value) => value !== "na")) diagnostics["browser-redraw-similarities"] = similarities.join(",");
-  if (Number.isInteger(chosen) && chosen >= 0 && chosen < shown.length) diagnostics["browser-redraw-chosen"] = String(chosen + 1);
+  if (Number.isInteger(chosen) && chosen >= 0 && chosen < shown.length) {
+    const rank = shown[chosen]?.rank;
+    diagnostics["browser-redraw-chosen"] = String(Number.isInteger(rank) && rank >= 1 && rank <= 6 ? rank : chosen + 1);
+  }
   if (Number.isInteger(seconds) && seconds >= 0 && seconds < 86400) diagnostics["browser-redraw-seconds"] = String(seconds);
   return diagnostics;
 }

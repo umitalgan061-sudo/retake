@@ -116,3 +116,8 @@ geçmiş en yeni ara commit'i kurar ve meşgul motoru 15 dakikaya kadar bekler (
   güncel `managed_flux2.managed_diagnostics()` bu alanları tutmuyor; R33 sonrası
   `X-Retake-FLUX-Retry` ve `X-Retake-FLUX-Time` aynı ihtiyacı karşılıyor. PR'ın kapatılması
   kullanıcıya bırakıldı.
+
+
+### R81 — doğrulanmış native teslim ve aday kanıtı
+
+R78–R80 ana dala alındı (PR #209–211). R81: replace modunda nihai PNG kanıtı başarısız/ölçülemeyen adayın motor kopyası normal sonuç olarak verilmez. Baş kapısından geçen doğrulanmış diğer adaylar değerlendirilir; hiçbiri geçmezse önceki sonuç korunur. Compare modu açıkça motor kopyası ve doğrulanmış native karşılaştırmayı ayırır. Ölçüm, yeniden çözülmüş RGBA ile sınırlıdır; motorun kalite revizyonu r77, web kabuğu v84. Yeni model veya kalibre edilmemiş kalite eşiği yok. Gerçek tarayıcı ve GPU A/B bekliyor.

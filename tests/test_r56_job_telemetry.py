@@ -77,16 +77,16 @@ class ResourceSamplerTest(unittest.TestCase):
         readings = iter([1000, 5000, 3000])
         sampler = telemetry.ResourceSampler(
             gpu=lambda: {"name": "RTX 4070", "total": 12282.0, "used": float(next(readings)), "util": 50.0},
-            memory=lambda: (32000.0, 16000.0))
+            memory=lambda: (32000.0, 16000.0), cpu=lambda: None)
         for _ in range(3):
             sampler.sample()
         self.assertEqual(sampler.header(), "v1;gpu=RTX 4070;vram_total=12282;vram_peak=5000;vram_mean=3000;"
-                                           "util_mean=50;ram_total=32000;ram_peak=16000;samples=3;interval=2")
+                                           "util_mean=50;ram_total=32000;ram_peak=16000;cpu=unmeasured;samples=3;interval=2")
 
     def test_nothing_measured_says_unmeasured(self):
         sampler = telemetry.ResourceSampler(gpu=lambda: None, memory=lambda: None)
         sampler.sample()
-        self.assertEqual(sampler.header(), "v1;vram=unmeasured:no-reading;ram=unmeasured;samples=0;interval=2")
+        self.assertEqual(sampler.header(), "v1;vram=unmeasured:no-reading;ram=unmeasured;cpu=unmeasured;samples=0;interval=2")
 
     def test_a_hanging_nvidia_smi_stops_gpu_queries_but_keeps_ram(self):
         calls = []
@@ -119,6 +119,37 @@ class ResourceSamplerTest(unittest.TestCase):
         total, used = telemetry.system_memory()
         self.assertGreater(total, 0)
         self.assertLessEqual(used, total)
+
+
+class CpuTelemetryTest(unittest.TestCase):
+    def test_linux_ticks_do_not_double_count_guest(self):
+        self.assertEqual(telemetry.parse_linux_cpu_times("cpu 100 20 30 400 50 5 6 7 10 2"), (618, 168))
+        for line in ("", "cpu0 1 2 3 4", "cpu 1 2 3", "cpu 1 2 bad 4", "cpu 1 2 3 -4"):
+            self.assertIsNone(telemetry.parse_linux_cpu_times(line))
+
+    def test_interval_percent_and_counter_resets(self):
+        self.assertEqual(telemetry.cpu_percent((100, 40), (200, 100)), 60.0)
+        for prior, now in ((None, (200, 100)), ((200, 100), (100, 40)),
+                           ((100, 40), (100, 40)), ((100, 40), (200, 150))):
+            self.assertIsNone(telemetry.cpu_percent(prior, now))
+
+    def test_cpu_peak_mean_and_bounded_samples_without_ram(self):
+        times = iter([(100, 30), (200, 50), (300, 130)])
+        sampler = telemetry.ResourceSampler(cpu=lambda: next(times), memory=lambda: None,
+            gpu=lambda: {"name": "GPU", "total": 8000., "used": 1000., "util": 5.})
+        with patch.object(telemetry, "MAX_SAMPLES", 3):
+            for _ in range(10):
+                sampler.sample()
+        self.assertEqual(sampler._attempts, 3)
+        self.assertEqual(len(sampler.vram), 3)
+        self.assertIn("cpu_mean=50;cpu_peak=80;cpu_samples=2", sampler.header())
+        self.assertIn("ram=unmeasured", sampler.header())
+
+    @unittest.skipUnless(sys.platform.startswith("linux") or sys.platform == "win32", "supported OS")
+    def test_real_counters(self):
+        total, busy = telemetry.system_cpu_times()
+        self.assertGreater(total, 0)
+        self.assertTrue(0 <= busy <= total)
 
 
 class BenchmarkReadsTelemetryTest(unittest.TestCase):

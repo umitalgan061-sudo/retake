@@ -134,6 +134,51 @@ def system_memory() -> tuple[float, float] | None:
     return total / 1048576, (total - available) / 1048576
 
 
+def parse_linux_cpu_times(line: str) -> tuple[int, int] | None:
+    """Cumulative device CPU (total, busy) ticks. Do not double-count guests."""
+    fields = line.split()
+    if not fields or fields[0] != "cpu" or len(fields) < 5:
+        return None
+    try:
+        values = [int(v) for v in fields[1:9]]
+    except ValueError:
+        return None
+    if any(v < 0 for v in values):
+        return None
+    total = sum(values)
+    idle = values[3] + (values[4] if len(values) > 4 else 0)
+    return (total, total - idle) if total > 0 else None
+
+
+def system_cpu_times() -> tuple[int, int] | None:
+    """Device-wide CPU counters, with no extra dependency."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+            idle, kernel, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+            if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+                return None
+            def ticks(value):
+                return (int(value.dwHighDateTime) << 32) | int(value.dwLowDateTime)
+            total = ticks(kernel) + ticks(user)
+            busy = total - ticks(idle)
+            return (total, busy) if total > 0 and 0 <= busy <= total else None
+        if sys.platform.startswith("linux"):
+            with open("/proc/stat", encoding="ascii") as handle:
+                return parse_linux_cpu_times(handle.readline())
+    except Exception:
+        return None
+    return None
+
+
+def cpu_percent(previous: tuple[int, int] | None, current: tuple[int, int] | None) -> float | None:
+    if previous is None or current is None:
+        return None
+    total, busy = current[0] - previous[0], current[1] - previous[1]
+    return 100.0 * busy / total if total > 0 and 0 <= busy <= total else None
+
+
 _SNAPSHOT_LOCK = threading.Lock()
 _SNAPSHOT: dict[str, Any] = {"at": -1e9, "value": None}
 SNAPSHOT_MAX_AGE_SECONDS = 15.0
@@ -165,9 +210,13 @@ class ResourceSampler:
 
     def __init__(self, interval: float = SAMPLE_INTERVAL_SECONDS,
                  gpu: Callable[[], dict[str, Any] | None] = query_gpu,
-                 memory: Callable[[], tuple[float, float] | None] = system_memory) -> None:
+                 memory: Callable[[], tuple[float, float] | None] = system_memory,
+                 cpu: Callable[[], tuple[int, int] | None] = system_cpu_times) -> None:
         self.interval = max(0.05, float(interval))
-        self._gpu, self._memory = gpu, memory
+        self._gpu, self._memory, self._cpu = gpu, memory, cpu
+        self._attempts = 0
+        self._previous_cpu: tuple[int, int] | None = None
+        self.cpu: list[float] = []
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.gpu_name = ""
@@ -179,8 +228,19 @@ class ResourceSampler:
         self.gpu_error = ""
 
     def sample(self) -> None:
-        if len(self.ram) >= MAX_SAMPLES:
+        # Bound attempts even if RAM cannot be measured.
+        if self._attempts >= MAX_SAMPLES:
             return
+        self._attempts += 1
+        try:
+            current = self._cpu()
+            utilization = cpu_percent(self._previous_cpu, current)
+            if current is not None:
+                self._previous_cpu = current
+            if utilization is not None:
+                self.cpu.append(utilization)
+        except Exception:
+            pass
         if not self.gpu_error:
             try:
                 reading = self._gpu()
@@ -236,5 +296,10 @@ class ResourceSampler:
             parts += [f"ram_total={self.ram_total:.0f}", f"ram_peak={max(self.ram):.0f}"]
         else:
             parts.append("ram=unmeasured")
-        parts += [f"samples={max(len(self.vram), len(self.ram))}", f"interval={self.interval:g}"]
+        if self.cpu:
+            parts += [f"cpu_mean={sum(self.cpu) / len(self.cpu):.0f}", f"cpu_peak={max(self.cpu):.0f}",
+                      f"cpu_samples={len(self.cpu)}"]
+        else:
+            parts.append("cpu=unmeasured")
+        parts += [f"samples={max(len(self.vram), len(self.ram), len(self.cpu))}", f"interval={self.interval:g}"]
         return ";".join(parts)

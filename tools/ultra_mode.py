@@ -447,6 +447,24 @@ def low_identity_plateau_header(scores, headers):
             f"peak={peak:.4f};target={target:.4f};first={first or 0}")
 
 
+def experimental_low_identity_stop(scores, headers, depth_name, stale_rounds, *, consent=False, local_available=False):
+    """R85: only interrupt the grid on a current, sustained low plateau.
+    Existing refinement/finalist gates remain intact; no model launch here.
+    A historical plateau followed by a recent gain is not a stop signal.
+    """
+    if consent is not True or local_available is not True or depth_name not in ("deep", "max") or stale_rounds < 4:
+        return False
+    target = identity_aspiration(headers or {})
+    chosen = verified_candidate_score(headers or {})
+    values = list(scores)
+    if (target is None or chosen is None or len(values) < 12 or
+            any(type(v) not in (int, float) or not math.isfinite(v) or not -1 <= v <= 1 for v in values)):
+        return False
+    peak = max(values)
+    return (target - peak >= .08 and target - chosen >= .08
+            and peak - max(values[:-6]) <= .004)
+
+
 def adaptive_search_stop(headers, depth_name, completed, stale_rounds):
     """Only stop a deep search when identity AND all visual evidence are strong.
 

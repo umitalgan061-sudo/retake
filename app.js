@@ -51,7 +51,7 @@ import {
 import {
   chooseGenerativeReferences, referenceCoverage, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
-  EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery,
+  EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery, allowEarlyRecovery,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, historyEvictionIndex, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile, nativeProofPassed, verifiedNativeDelivery
@@ -2718,7 +2718,9 @@ async function runPrimaryEdit(options = {}) {
   const bank = state.referenceLoadToken, engine = state.engine;
   const enabled = elements.adaptiveRecoveryToggle?.checked === true;
   const external = elements.openaiPortraitToggle.checked || isNvidiaJudgeEnabled();
-  const outcome = await runFaceFusionEdit({ automatic, route: `${method}:swap:${route.reason}` });
+  const earlyRecovery = allowEarlyRecovery({enabled, method, local:Boolean(info?.providers?.local),
+    remote:state.engine.remote===true, external, ask:askBeforeRun(), accessories});
+  const outcome = await runFaceFusionEdit({ automatic, route: `${method}:swap:${route.reason}`, earlyRecovery });
   if (!outcome || state.isSwapping || target !== state.target || faceIndex !== state.selectedFaceIndex ||
       bank !== state.referenceLoadToken || engine !== state.engine || method !== selectedEditMethod()) return outcome;
   const current = state.faceFusionStatus.generative;
@@ -3322,6 +3324,9 @@ async function runFaceFusionEdit(options = {}) {
       metadata.selfTest = true;
     }
     if (useNvidiaJudge) metadata.nvidiaJudge = true;
+    if (options?.earlyRecovery === true && elements.adaptiveRecoveryToggle?.checked === true &&
+        !state.engine.remote && !direct && !benchmark && !useOpenaiPortrait && !useNvidiaJudge &&
+        !askBeforeRun() && ["deep","max"].includes(qualityDepth)) metadata.adaptiveRecovery = true;
     // R48: the target is the local FLUX redraw; the engine does not run FLUX on it again.
     if (options?.chain === "redraw-polish" && !direct && !benchmark) metadata.redrawPolish = true;
     // Only an engine that understands depths gets one (older ones reject nothing, but say nothing either).

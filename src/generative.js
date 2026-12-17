@@ -131,6 +131,13 @@ export function accessoryDiagnostic(value) {
   return ACCESSORY_KEYS.map(key => key + "=" + policy[key]).join(";") + ";status=unmeasured";
 }
 
+// R85: the existing, explicit experimental preference also permits a shorter
+// grid. Never apply it to manual swap, a remote or external job.
+export function allowEarlyRecovery({enabled=false, method, local=false, remote=false,
+  external=false, ask=false, accessories=null}={}) {
+  return enabled===true && method==="auto" && local===true && !remote && !external && !ask && !hasAccessoryPreference(accessories);
+}
+
 // R75: one local-only recovery experiment, after a completed swap. No automatic
 // winner selection or recursive fallback; keep the incumbent visible.
 export function planLocalRecovery({enabled=false, method, local=false, remote=false,

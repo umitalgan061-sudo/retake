@@ -70,6 +70,7 @@ function newestFirst(versions) {
 function planPrune(versions, liveName, keep, alsoKeep = []) {
   if (!Number.isInteger(keep) || keep < 1) throw new Error("--keep must be a whole number >= 1");
   const finalized = newestFirst(versions.filter((version) => version.status === "FINALIZED"));
+  if (!liveName || !finalized.some(v => v.name === liveName)) throw new Error("Live finalized version could not be verified; refusing prune.");
   const protectedNames = new Set([liveName, ...finalized.slice(0, keep).map((version) => version.name),
     ...alsoKeep.map((version) => version.name)].filter(Boolean));
   const remove = finalized.filter((version) => !protectedNames.has(version.name));
@@ -189,6 +190,12 @@ async function run(argv, connect, log = console.log) {
   }
   let deleted = 0;
   for (const version of plan.remove) {
+    // Re-read live before each destructive operation. Stop on any change or
+    // unavailable live pointer rather than trust the initial snapshot.
+    const currentLive = await liveVersionName(client);
+    if (!currentLive || currentLive !== live || version.name === currentLive) {
+      throw new Error("Live version changed or could not be verified; stopped prune. Re-run dry run.");
+    }
     await client.delete(`/sites/${SITE}/versions/${versionId(version)}`);
     deleted += 1;
   }

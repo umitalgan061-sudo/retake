@@ -93,3 +93,18 @@ test("files --minus lists what one release added over another; report marks LIVE
   assert.match(report.find((line) => line.startsWith("0615f7")), / CI .* 210 files/);
   assert.match(report.at(-1), /^5 stored versions, /);
 });
+
+
+test("prune refuses unknown live pointer and stops when live changes", async () => {
+  assert.throws(()=>tool.planPrune(versions,"",2),/Live finalized version/);
+  assert.throws(()=>tool.planPrune(versions,"sites/retake06-ua/versions/unknown",2),/Live finalized version/);
+  const client=fakeClient();
+  const get=client.get.bind(client);
+  let liveReads=0;
+  client.get=async (url,opts)=>{
+    if(url.endsWith("/channels/live") && ++liveReads>1) return {body:{release:{version:{name:versions[3].name}}}};
+    return get(url,opts);
+  };
+  await assert.rejects(tool.run(["prune","--keep","2","--yes"],async()=>({client}),()=>{}),/Live version changed/);
+  assert.equal(client.calls.filter(([method])=>method==="DELETE").length,0);
+});

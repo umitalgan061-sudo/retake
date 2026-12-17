@@ -19,7 +19,7 @@ export const PROVIDER_LABELS = Object.freeze({ local: "Bu bilgisayar (ücretsiz)
  * a frontal or a turned target both get matching views. The photo that is the
  * target itself is never sent as its own reference.
  */
-export function chooseGenerativeReferences(poseDistances, weights, count = MAX_GENERATIVE_REFERENCES, exclude = -1) {
+export function chooseGenerativeReferences(poseDistances, weights, count = MAX_GENERATIVE_REFERENCES, exclude = -1, eligibleIndices = null) {
   const total = Math.max(Array.isArray(weights) ? weights.length : 0, Array.isArray(poseDistances) ? poseDistances.length : 0);
   const limit = Math.max(0, Math.min(MAX_GENERATIVE_REFERENCES, Math.floor(Number(count) || 0)));
   const distance = (index) => {
@@ -30,10 +30,39 @@ export function chooseGenerativeReferences(poseDistances, weights, count = MAX_G
     const value = Array.isArray(weights) ? weights[index] : null;
     return Number.isFinite(value) ? value : 0;
   };
-  return Array.from({ length: total }, (_, index) => index)
-    .filter((index) => index !== exclude)
+  // Filter availability BEFORE truncating the ranked list. Invalid entries
+  // must not consume a scarce local FLUX reference slot.
+  const pool = Array.isArray(eligibleIndices)
+    ? [...new Set(eligibleIndices.filter(i => Number.isInteger(i) && i >= 0 && i < 256))]
+    : Array.from({ length: total }, (_, index) => index);
+  return pool.filter((index) => index !== exclude)
     .sort((a, b) => distance(a) - distance(b) || weight(b) - weight(a) || a - b)
     .slice(0, limit);
+}
+
+// R83: aggregate-only reference evidence and alternative pose/quality ranking.
+// No indices, embeddings, photos, paths or identity values leave this report.
+// The alternative is shadow-only; actual generation still uses pose-first.
+export function referenceCoverage(poseDistances, weights, eligibleIndices, chosen, exclude = -1) {
+  const pool = [...new Set((Array.isArray(eligibleIndices) ? eligibleIndices : [])
+    .filter(i => Number.isInteger(i) && i >= 0 && i < 256 && i !== exclude))];
+  const selected = [...new Set((Array.isArray(chosen) ? chosen : []).filter(i => pool.includes(i)))];
+  const distance = i => Array.isArray(poseDistances) && Number.isFinite(poseDistances[i]) && poseDistances[i]>=0 ? poseDistances[i] : null;
+  const weight = i => Array.isArray(weights) && Number.isFinite(weights[i]) && weights[i]>0 ? weights[i] : null;
+  const poseKnown = pool.filter(i=>distance(i)!==null).length;
+  const selectedPose = selected.filter(i=>distance(i)!==null).length;
+  const qualityKnown = pool.filter(i=>weight(i)!==null).length;
+  let overlap="na";
+  if (pool.length>1 && selected.length && poseKnown===pool.length && qualityKnown===pool.length) {
+    const byPose=[...pool].sort((a,b)=>distance(a)-distance(b)||a-b);
+    const byQuality=[...pool].sort((a,b)=>weight(b)-weight(a)||a-b);
+    const poseRank=new Map(byPose.map((i,r)=>[i,r]));
+    const qualityRank=new Map(byQuality.map((i,r)=>[i,r]));
+    const score=i=>poseRank.get(i)+qualityRank.get(i);
+    const alternative=[...pool].sort((a,b)=>score(a)-score(b)||distance(a)-distance(b)||a-b).slice(0,selected.length);
+    overlap=String(alternative.filter(i=>selected.includes(i)).length);
+  }
+  return `v1;available=${pool.length};selected=${selected.length};pose=${poseKnown};selected_pose=${selectedPose};quality=${qualityKnown};shadow_overlap=${overlap}`;
 }
 
 /** Pixel bounds of a detected face (normalized 0..1) in a scaled copy of the photo. */

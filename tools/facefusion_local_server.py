@@ -50,6 +50,7 @@ try:
     from .realism_crash import record_crash, crash_header
     from .job_telemetry import system_memory
     from .adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
+    from .benchmark_catalog import valid_case as benchmark_case, save_case as save_benchmark_case, list_cases as benchmark_cases, REPLAY_HEADER as BENCHMARK_REPLAY_HEADER
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from .neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from .portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -96,6 +97,7 @@ except ImportError:
     from realism_crash import record_crash, crash_header
     from job_telemetry import system_memory
     from adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
+    from benchmark_catalog import valid_case as benchmark_case, save_case as save_benchmark_case, list_cases as benchmark_cases, REPLAY_HEADER as BENCHMARK_REPLAY_HEADER
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -191,7 +193,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r102"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r105"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -5147,6 +5149,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "background_mode": os.environ.get('RETAKE_BACKGROUND') == '1',
             "busy": INFERENCE_LOCK.locked(),
             "local_calibration": os.environ.get("RETAKE_LOCAL_CALIBRATION") == "1",
+            # R105: local test catalog (scenario names only; the photos stay on this computer).
+            "benchmark_catalog": True,
+            "benchmark_cases": [row["slug"] for row in benchmark_cases()],
             "cleanup_after_job": True,
             "last_job_cleanup": getattr(self.server, 'last_job_cleanup', None),
             "job_result_ttl_seconds": JOB_RESULT_TTL_SECONDS,
@@ -5368,7 +5373,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 self._send_json(415, {"ok": False, "error": "multipart/form-data gerekli."})
                 return
 
-            parsed = parse_multipart(content_type, self.rfile.read(content_length))
+            body = self.rfile.read(content_length)
+            parsed = parse_multipart(content_type, body)
             if not (self.facefusion_dir / "facefusion.py").is_file():
                 self._send_json(503, {"ok": False, "error": "FaceFusion kurulumu bulunamadı. Kurulum betiğini çalıştır."})
                 return
@@ -5376,13 +5382,28 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             job_metadata = parsed[6] if isinstance(parsed, tuple) and len(parsed) == 7 and isinstance(parsed[6], dict) else {}
             depth = job_metadata.get("qualityDepth", ULTRA_DEFAULT_DEPTH)
             direct = bool(job_metadata.get("directPortrait"))
+            # R105: the user picked a test scenario; keep this exact request on this
+            # computer for local benchmark replays (never for a replay itself).
+            capture = None
+            scenario = benchmark_case(job_metadata.get("benchmarkCase"))
+            if scenario and not self.headers.get(BENCHMARK_REPLAY_HEADER):
+                try:
+                    capture = save_benchmark_case(scenario, body, content_type,
+                                                  revision=QUALITY_PIPELINE_REVISION, depth=depth)
+                except Exception as error:  # a capture failure never blocks the job
+                    capture = f"refused:{type(error).__name__}"
+                print(f"Test kataloğu: {scenario} senaryosu {'kaydedildi' if capture == 'saved' else 'kaydedilemedi (' + str(capture) + ')'}.", flush=True)
+            del body
             job = create_job(bool(getattr(self.server, "realism", None)) and not direct, depth, direct)
             threading.Thread(
                 target=run_job, args=(job, self.server, parsed), daemon=True,
                 name=f"retake-job-{job['id'][:6]}"
             ).start()
             started = True  # the worker thread now owns INFERENCE_LOCK
-            self._send_json(202, {"ok": True, "job_id": job["id"], "total": job["total"], "ultra": not direct})
+            receipt = {"ok": True, "job_id": job["id"], "total": job["total"], "ultra": not direct}
+            if capture is not None:
+                receipt["benchmark_capture"] = capture if capture == "saved" else str(capture)[:40]
+            self._send_json(202, receipt)
         except ValueError as error:
             self._send_json(400, {"ok": False, "error": str(error)})
         except (BrokenPipeError, ConnectionResetError):

@@ -35,10 +35,11 @@ CATEGORIES = (
     "close-selfie", "frontal", "three-quarter", "profile", "small-face", "far-sport",
     "group", "night", "glasses", "beard", "occlusion", "mixed-light", "motion-blur",
     "low-resolution", "wide-angle", "high-resolution", "gaze", "hair", "padel",
+    "local-lab",  # R105: replays recorded by tools/retake_benchmark.py
 )
 CASE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 REVISION = re.compile(r"^portrait-quality-\d{8}-r\d{2,3}$")
-DEPTHS = ("fast", "standard", "ultra", "max", "generative")
+DEPTHS = ("fast", "standard", "deep", "ultra", "max", "generative")
 SHELL = re.compile(r"^retake-shell-v[1-9][0-9]{0,4}$")
 
 

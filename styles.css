@@ -677,6 +677,10 @@ h1 em { display: inline-block; color: var(--ink); font-family: var(--font-serif)
 .quality-depth-option input:focus-visible + span { outline: 2px solid var(--lime); outline-offset: 2px; }
 .quality-depth-option input:disabled + span { opacity: .5; cursor: not-allowed; }
 .quality-depth-note { margin: 8px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.benchmark-case-row { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--glass); }
+.benchmark-case-row span { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.benchmark-case-row small { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.benchmark-case-row select { max-width: 48%; font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--glass); color: inherit; }
 
 /* Self-test benchmark */
 .benchmark-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0 6px; }

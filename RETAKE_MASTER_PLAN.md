@@ -113,3 +113,7 @@ Otomatik swap tamamlanınca R73 doğrulanmış düşük kimlik durgunluğu varsa
 ### R77 — R74/R75/R76 dal uzlaştırması
 
 R76 main'e bağımsız girdi; R74 ve R75 başarılı eski CI'larına rağmen R76 ile ortak revizyon ve CORS çakışması yaşadı. R77 üçünün kodunu birlikte korur, R75 varsayılan kapalıdır. R74/R75 önceki bağımsız CI kanıtı, birleşik R77 CI yerine geçmez.
+
+### R78 — teslim güvenliği
+
+Baş kapısından geçmeyen aday artık normal sonuç geçmişine girmez. En yüksek kimlikli ilk aday geçmiyorsa seçilen uygun aday gösterilir; tümü reddedilirse önceki sonuç korunur, yeni başarılı sonuç oluşturulmaz. R75 karşılaştırması önceki seçimi korur. Adaya özel kalite özeti doğru sıra numarasına bağlanır, rank-1 ton/kenar/ışık ölçümü başka adaya kopyalanmaz. Motor ölçümü nihai tarayıcı piksel ölçümü olarak sunulmaz. Yeni model/kalite eşiği yok.

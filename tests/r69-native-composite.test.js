@@ -64,5 +64,5 @@ test("R69 release pins its revision and shell cache, and the app pastes before p
   const paste = app.indexOf("planNativeRedraw(downloaded.blob");
   assert.ok(paste > app.indexOf("chooseRedrawCandidate(ranked)"), "choice is made on the engine's copy first");
   assert.ok(paste < app.indexOf("polishBlob = ranked[decision.index].blob"), "polish starts from the pasted photo");
-  assert.match(app, /addResult\(ranked\[0\]\.blob, label\(ranked\[0\]/);
+  assert.match(app, /for \(const index of deliveryOrder\)/);
 });

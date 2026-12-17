@@ -43,3 +43,5 @@ R73: sentetik göz çevresi çizgisi/boş bölge ve eksik landmark, düşük kim
 R75: deneysel alternatif yönlendirme (düşük kimlik, yeterli doğrulanmış turlar, açık onay, yerel model, harici/uzak/aksesuar engelleri, en çok iki aday); birim test, gerçek GPU doğrulaması açık.
 
 R77: R74/R75/R76 birlikte test edilir; ayrı dal yeşil sonuçları birleşik test yerine geçmez.
+
+R78: aday teslim sırası, tümü reddedilince boş teslim, karşılaştırma geçmişi koruma ve aday bazlı tanı (`r78-redraw-delivery.test.js`). GPU/gerçek tarayıcı doğrulaması açık.

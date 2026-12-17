@@ -24,3 +24,14 @@ Stop that engine and remove the environment variable after calibration;
 do not interrupt an active job. JSONL includes a private input fingerprint
 (not printed to console) and measured semantic fraction when available.
 An unavailable identity score is not a successful measured run.
+
+### R91 — decoded motor evidence and pair records
+The runner now requires a complete decodable single-frame PNG matching the
+motor scene dimensions and valid redraw rectangle, plus local provider,
+model and attempt receipts. An invalid result aborts the experiment. Each
+completed matched pair adds a JSONL record with cosine, elapsed-time and
+optional semantic-fraction deltas (variant minus baseline). Mismatched
+model, revision, attempt, seed schedule or dimensions abort comparison.
+Outside-box status is explicitly engine-reported aggregate evidence, not
+an independent check of the original or browser output. No automatic winner,
+new thresholds, image archive or native PNG claim. Real GPU validation pending.

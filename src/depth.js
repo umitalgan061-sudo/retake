@@ -107,3 +107,10 @@ export function describeDepthDuration(depth, health = null) {
   const [low, high] = depthMinutes(depth, health);
   return `${depthLabel(depth)} · yaklaşık ${low}–${high} dakika`;
 }
+
+// R114: opt-in "adaptive finishing" for Derin/En yüksek. It is a separate
+// choice, off by default, and never changes what a depth means: only an engine
+// that advertises it, a local engine and a deep/max depth may send it.
+export function adaptiveProfileAllowed({ supported = false, remote = false, depth = "" } = {}) {
+  return supported === true && remote !== true && (depth === "deep" || depth === "max");
+}

@@ -201,7 +201,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r115"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r116"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -531,9 +531,18 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
     quality_depth = metadata.get('qualityDepth', ULTRA_DEFAULT_DEPTH)
     if not isinstance(quality_depth, str) or quality_depth not in ULTRA_DEPTHS:
         raise ValueError('Kalite derinliği standard, deep veya max olmalı.')
+    # R114: opt-in adaptive finishing for Derin/En yüksek. Off by default; it
+    # never changes what a selected depth means, only lets the R102 plateau
+    # rule end the grid early with the best verified candidate kept.
+    adaptive_profile = metadata.get("adaptiveProfile", False)
+    if type(adaptive_profile) is not bool:
+        raise ValueError("Adaptif bitirme seçeneği true/false olmalı.")
+    adaptive_profile = adaptive_profile and quality_depth in ("deep", "max") and not (
+        self_test or direct or redraw_polish or nvidia_judge or openai_portrait)
     return {
         'qualityDepth': quality_depth,
         'adaptiveRecovery': adaptive_recovery,
+        "adaptiveProfile": adaptive_profile,
         'selfTest': self_test,
         'neckHarmonize': neck_harmonize,
         "redrawPolish": redraw_polish,
@@ -3922,7 +3931,9 @@ def run_ultra_search(
     # R102: per-round trace for the adaptive round budget (shadow unless the
     # user's RETAKE_ADAPTIVE_ROUNDS=1 opts in). Best candidate always kept.
     round_trace: list[AdaptiveRound] = []
-    adaptive_active = os.environ.get("RETAKE_ADAPTIVE_ROUNDS") == "1"
+    # R114: or the user's per-job opt-in (validated to deep/max only).
+    adaptive_profile = metadata.get("adaptiveProfile") is True and depth.name in ("deep", "max")
+    adaptive_active = os.environ.get("RETAKE_ADAPTIVE_ROUNDS") == "1" or adaptive_profile
 
     def trace_round(variation: int, seconds: float, identity: float | None) -> None:
         if len(round_trace) >= 64:
@@ -4524,6 +4535,8 @@ def run_ultra_search(
         "X-Retake-Ultra-Search-Stop": search_stop,
         "X-Retake-Ultra-Plateau-Shadow": low_identity_plateau_header(round_scores.values(), best_headers),
         "X-Retake-Ultra-Round-Trace": adaptive_trace_header(round_trace)[:1400],
+        "X-Retake-Adaptive-Profile": ("on;stopped=" + ("yes" if search_stop == "adaptive-plateau" else "no"))
+                                     if adaptive_profile else "off",
         "X-Retake-Adaptive-Rounds": adaptive_decision_header(round_trace, depth.name,
                                                              active=search_stop == "adaptive-plateau")[:240],
         "X-Retake-Multi-Objective": multi_objective_shadow(records, best_spec, best_headers),
@@ -5101,7 +5114,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -5238,6 +5251,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             # v23: selectable quality depth (longer search, refinement,
             # several realism finalists) and a job-sized pass cache.
             "quality_depths": True,
+            # R114: opt-in adaptive finishing (metadata.adaptiveProfile).
+            "adaptive_profile": True,
             # v24: mesh-guided finishing of eyes, brows, lips, nose tip,
             # teeth, catchlights and eye whites (verified per candidate).
             "fine_features": True,

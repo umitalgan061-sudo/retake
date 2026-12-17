@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r115";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r116";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v110";
+export const WEB_SHELL_VERSION = "retake-shell-v111";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -490,6 +490,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   else if (searchStop === "grid-complete") lines.push("Arama: planlanan varyasyonlar tamamlandı.");
   else if (searchStop === "search-budget") lines.push("Arama: yeni tur başlatma süresi doldu.");
   else if (searchStop === "grid-or-budget") lines.push("Arama: varyasyon listesi veya süre bütçesi tamamlandı.");
+  const adaptiveProfile = describeAdaptiveProfile(headers["x-retake-adaptive-profile"]);
+  if (adaptiveProfile) lines.push(adaptiveProfile);
   if (headers["x-retake-identity-sufficient"] === "no") lines.push("Kimlik: seçilen aday arama hedefinin altında kaldı.");
   const identityLimit = describeIdentityLimit(headers["x-retake-identity-limit"]);
   if (identityLimit) lines.push(identityLimit);
@@ -1699,6 +1701,14 @@ export function describeSelfCorrection(value) {
   const retry = ((fields.find(([key]) => key === "would_retry") || [])[1] || "").split(",").filter(name => CORRECTION_STEPS[name]);
   return "Öz düzeltme (gölge): kalan kusurlar: " + rows.join("; ") + "."
     + (retry.length ? " Plan: " + retry.map(name => CORRECTION_STEPS[name]).join(", ") + " adımı bir kez daha denenirdi; şimdilik uygulanmadı." : " Ek onarım planlanmadı.");
+}
+
+// R114: the user's opt-in adaptive finishing. "off" says nothing.
+export function describeAdaptiveProfile(value) {
+  const text = String(value || "");
+  if (text === "on;stopped=yes") return "Adaptif bitirme (deneysel, senin seçimin): son turlar anlamlı kazanım getirmedi; en iyi doğrulanmış aday korunarak kalan turlar atlandı.";
+  if (text === "on;stopped=no") return "Adaptif bitirme (deneysel, senin seçimin): turlar kazanım getirmeye devam etti; erken durdurma olmadı.";
+  return "";
 }
 
 // R112: which measurable conditions limit the identity score of the result.

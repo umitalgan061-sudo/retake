@@ -61,6 +61,7 @@ FEATURES = (
     ("R111 model yeniden yükleme", "x-retake-realism-reload"),
     ("R112 kimlik sınırları", "x-retake-identity-limit"),
     ("R113 öz düzeltme", "x-retake-self-correction"),
+    ("R114 adaptif bitirme", "x-retake-adaptive-profile"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
 BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
@@ -298,6 +299,8 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "correction_defects": _number(correction.get("defects"), 0, 30),
         "correction_retry": [v for v in str(correction.get("would_retry") or "").split(",")
                              if v in ("eyes", "mouth", "tone", "grain", "texture")],
+        "adaptive_profile": ({"on;stopped=yes": "stopped", "on;stopped=no": "on", "off": "off"}
+                             .get(str(h.get("x-retake-adaptive-profile") or "").strip())),
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

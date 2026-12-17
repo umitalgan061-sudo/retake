@@ -324,6 +324,28 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R114 — akıllı kalite profilleri: adaptif bitirme seçeneği (isteğe bağlı, varsayılan kapalı)
+
+**Neden:** programın §13 maddesi: sabit tur sayısı yerine kalite kazanımı ve kaynak bütçesi
+kullan; kullanıcının seçtiği profilin anlamını izinsiz değiştirme; uygunsa ayrı seçenek ekle.
+
+**Denetim:** Standart/Derin/En yüksek sabit grid bütçeleriyle çalışıyor. R102 kazanım kuralı
+(son turlar kimlik ve doğallıkta anlamlı kazanım getirmezse dur, en iyi adayı koru) yalnız
+`RETAKE_ADAPTIVE_ROUNDS=1` ortam değişkeniyle açılabiliyordu; web'den seçilemiyordu.
+
+**Yapılan:**
+- Motor: yeni istek alanı `adaptiveProfile` (true/false, varsayılan false). Yalnız Derin ve En
+  yüksekte, öz-test, doğrudan portre, yeniden çizim pekiştirmesi, NVIDIA jüri ve OpenAI portre
+  dışında geçerli; Standart'ta yok sayılır. Açıkken o iş için R102 kuralı karar modunda çalışır.
+  Başlık `X-Retake-Adaptive-Profile` (`off`, `on;stopped=yes|no`), sağlık alanı `adaptive_profile`.
+- Web: kalite derinliğinin altında ayrı "Adaptif bitirme (deneysel)" kutusu; yalnız motor
+  destekliyorsa, yerel motorda ve Derin/En yüksek seçiliyken görünür, her açılışta kapalı başlar.
+  Rapor satırı durdurmanın olup olmadığını söyler; laboratuvar satırı da okur.
+- Revizyon r116, kabuk v111.
+
+**Ölçülmedi:** gerçek GPU'da ne kadar süre kazandırdığı ve kaliteyi düşürüp düşürmediği. Bu
+yüzden varsayılan kapalı; laboratuvarda aynı senaryo açık/kapalı karşılaştırılınca karar verilir.
+
 ## R113 — öz düzeltme döngüsü: kalan kusurlar ve ek tur planı (gölge)
 
 **Neden:** programın öz düzeltme maddesi (§8): analiz → kusur → yöntem → yeni aday → yeniden ölç

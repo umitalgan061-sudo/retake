@@ -74,3 +74,10 @@ henüz yok; Paket R/V'de ele alınacak.
 ## R80 — ölçüm kapsamı ve karşılaştırma
 
 R72 CPU/GPU, R73 durgunluk ve göz çevresi çizgileri, R74 FLUX işçi süreleri, R65/R68 poz/oran, R76 bakış tahmini ve R79 native PNG kanıtı beyaz listedeki sayılarla kaydedilir. Aday sırası olmayan eski raporların adaya özgü metrikleri ölçülmedi sayılır; 1. adayın tonu başka adaya aktarılmaz. Vaka + kategori + derinlik birlikte gruplanır. Seed/model/ayar eşitliği tanı raporundan kanıtlanamaz; aynı koşullarda üçer tekrar ve kullanıcı A/B protokolü hâlâ gerekli. Yeni kategoriler: high-resolution, gaze, hair, padel.
+
+
+### R82 — sonuç kökeni ve yerel web benchmark izolasyonu
+
+Motor r77 ile web kabuğu v85 ayrı izlenir. Sonuç oluşturulduğunda web kabuğu kaydedilir; sonradan açık olan sayfadan sürüm tahmin edilmez. Kimlik pekiştirmesinde önceki PNG kanıtı yalnız ara aşama kanıtıdır, nihai çıktı değildir. Eksik indirilen adayın sıra numarası boş bırakılır; listeler kaymaz. `quality_benchmark.py report-web` aynı motor revizyonunda iki doğrulanmış web kabuğunu karşılaştırır; bilinmeyen sürümleri dışlar. Gerçek GPU/tarayıcı doğrulaması bekler; kalite kararını değiştirmez.
+
+Örnek: `python tools/quality_benchmark.py report-web --runs C:\\RetakePrivate\\benchmark\\runs.jsonl --revision portrait-quality-20261216-r77 --baseline-shell retake-shell-v84 --candidate-shell retake-shell-v85`. Aynı ayar/seed ve bağımsız tekrarlar hâlâ gerekir.

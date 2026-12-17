@@ -56,7 +56,7 @@ import {
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile, nativeProofPassed, verifiedNativeDelivery
 } from "./src/generative.js";
-import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
+import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, resultShellEvidence, redrawPolishEvidence, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
 import {
   bestResultIndex,
@@ -989,7 +989,7 @@ function addResult(blob, label, scores = {}, options = {}) {
     nativeFinish: scores.nativeFinish && typeof scores.nativeFinish === "object" ? scores.nativeFinish : null,
     portraitGeometry: scores.portraitGeometry ?? null,
     sourcePortraitQuality: scores.sourcePortraitQuality ?? null,
-    diagnostics: scores.diagnostics && typeof scores.diagnostics === "object" ? scores.diagnostics : null,
+    diagnostics: scores.diagnostics && typeof scores.diagnostics === "object" ? resultShellEvidence(scores.diagnostics) : null,
     qualityComparison: scores.qualityComparison || null,
     fineDetail: scores.fineDetail || "",
     catchlights: scores.catchlights || "",
@@ -3500,9 +3500,7 @@ async function runFaceFusionEdit(options = {}) {
       }
       if (options?.chain === "redraw-polish") {
         scores.diagnostics['browser-chain'] = "redraw-polish";
-        for (const [key, value] of Object.entries(options.redrawDiagnostics || {})) {
-          if (/^browser-redraw-[a-z-]+$/.test(key) && typeof value === "string") scores.diagnostics[key] = value;
-        }
+        Object.assign(scores.diagnostics, redrawPolishEvidence(options.redrawDiagnostics));
       }
     }
     const qualityComparison = createQualityBaseline(await withComparisonOutput(compareContext, delivered.blob),scores.diagnostics);

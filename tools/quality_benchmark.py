@@ -39,6 +39,7 @@ CATEGORIES = (
 CASE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 REVISION = re.compile(r"^portrait-quality-\d{8}-r\d{2,3}$")
 DEPTHS = ("fast", "standard", "ultra", "max", "generative")
+SHELL = re.compile(r"^retake-shell-v[1-9][0-9]{0,4}$")
 
 
 def _number(value: str, low: float, high: float) -> float | None:
@@ -166,7 +167,8 @@ def _redraw_metrics(fields: dict[str,str]) -> dict[str, float | None]:
     valid=(checked is not None and changed is not None and max_delta is not None
            and all(v.is_integer() for v in (checked, changed, max_delta))
            and changed<=checked and ((changed==0)==(max_delta==0))
-           and fields.get("browser-redraw-native-output") != "engine-copy")
+           and fields.get("browser-redraw-native-output") != "engine-copy"
+           and fields.get("browser-chain") != "redraw-polish")
     values["native_protected_pixels"]=checked if valid else None
     values["native_changed_pixels"]=changed if valid else None
     values["native_max_channel_delta"]=max_delta if valid else None
@@ -208,12 +210,14 @@ def build_record(report: str, case: str, category: str, *, peak_vram_mb: float |
     metrics.update(_redraw_metrics(fields))
     depth = fields.get("@depth", "")
     engine = fields.get("@engine", "")
+    shell = fields.get("browser-result-shell", "")
     return {
         "schema": SCHEMA_VERSION,
         "case": case,
         "category": category,
         "revision": revision,
         "engine_revision": engine if REVISION.match(engine) else None,
+        "web_shell": shell if SHELL.fullmatch(shell) else None,
         "depth": depth if depth in DEPTHS else None,
         "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(recorded_at)),
         "metrics": metrics,
@@ -285,6 +289,17 @@ def compare(runs: list[dict[str, Any]], baseline: str, candidate: str) -> str:
     return "\n".join(lines)
 
 
+def compare_web(runs: list[dict[str, Any]], revision: str, baseline_shell: str, candidate_shell: str) -> str:
+    """Compare shell revisions under a single result-producing engine revision.
+    No inference from the current site or connected engine is allowed."""
+    if not REVISION.fullmatch(revision) or not SHELL.fullmatch(baseline_shell) or not SHELL.fullmatch(candidate_shell) or baseline_shell == candidate_shell:
+        raise ValueError("Aynı motor revizyonu ve iki farklı doğrulanmış web kabuğu gerekli.")
+    selected = [{**r, "revision": r["web_shell"]} for r in runs
+                if r.get("revision")==revision and r.get("web_shell") in (baseline_shell, candidate_shell)]
+    return ("Motor sabit: " + revision + ". Yalnız sonuç oluşturulurken kaydedilmiş web kabuğu; eski/eksik kayıtlar hariç.\n\n"
+            + compare(selected, baseline_shell, candidate_shell))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Retake yerel benchmark kaydı ve karşılaştırması")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -299,6 +314,11 @@ def main(argv: list[str] | None = None) -> int:
     report.add_argument("--runs", required=True, type=Path)
     report.add_argument("--baseline", required=True)
     report.add_argument("--candidate", required=True)
+    web = sub.add_parser("report-web", help="aynı motorla iki web kabuğunu karşılaştır")
+    web.add_argument("--runs", required=True, type=Path)
+    web.add_argument("--revision", required=True)
+    web.add_argument("--baseline-shell", required=True)
+    web.add_argument("--candidate-shell", required=True)
     args = parser.parse_args(argv)
     if args.command == "add":
         record = build_record(args.report.read_text(encoding="utf-8-sig"), args.case, args.category,
@@ -308,6 +328,15 @@ def main(argv: list[str] | None = None) -> int:
             handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
         print(f"Kaydedildi: {record['case']} · {record['revision']} · ölçülmeyen {len(record['unmeasured'])} alan")
         return 0
+    if args.command == "report-web":
+        try:
+            result = compare_web(read_runs(args.runs), args.revision, args.baseline_shell, args.candidate_shell)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(result)
+        return 0
+    if args.baseline == args.candidate:
+        parser.error("iki farklı motor sürümü gerekli; web kabuğu için report-web kullan")
     if not (REVISION.match(args.baseline) and REVISION.match(args.candidate)):
         parser.error("baseline/candidate: portrait-quality-YYYYMMDD-rNN")
     print(compare(read_runs(args.runs), args.baseline, args.candidate))

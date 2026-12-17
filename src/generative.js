@@ -269,7 +269,12 @@ export function advanceRedrawAttempt(saved, key) {
  * 0.85–1.15 limits can be tuned from real runs.
  */
 export function redrawRunDiagnostics(candidates = [], seconds = null, chosen = null) {
-  const shown = candidates.slice(0, 6);
+  // Preserve the actual rank slots when an extra candidate failed to download.
+  // Old callers without explicit ranks keep their positional representation.
+  const source = candidates.slice(0, 6);
+  const ranked = source.length > 0 && source.every(c => Number.isInteger(c?.rank) && c.rank>=1 && c.rank<=6)
+    && new Set(source.map(c=>c.rank)).size===source.length;
+  const shown = ranked ? Array.from({length:Math.max(...source.map(c=>c.rank))}, (_,i)=>source.find(c=>c.rank===i+1) || null) : source;
   const scales = shown.map((candidate) =>
     (Number.isFinite(candidate?.scale) ? candidate.scale.toFixed(2) : "na"));
   const diagnostics = { "browser-redraw-scales": scales.join(",") };
@@ -278,9 +283,8 @@ export function redrawRunDiagnostics(candidates = [], seconds = null, chosen = n
     (Number.isFinite(candidate?.similarity) && candidate.similarity >= -1 && candidate.similarity <= 1
       ? candidate.similarity.toFixed(3) : "na"));
   if (similarities.some((value) => value !== "na")) diagnostics["browser-redraw-similarities"] = similarities.join(",");
-  if (Number.isInteger(chosen) && chosen >= 0 && chosen < shown.length) {
-    const rank = shown[chosen]?.rank;
-    diagnostics["browser-redraw-chosen"] = String(Number.isInteger(rank) && rank >= 1 && rank <= 6 ? rank : chosen + 1);
+  if (Number.isInteger(chosen) && chosen >= 0 && chosen < source.length) {
+    diagnostics["browser-redraw-chosen"] = String(ranked ? source[chosen].rank : chosen + 1);
   }
   if (Number.isInteger(seconds) && seconds >= 0 && seconds < 86400) diagnostics["browser-redraw-seconds"] = String(seconds);
   return diagnostics;

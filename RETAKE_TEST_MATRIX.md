@@ -51,3 +51,5 @@ R79: sentetik RGBA farkı, izinli maske, korunan yüz, parça ofseti ve geçersi
 R80: rank bazlı sayısal benchmark, eksik ölçüm ve geçersiz piksel kanıtı, vaka/kategori/derinlik izolasyonu (`test_r80_benchmark.py`).
 
 R81: doğrulanmış native teslim sırası, tüm adayların reddi, sınır/çelişkili PNG kanıtı, gerçek aday sırası ve motor kopyasının benchmark kanıtı olarak sayılmaması. `tests/r81-native-delivery.test.js`, `tests/test_r81_benchmark.py`. Gerçek GPU ve tarayıcı ayrı.
+
+R82: web kabuğu sözleşmesi, ara çıktı PNG kanıtı, eksik aday sırası ve motor/web izolasyonu (`tests/r82-provenance.test.js`, `tests/test_r82_benchmark.py`).

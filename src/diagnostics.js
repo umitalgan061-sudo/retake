@@ -17,6 +17,24 @@ const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
 export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r77";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
+// R82: the browser shell and engine model revision are independent.
+export const WEB_SHELL_VERSION = "retake-shell-v85";
+
+export function resultShellEvidence(headers = {}) {
+  return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
+}
+
+// Proof for the redraw intermediate cannot describe the pixels after polish.
+export function redrawPolishEvidence(headers = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (!/^browser-redraw-[a-z-]+$/.test(key) || typeof value !== "string") continue;
+    if (key === "browser-redraw-native-proof" || key === "browser-redraw-native-output") {
+      out[key.replace("browser-redraw-native-", "browser-redraw-upstream-native-")] = value;
+    } else out[key] = value;
+  }
+  return out;
+}
 
 // Windows/POSIX paths and file names never leave the device.
 export function scrub(value) {
@@ -176,7 +194,8 @@ export function describeStepBudget(headers) {
       kept: "en yakın aday kullanıldı",
       "next-candidate": "en yakın aday başı büyüttüğü için sonraki uygun aday kullanıldı",
       unmeasured: "hiçbir adayda baş ölçülemedi; yeniden çizim uygulanmadı",
-      "head-size": "hiçbir adayda baş boyutu korunmadı; yeniden çizim uygulanmadı"
+      "head-size": "hiçbir adayda baş boyutu korunmadı; yeniden çizim uygulanmadı",
+      "native-next-candidate": "önceki aday PNG koruma kapısından geçmedi; doğrulanmış diğer aday seçildi"
     }[headers["browser-redraw-choice"]] || "";
     const scales = String(headers["browser-redraw-scales"] || "").split(",")
       .filter((value) => /^(\d\.\d{2}|na)$/.test(value)).slice(0, 6)
@@ -406,6 +425,9 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   const engineGate = describeEngineHeadGate(headers);
   if (engineGate) lines.push(engineGate);
   if (headers["browser-redraw-measurement-scope"] === "engine-before-browser") lines.push("Yeniden çizim kalite ölçümleri motor adayına aittir; tarayıcı birleştirmesi veya kimlik pekiştirmesi sonrası nihai piksel ölçümü değildir.");
+  if (headers["browser-chain"] === "redraw-polish" && (headers["browser-redraw-upstream-native-proof"] || headers["browser-redraw-native-proof"])) {
+    lines.push("PNG koruma kanıtı yalnız ara yeniden çizime aittir; kimlik pekiştirmesi sonrası nihai piksel eşitliği bu kanıtla doğrulanmaz.");
+  }
   const redrawCheck = describeRedrawCheck(headers);
   if (redrawCheck) lines.push(redrawCheck);
   const redrawTone = describeRedrawTone(headers["x-retake-redraw-tone"]);

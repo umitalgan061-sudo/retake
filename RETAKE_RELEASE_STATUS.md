@@ -103,3 +103,5 @@ R91 aday: kalibrasyon makbuzları ve gerçek motor PNG çözme, eşli fark rapor
 R91 #223 merge 5e1e9e7; PR Web quality 50022958520 başarılı. R92 aday: web kabuğu v92, motor r89 değişmez; native PNG geometri ölçümü ve motor kimlik kapsamı etiketi. Main CI, Hosting ve fiziksel tarayıcı/GPU ayrı doğrulanır.
 
 R94 aday: web v93, motor r89; yerel referans kapsamı ve 2B geometri paneli. CI, Hosting ve gerçek tarayıcı doğrulaması ayrı.
+
+R94 #226 merge 8e0d842, birleşik PR CI 50034977127 başarılı. R96 aday: web kabuğu v95, motor kalite revizyonu r89 (paralel #227 henüz merge edilmemiştir). Bölgesel 2B dağılım yalnız yerel profil panelinde; CI, merge, Hosting ve gerçek tarayıcı doğrulaması ayrı.

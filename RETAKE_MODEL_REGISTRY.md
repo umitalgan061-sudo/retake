@@ -25,3 +25,5 @@ dışında ticari hak varsayılmaz. Bu oturumda hiçbir model indirilmedi/deği�
 2. VRAM ve süre RTX A4000'de ölçülür.
 3. Aynı 25 referans, aynı hedefler, sabit tohumlarla A/B (ArcFace + gerçeklik + ayrıntı + maske dışı).
 4. Ancak ölçülmüş kazançla varsayılana alınır; bu tabloya kanıtıyla eklenir.
+
+R86: local-only experimental BiSeNet adapter reuses existing FaceFusion 3.9.2 `bisenet_resnet_34.onnx` (upstream model metadata identifies yakhyo/MIT, see https://github.com/facefusion/facefusion/blob/3.9.2/facefusion/face_masker.py and `choices.py`, `face_helper.py`). No new weight fetched; local CRC sidecar checked for integrity only, not publisher authenticity. CPU ONNX 512px, documented face/eyewear classes only; hair/beard/hat unsupported by this contract. Physical model inference and quality calibration pending.

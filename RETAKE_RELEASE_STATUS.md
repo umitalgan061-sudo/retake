@@ -87,3 +87,5 @@ Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanıl
 R83 #214 merge cc2c7b9, CI başarılı; main yayın ayrıca doğrulanır. R84 aday: motor r84 ve kabuk v87, deneysel ten onarımı yeniden ölçüm/geri alma. CI ve fiziksel GPU doğrulaması bekliyor.
 
 R85 aday: motor r85, kabuk v88, açık izinli deneysel erken grid durdurma. CI/Hosting ve GPU A/B bekliyor.
+
+R86 aday: motor r86, kabuk v89, yerel BiSeNet semantik segmentasyon adaptörü; CI/Hosting ve gerçek model doğrulaması bekliyor. Onarım yok, deneysel kapalı.

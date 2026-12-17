@@ -59,3 +59,5 @@ R83: referans bütçesinden önce uygunluk filtresi, hedef dışlama, eksik poz/
 R84: ton onarımında yeni tam görüntü skoru, kırpım skoru gerilemesi, ölçülmeyen skor, ölçek hatası ve byte geri alma (`test_r60_redraw_tone.py`). Fiziksel GPU açık.
 
 R85: durgunluk yeni kazançla kesildiğinde durmama, minimum tur, açık izin, derinlik, yerel model ve çelişen metadata (`test_r85_early_recovery.py`, `r85-early-recovery.test.js`). Gerçek GPU süre ve kalite ayrı açık.
+
+R86: yerel hash kontrolü, hizalama, sahte ONNX çıktı sözleşmesi/etiket maskeleri, geçersiz geometri ve rapor (`test_r86_semantic_parser.py`, `r86-semantic-parser.test.js`). Gerçek kurulu ONNX model testi ayrı açık.

@@ -55,3 +55,5 @@ R81: doğrulanmış native teslim sırası, tüm adayların reddi, sınır/çeli
 R82: web kabuğu sözleşmesi, ara çıktı PNG kanıtı, eksik aday sırası ve motor/web izolasyonu (`tests/r82-provenance.test.js`, `tests/test_r82_benchmark.py`).
 
 R83: referans bütçesinden önce uygunluk filtresi, hedef dışlama, eksik poz/kalite, gölge sıralama ve sayısal kapsam (`tests/r83-reference-coverage.test.js`, `tests/test_r83_reference_benchmark.py`).
+
+R84: ton onarımında yeni tam görüntü skoru, kırpım skoru gerilemesi, ölçülmeyen skor, ölçek hatası ve byte geri alma (`test_r60_redraw_tone.py`). Fiziksel GPU açık.

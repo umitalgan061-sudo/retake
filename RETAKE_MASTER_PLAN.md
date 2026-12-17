@@ -140,3 +140,7 @@ Motor r77 ile web kabuğu v85 ayrı izlenir. Sonuç oluşturulduğunda web kabu�
 ### R83 — referans kapsamı ve gölge poz/kalite önerisi
 
 Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanılamayan bir dosya FLUX'un sınırlı referans yuvasını tüketmez. Öz-test hedefi dışlanmaya devam eder. Mevcut poz-önce sıralama korunur; alternatif poz ve kalite sıralamasının örtüşmesi yalnız gölge modda, toplam sayılar olarak raporlanır (referans kimliği, embedding ve dosya yok). Eksik poz/kalite ölçümü alternatif kazanç sayılmaz. Web kabuğu v86, motor r77. Yeni model yok; fiziksel GPU A/B açık.
+
+### R84 — işlemsel ten rengi onarımı
+
+R60 deneysel düzeltmesi artık yeni PNG'nin tam görüntü ve seçili yüz kırpımı kimliğini tekrar ölçer; baş ölçeği ve korunan pikselleri kontrol eder. Ton iyileşmez, kimlik geriler veya kanıt eksikse eski bayt ve skor korunur. Onaylanan adayda sonraki ölçümler yeni pikselleri kullanır; önceki rescale gölge deneyi ara aşamadır. Varsayılan kapalı. Tarayıcı nihai PNG kimliği, diğer onarımlar ve gerçek GPU A/B ayrı açık.

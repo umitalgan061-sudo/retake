@@ -83,3 +83,5 @@ Motor r77 ile web kabuğu v85 ayrı izlenir. Sonuç oluşturulduğunda web kabu�
 ### R83 — referans kapsamı ve gölge poz/kalite önerisi
 
 Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanılamayan bir dosya FLUX'un sınırlı referans yuvasını tüketmez. Öz-test hedefi dışlanmaya devam eder. Mevcut poz-önce sıralama korunur; alternatif poz ve kalite sıralamasının örtüşmesi yalnız gölge modda, toplam sayılar olarak raporlanır (referans kimliği, embedding ve dosya yok). Eksik poz/kalite ölçümü alternatif kazanç sayılmaz. Web kabuğu v86, motor r77. Yeni model yok; fiziksel GPU A/B açık.
+
+R83 #214 merge cc2c7b9, CI başarılı; main yayın ayrıca doğrulanır. R84 aday: motor r84 ve kabuk v87, deneysel ten onarımı yeniden ölçüm/geri alma. CI ve fiziksel GPU doğrulaması bekliyor.

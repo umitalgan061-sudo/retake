@@ -243,6 +243,31 @@ STATUS_TEXT = {"done": "tamamlandı", "engine-error": "motor hatası", "timeout"
                "engine-unreachable": "motora ulaşılamadı", "not-captured": "katalogda yok"}
 
 
+BOUND_TEXT = {"gpu": "GPU yoğun", "cpu": "CPU yoğun", "memory": "sistem RAM dolu",
+              "wait": "GPU ve CPU düşük (yükleme, disk veya tek çekirdek)", "mixed": "karışık"}
+STAGE_TEXT = {"references": "referanslar", "identity": "kimlik geçişi", "reinforce": "pekiştirme",
+              "appearance": "görünüm", "composite": "birleştirme", "realism": "fotogerçekçilik",
+              "measure": "ölçüm", "refine": "ince ayar", "realism-final": "son fotogerçekçilik",
+              "extra": "ek finalist", "judge": "jüri", "hold": "bekleme", "analysis": "analiz",
+              "generate": "aday üretimi", "between": "aşama dışı"}
+
+
+def describe_bottlenecks(s: dict[str, Any]) -> str:
+    """R103: the estimated bottleneck of the stages that took the most samples."""
+    rows = sorted(((key, row) for key, row in (s.get("bottlenecks") or {}).items() if row["bound"] in BOUND_TEXT),
+                  key=lambda item: -(item[1]["n"] or 0))[:4]
+    if not rows:
+        return ""
+    text = []
+    for key, row in rows:
+        gpu = f"GPU %{row['gpu']:.0f}" if row["gpu"] is not None else "GPU ölçülmedi"
+        idle = f", %{row['idle']:.0f} boşta" if row["idle"] is not None else ""
+        text.append(f"{STAGE_TEXT.get(key, key)} {gpu}{idle} → {BOUND_TEXT[row['bound']]}")
+    idle = s.get("gpu_idle")
+    return ("Darboğaz tahmini: " + " · ".join(text)
+            + (f". GPU örneklerin %{idle:.0f}'inde %20 kullanımın altında." if idle is not None else "."))
+
+
 def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[str]:
     label = SCENARIOS.get(row.get("case"), str(row.get("case")))
     status = row.get("status")
@@ -266,6 +291,9 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
     elif s["adaptive"]:
         parts.append(f"adaptif bütçe: {s['adaptive']}")
     lines = [f"{index}. {label}: tamamlandı · " + " · ".join(parts) + "."]
+    bottleneck = describe_bottlenecks(s)
+    if bottleneck:
+        lines.append("   " + bottleneck)
     if expected and produced and s["revision"] != expected:
         lines.append(f"   Uyarı: bu sonuç {produced} motoruyla üretildi; {revision_tag(expected)} testi sayılmaz.")
     measured = [name for name, ok in s["features"].items() if ok]

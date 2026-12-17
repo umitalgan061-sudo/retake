@@ -238,7 +238,7 @@ class WiringTest(unittest.TestCase):
         src = (ROOT / "tools" / "facefusion_local_server.py").read_text(encoding="utf-8")
         self.assertIn("if scenario and not self.headers.get(BENCHMARK_REPLAY_HEADER):", src)
         self.assertIn('"benchmark_catalog": True', src)
-        self.assertIn('QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r105"', src)
+        self.assertRegex(src, r'QUALITY_PIPELINE_REVISION = "portrait-quality-2026\d{4}-r1\d\d"')
         self.assertIn("except Exception as error:  # a capture failure never blocks the job", src)
 
     def test_powershell_wrapper(self):

@@ -193,7 +193,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r105"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r106"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4569,6 +4569,11 @@ def job_telemetry_headers(clock: Any, sampler: Any, server: Any = None) -> dict[
     except Exception as error:
         headers["X-Retake-Resources"] = f"v1;status=error:{type(error).__name__}"[:80]
     try:
+        # R103 (report only): the same samples filed per stage, with an estimated bottleneck.
+        headers["X-Retake-Stage-Resources"] = sampler.stage_header()[:900]
+    except Exception as error:
+        headers["X-Retake-Stage-Resources"] = f"v1;status=error:{type(error).__name__}"[:80]
+    try:
         headers["X-Retake-Stage-Timing"] = clock.header()[:400]
     except Exception as error:
         headers["X-Retake-Stage-Timing"] = f"v1;status=error:{type(error).__name__}"[:80]
@@ -4586,7 +4591,7 @@ def job_telemetry_headers(clock: Any, sampler: Any, server: Any = None) -> dict[
 def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]) -> None:
     """R41: worker thread for /api/generate (owns INFERENCE_LOCK)."""
     clock = StageClock(queued=time.time() - float(job.get("created") or time.time()))
-    sampler = ResourceSampler().start()
+    sampler = ResourceSampler(stage=lambda: clock.current).start()
 
     def progress(step: int, text: str) -> None:
         job["step"] = min(step, job["total"] - 1)
@@ -4715,7 +4720,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     direct = job.get("direct_portrait", False)
     # R56 (Package B, report only): where the time went and the device memory peak.
     clock = StageClock(queued=time.time() - float(job.get("created") or time.time()))
-    sampler = ResourceSampler().start()
+    sampler = ResourceSampler(stage=lambda: clock.current).start()
     done_stage = "Referans portresi · işlem tamamlandı" if direct else "Ultra · en iyi sonuç seçildi"
 
     def hold(remaining: float) -> None:
@@ -5005,7 +5010,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

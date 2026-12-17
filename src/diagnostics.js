@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r105";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r106";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v100";
+export const WEB_SHELL_VERSION = "retake-shell-v101";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -541,6 +541,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (stageTiming) lines.push(stageTiming);
   const resources = describeResources(headers["x-retake-resources"]);
   if (resources) lines.push(resources);
+  const stageResources = describeStageResources(headers["x-retake-stage-resources"]);
+  if (stageResources) lines.push(stageResources);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -1106,6 +1108,41 @@ export function describeStageTiming(value) {
   return `Aşama süreleri (motor ölçümü): ${shown.join(" · ")} · toplam ${Math.round(total.seconds)} sn`
     + (queue ? `, işe başlama beklemesi ${queue.seconds.toFixed(1)} sn` : "")
     + ". Model yükleme ayrıca ölçülmedi (aşama süresinin içinde).";
+}
+
+const STAGE_BOUND = {
+  gpu: "GPU yoğun", cpu: "CPU yoğun", memory: "sistem RAM dolu",
+  wait: "GPU ve CPU düşük (model yükleme, disk, süreç başlatma veya tek çekirdek)",
+  mixed: "karışık", few: "örnek az"
+};
+
+/** R103 (report only): resources filed per stage, with an estimated bottleneck. */
+export function describeStageResources(value) {
+  const text = String(value || "");
+  if (/^v1;status=unmeasured/.test(text)) return "Aşama bazında kaynak kullanımı ölçülmedi.";
+  if (!/^v1(;[a-z][a-z_-]{0,23}=[a-z0-9_:,.]{1,160}){1,20}$/.test(text)) return "";
+  const shown = [];
+  let idle = null;
+  for (const part of text.split(";").slice(1)) {
+    const [key, rest] = part.split("=");
+    if (key === "gpu_idle") { idle = /^\d{1,3}$/.test(rest) ? Number(rest) : null; continue; }
+    if (key === "samples" || key === "interval") continue;
+    const fields = Object.fromEntries(rest.split(",").map(item => item.split(":")));
+    const number = name => (/^\d{1,6}$/.test(fields[name] || "") ? Number(fields[name]) : null);
+    const name = key === "between" ? "aşama dışı" : STAGE_NAMES[key];
+    if (!name || !STAGE_BOUND[fields.bound] || fields.bound === "few") continue;
+    const bits = [];
+    const gpu = number("gpu"), gpuIdle = number("idle"), cpu = number("cpu");
+    if (gpu !== null && gpu <= 100) bits.push(`GPU ort. %${gpu}` + (gpuIdle !== null && gpuIdle <= 100 ? ` (örneklerin %${gpuIdle}'inde boşta)` : ""));
+    else bits.push("GPU ölçülmedi");
+    if (cpu !== null && cpu <= 100) bits.push(`CPU %${cpu}`);
+    shown.push(`${name}: ${bits.join(", ")} → ${STAGE_BOUND[fields.bound]}`);
+    if (shown.length >= 6) break;
+  }
+  if (shown.length === 0) return "";
+  return `Aşamalara göre kaynak (motor ölçümü; darboğaz bir tahmindir): ${shown.join(" · ")}.`
+    + (idle !== null && idle <= 100 ? ` İş boyunca GPU örneklerinin %${idle}'i %20 kullanımın altında.` : "")
+    + " CPU bütün çekirdeklerin ortalamasıdır; tek çekirdeğe bağlı bir yavaşlık düşük görünebilir.";
 }
 
 /** R56: device-wide VRAM and system RAM while the job ran; "ölçülmedi" when absent. */

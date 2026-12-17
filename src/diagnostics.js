@@ -405,6 +405,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const engineGate = describeEngineHeadGate(headers);
   if (engineGate) lines.push(engineGate);
+  if (headers["browser-redraw-measurement-scope"] === "engine-before-browser") lines.push("Yeniden çizim kalite ölçümleri motor adayına aittir; tarayıcı birleştirmesi veya kimlik pekiştirmesi sonrası nihai piksel ölçümü değildir.");
   const redrawCheck = describeRedrawCheck(headers);
   if (redrawCheck) lines.push(redrawCheck);
   const redrawTone = describeRedrawTone(headers["x-retake-redraw-tone"]);
@@ -730,14 +731,33 @@ const CHECK_NAMES = { tone: "ten rengi", transitions: "baş kenarı", pose: "ba�
 /** R67: one line that gathers the delivered redraw's report-only checks (R60, R64,
  * R65, R66), so the reader sees which dimensions differ from the photo and
  * which were not measured. Decides nothing. */
+// R78: tone, transition and light are measured only on the first engine
+// candidate. Do not reuse them for a different candidate's visible pixels.
+export function redrawCandidateEvidence(headers, rank) {
+  const out = {...headers};
+  if (rank !== 1) {
+    for (const key of ["tone","transitions","light"]) delete out["x-retake-redraw-"+key];
+  }
+  return out;
+}
+
+function rankEvidence(value, rank) {
+  if (rank===1) return String(value||"");
+  const s=String(value||"");
+  const parts=s.split(";");
+  const found=parts.find(part=>part.startsWith(rank+":"));
+  return found && parts[1]?.startsWith("photo=") ? parts.slice(0,2).join(";")+";1:"+found.slice(found.indexOf(":")+1) : "";
+}
+
 export function describeRedrawCheck(headers = {}) {
   if (headers["x-retake-edit-mode"] !== "generative" || headers["x-retake-generative-provider"] !== "local") return "";
+  const rank = /^[1-6]$/.test(String(headers["browser-redraw-rank"]||"")) ? Number(headers["browser-redraw-rank"]) : 1;
   const values = {
     tone: String(headers["x-retake-redraw-tone"] || ""),
     transitions: String(headers["x-retake-redraw-transitions"] || ""),
-    pose: String(headers["x-retake-redraw-pose"] || ""),
+    pose: rankEvidence(headers["x-retake-redraw-pose"],rank),
     light: String(headers["x-retake-redraw-light"] || ""),
-    proportions: String(headers["x-retake-redraw-proportions"] || "")
+    proportions: rankEvidence(headers["x-retake-redraw-proportions"],rank)
   };
   const flags = [];
   const unmeasured = [];
@@ -775,7 +795,7 @@ export function describeRedrawCheck(headers = {}) {
     if (eyes !== "na" && Math.abs(Number(eyes)) >= 0.04) flags.push("göz aralığı değişmiş");
   }
   // R76: gaze is an estimate; it adds a finding when measured but is not counted as a dimension.
-  const gaze = /^v1;photo=([+-]\d\.\d{2});1:([+-]\d\.\d{2})(?:;|$)/.exec(String(headers["x-retake-redraw-gaze"] || ""));
+  const gaze = /^v1;photo=([+-]\d\.\d{2});1:([+-]\d\.\d{2})(?:;|$)/.exec(rankEvidence(headers["x-retake-redraw-gaze"],rank));
   if (gaze && Math.abs(Number(gaze[2]) - Number(gaze[1])) >= 0.35) flags.push("bakış yönü fotoğraftan farklı (tahmin)");
   const measuredCount = Object.keys(CHECK_NAMES).length - unmeasured.length;
   if (!measuredCount) return `Otomatik kalite özeti (yeniden çizim): ölçülemedi (${unmeasured.join(", ")}); motor r66'dan eski olabilir.`;

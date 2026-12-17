@@ -27,7 +27,8 @@ test("a redrawn head is searched in a wider region before it counts as unmeasure
   assert.match(app, /for \(const factor of REDRAW_SEARCH_FACTORS\)/);
   assert.match(app, /function refineFaceInRegion\(image, box, sourceWidth, sourceHeight, factor = 2\.2\)/);
   // A rejected redraw does not replace the result that was on screen.
-  assert.match(app, /const keep = shownBefore \? state\.results\.indexOf\(shownBefore\) : -1;\s+if \(keep >= 0\) selectResult\(keep\);/);
+  assert.match(app, /if \(!deliveryOrder\.length\) \{/);
+  assert.match(app, /hiçbir aday uygulanmadı/);
 });
 
 test("reports name the outcome, old and new", () => {

@@ -52,11 +52,11 @@ import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery,
-  REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
+  REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, historyEvictionIndex, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic
 } from "./src/generative.js";
-import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
+import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
 import {
   bestResultIndex,
@@ -968,7 +968,7 @@ function selectResult(index) {
   updateSwapAvailability();
 }
 
-function addResult(blob, label, scores = {}) {
+function addResult(blob, label, scores = {}, options = {}) {
   const item = {
     blob,
     url: createObjectURL(blob),
@@ -1043,11 +1043,16 @@ function addResult(blob, label, scores = {}) {
   };
   state.results.push(item);
   while (state.results.length > MAX_RESULT_HISTORY) {
-    URL.revokeObjectURL(state.results.shift().url);
+    const [removed] = state.results.splice(historyEvictionIndex(state.results, options.protect), 1);
+    URL.revokeObjectURL(removed.url);
   }
-  elements.compareRange.value = "0";
-  elements.strengthRange.value = "100";
-  selectResult(state.results.length - 1);
+  if (options.select === false) renderResultHistory();
+  else {
+    elements.compareRange.value = "0";
+    elements.strengthRange.value = "100";
+    selectResult(state.results.length - 1);
+  }
+  return item;
 }
 
 // The file that is saved or shared: the selected look at the chosen strength
@@ -2825,16 +2830,16 @@ async function runGenerativeEdit(options = {}) {
     const faceBounds = generativeFaceBounds(targetSnapshot.faces[faceIndex], natural.width, natural.height, scene.scale);
     if (!faceBounds) throw new Error("Seçilen yüzün konumu ölçülemedi.");
     const readyReferences = state.references.filter((reference) => reference.status === "ready" && reference.image && reference.blob);
-    const chosen = chooseGenerativeReferences(inputs.poseDistances, inputs.referenceWeights,
+    const chosenReferences = chooseGenerativeReferences(inputs.poseDistances, inputs.referenceWeights,
       local ? MAX_LOCAL_REFERENCES : MAX_GENERATIVE_REFERENCES, inputs.exactReferenceIndex)
       .filter((index) => local ? inputs.referenceBlobs[index] instanceof Blob : readyReferences[index]?.image?.naturalWidth > 0);
-    if (chosen.length < MIN_GENERATIVE_REFERENCES) throw new Error("Yeniden üretim için yeterli referans fotoğrafı yok.");
+    if (chosenReferences.length < MIN_GENERATIVE_REFERENCES) throw new Error("Yeniden üretim için yeterli referans fotoğrafı yok.");
     const form = new FormData();
     form.append("target", await drawToJpeg(targetSnapshot.image, scene.width, scene.height), "retake-scene.jpg");
     inputs.referenceBlobs.forEach((blob, index) => {
       form.append("reference", blob, `retake-reference-${String(index + 1).padStart(2, "0")}.png`);
     });
-    for (const [order, index] of chosen.entries()) {
+    for (const [order, index] of chosenReferences.entries()) {
       if (local) {
         // The aligned head crops of the identity profile: the local model sees faces, not full scenes.
         form.append("generative_reference", inputs.referenceBlobs[index], `retake-source-${order + 1}.png`);
@@ -2909,6 +2914,7 @@ async function runGenerativeEdit(options = {}) {
       candidate.scale = await measureRedrawHeadScale(candidate.blob, face, sourceGeometry, targetSnapshot?.image?.naturalHeight);
     }
     const decision = chooseRedrawCandidate(ranked);
+    const deliveryOrder = redrawDeliveryOrder(ranked, decision);
     // R69: only the redrawn head goes into the photo at its own resolution
     // (measured and chosen above on the engine's copy, so the choice is unchanged).
     let nativeValue = "";
@@ -2917,10 +2923,12 @@ async function runGenerativeEdit(options = {}) {
       const plan = await planNativeRedraw(downloaded.blob, headers.get("X-Retake-Redraw-Box"), protectFaces, targetSnapshot.image);
       let done = plan.mode !== "off";
       if (plan.mode === "replace") {
-        for (const candidate of ranked) {
+        for (const index of deliveryOrder) {
+          const candidate = ranked[index];
           const native = await composeNativeRedraw(candidate.blob, plan, targetSnapshot.image).catch(() => null);
           if (native) candidate.blob = native;
           else done = false;
+          candidate.nativeValue = nativeCompositeDiagnostic(plan, Boolean(native));
         }
       } else if (plan.mode === "compare" && decision.index !== null) {
         nativeCompare = await composeNativeRedraw(ranked[decision.index].blob, plan, targetSnapshot.image).catch(() => null);
@@ -2933,49 +2941,50 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
       "browser-redraw-choice": decision.status,
+      "browser-redraw-rank": String(candidate.rank),
+      "browser-redraw-measurement-scope": "engine-before-browser",
       ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
       ...(diagnostics["x-retake-redraw-worker-timing"] ? {"browser-redraw-worker-timing": diagnostics["x-retake-redraw-worker-timing"]} : {}),
-      ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": nativeValue } : {}),
+      ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": candidate.nativeValue || nativeValue } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });
     const label = (candidate, text) => (options.recovery === true ? "Deneysel karşılaştırma · " : "") + text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale)
       : decision.index === null ? " · baş ölçülemedi" : "") + (accessoryEvidence ? " · aksesuar kontrolü bekliyor" : "");
     const shownBefore = state.result;
+    const saveOptions = { protect: shownBefore, select: options.recovery !== true };
+    if (!deliveryOrder.length) {
+      // Do not create a downloadable selected result from rejected candidates,
+      // including the first ever job when there was no incumbent to restore.
+      headSizeRejected = true;
+      rejectedScales = decision.scales;
+      throw new Error(decision.status === "unmeasured"
+        ? "Yeniden çizilen adaylarda baş boyutu ölçülemedi; hiçbir aday uygulanmadı."
+        : "Yeniden çizilen adayların hepsinde baş boyutu değişti; hiçbir aday uygulanmadı.");
+    }
+    const chosen = ranked[decision.index];
+    const candidateScores = candidate => ({
+      ...base, similarity: candidate.similarity,
+      diagnostics: { ...redrawCandidateEvidence(diagnostics, candidate.rank), ...scaleDiagnostics(candidate),
+        "x-retake-similarity": candidate.similarity === null ? "" : candidate.similarity.toFixed(4) }
+    });
     if (nativeCompare) {
-      // An extra view to compare against: the person's A/B decides whether it becomes the default.
-      const chosen = ranked[decision.index];
-      addResult(nativeCompare, label(chosen, `Yeniden üretim · ${chosen.rank}. aday · tam çözünürlük karşılaştırması`), {
-        ...base, similarity: chosen.similarity,
-        diagnostics: { ...diagnostics, ...scaleDiagnostics(chosen), "x-retake-similarity": chosen.similarity === null ? "" : chosen.similarity.toFixed(4) }
-      });
+      addResult(nativeCompare, label(chosen, `Yeniden üretim · ${chosen.rank}. aday · tam çözünürlük karşılaştırması`),
+        candidateScores(chosen), saveOptions);
     }
-    for (const other of [...others].reverse()) {
-      addResult(other.blob, label(other, `Yeniden üretim · ${other.rank}. aday`), {
-        ...base, similarity: other.similarity,
-        diagnostics: { ...diagnostics, ...scaleDiagnostics(other), "x-retake-similarity": other.similarity === null ? "" : other.similarity.toFixed(4) }
-      });
+    for (const index of deliveryOrder) {
+      const candidate = ranked[index];
+      addResult(candidate.blob, label(candidate, index === decision.index
+        ? `Yeniden üretim · ${candidate.rank}. aday · baş kapısından geçen seçim`
+        : `Yeniden üretim · ${candidate.rank}. aday`), candidateScores(candidate), saveOptions);
     }
-    addResult(ranked[0].blob, label(ranked[0], "Yeniden üretim · kişiye en yakın aday"),
-      { ...base, similarity, diagnostics: { ...diagnostics, ...scaleDiagnostics(ranked[0]) } });
     if (polish && decision.index !== null) {
       polishBlob = ranked[decision.index].blob;
       polishMeta = scaleDiagnostics(ranked[decision.index]);
     }
-    if (decision.index === null) {
-      // R54: a rejected redraw stays in the history but does not replace the shown result.
-      const keep = shownBefore ? state.results.indexOf(shownBefore) : -1;
-      if (keep >= 0) selectResult(keep);
-      headSizeRejected = true;
-      rejectedScales = decision.scales;
-      showToast(decision.status === "unmeasured"
-        ? "Yeniden çizilen adaylarda baş boyutu ölçülemedi; ölçülmeyen baş fotoğrafa uygulanmadı."
-        : "Yeniden çizilen adayların hepsinde baş boyutu değişti; büyük baş fotoğrafa uygulanmadı.");
-    } else if (decision.status === "next-candidate") {
-      showToast(`En yakın aday başı büyüttüğü için ${ranked[decision.index].rank}. aday kullanılıyor.`);
-    }
-    showToast("Yeniden üretim hazır · " + (describeSimilarity(similarity, before, level) || "kimlik ölçülemedi") + (accessoryEvidence ? " · aksesuar tercihi otomatik doğrulanmadı." : "."));
+    showToast(options.recovery === true ? "Karşılaştırma adayları hazır; önceki sonuç seçili."
+      : "Yeniden üretim hazır · " + (describeSimilarity(chosen.similarity, before, level) || "kimlik ölçülemedi") + (accessoryEvidence ? " · aksesuar tercihi otomatik doğrulanmadı." : "."));
     setRuntimeStatus(accessoryEvidence ? "Aday hazır · aksesuar kontrolü bekliyor" : "Yeniden üretim tamamlandı · sonuç hazır");
   } catch (error) {
     console.error("Yeniden üretim başarısız:", error);

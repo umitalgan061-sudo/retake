@@ -192,6 +192,22 @@ export function chooseRedrawCandidate(candidates = [], limits = REDRAW_HEAD_SCAL
   return { index: null, status: "head-size", scales };
 }
 
+// R78: only measured, size-compatible candidates enter normal history. The
+// actual gate winner is inserted last, not the highest identity regardless of scale.
+export function redrawDeliveryOrder(candidates, decision, limits = REDRAW_HEAD_SCALE) {
+  if (!Array.isArray(candidates) || !Number.isInteger(decision?.index)) return [];
+  const eligible = candidates.map((c,i) => Number.isFinite(c?.scale) &&
+    c.scale >= limits.min && c.scale <= limits.max ? i : -1).filter(i=>i>=0);
+  if (!eligible.includes(decision.index)) return [];
+  return [...eligible.filter(i=>i!==decision.index).reverse(), decision.index];
+}
+
+// Keep a comparison's incumbent even when result history reaches capacity.
+export function historyEvictionIndex(items, protectedItem) {
+  const index = items.findIndex(item=>item!==protectedItem);
+  return index < 0 ? 0 : index;
+}
+
 /** R54: the wider searches used to find a redrawn head (2.2x is the usual region). */
 export const REDRAW_SEARCH_FACTORS = Object.freeze([2.2, 4.5]);
 

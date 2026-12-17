@@ -324,6 +324,34 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R102 — uyarlamalı tur bütçesi: tur izi, gölge karar, çevrimdışı simülatör (Paket C)
+
+**Kanıt (17 Aralık kar fotoğrafı, max, sonuç r97):** 24 doğrulanmış turun kimlik tepesi 8. turda
+durdu (R73 gölge satırı `first=8`); kalan 16 tur × 72 sn ≈ 19 dk bir şey katmadı. Var olan R85
+deneysel durdurma yalnız uyarlamalı kurtarma açık ve NVIDIA jürisi kapalıyken çalışıyor, R73 satırı
+yalnız hedefin en az 0,08 altındaki kimlikte durgunluk arıyor ve sonraki turların gerçekten bir şey
+katıp katmadığını ölçmüyordu.
+
+**Yapılan:** yeni `tools/adaptive_rounds.py`. Her arama turu için süre, turun doğrulanmış kimliği,
+korunan en iyi adayın kimliği ve doğallığı ile ham kimlik tepesi izlenir (`X-Retake-Ultra-Round-Trace`).
+Çok ölçütlü kural: ham tepe veya korunan aday kimlikte en az +0,005 kazanırsa, ya da korunan aday
+kimliği 0,003'ten fazla düşmeden en az 3 doğallık puanı kazanırsa tur "anlamlı kazanım" sayılır.
+Kural deep'te en az 6, max'te en az 8 doğrulanmış turdan sonra ve son 4/6 doğrulanmış tur kazanımsızsa
+durur; doğrulanmış en iyi aday yoksa asla durmaz, standart derinliğe dokunmaz. `X-Retake-Adaptive-Rounds`
+durma noktasını tam aramanın sonucuyla karşılaştırır: kazanılacak tur ve saniye, sonraki turların
+seçilen adaya kimlik, ham tepe ve doğallık katkısı. Böylece her gerçek iş, durmanın ne kazandıracağını
+ve ne kaybettireceğini ölçer. `tools/adaptive_rounds_sim.py` kopyalanan tanı raporlarında aynı kuralı
+çevrimdışı çalıştırır; tur izi olmayan eski raporlarda yalnız tahmin verir ve kaybı "ölçülmedi" yazar.
+
+**Çevrimdışı simülasyon (mevcut raporlar):** kar fotoğrafı (r97) için tahmin: 8. turda durur,
+16 tur ≈ 19 dk kazanılırdı; kalite kaybı ölçülmedi (tur izi yok). 17 Aralık'taki dört r73/r85 raporu
+R73 eşiğine girmediği için bu raporlardan tahmin yapılamadı.
+
+**Karar:** varsayılan gölge. `RETAKE_ADAPTIVE_ROUNDS=1` deneysel ayarı aramayı kuralın durduğu turda
+keser; ince ayar, gerçekçilik finalistleri, ek arama ve jüri olduğu gibi çalışır, en iyi aday korunur.
+Gerçek GPU işinde ölçülmedi; etkinleştirme önerisi için birden fazla fotoğrafta `loss` değerlerinin
+görülmesi gerekiyor. Revizyon r102, kabuk v99.
+
 ## R101 — RAM baskısı: Retake süreçleri mi, diğer programlar mı (yalnız rapor; Paket B)
 
 **Kanıt (17 Aralık, kullanıcının GPU raporu, kar fotoğrafı, sonuç r97):** 50 dakikalık max işte

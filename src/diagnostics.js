@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r101";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r102";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v98";
+export const WEB_SHELL_VERSION = "retake-shell-v99";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -355,6 +355,30 @@ export function describePlateauShadow(value) {
     : "Durgun arama (gölge): "+m[2]+" doğrulanmış turda düşük kimlik durgunluğu eşiği görülmedi.";
 }
 
+/** R102: adaptive round budget; shadow says what stopping would have saved and lost. */
+export function describeAdaptiveRounds(value) {
+  const text = String(value || "");
+  const fmt = v => v === "x" ? null : Number(v).toFixed(4).replace(".", ",");
+  const na = /^v1;mode=(shadow|active);status=(no-stop|unmeasured|not-applicable:[a-z]{1,12})(?:;verified=(\d{1,3});final=(-?\d\.\d{4}|x);peak=(-?\d\.\d{4}|x))?$/.exec(text);
+  if (na) {
+    if (na[2] === "no-stop") return `Uyarlamalı tur bütçesi (${na[1] === "active" ? "deneysel, açık" : "gölge, seçimi değiştirmez"}): ${na[3]} doğrulanmış turun hiçbirinde durma koşulu oluşmadı; kimlik veya doğallık kazanımı en çok birkaç tur arayla sürdü.`;
+    if (na[2] === "unmeasured") return "Uyarlamalı tur bütçesi: doğrulanmış tur olmadığı için ölçülmedi.";
+    return "";
+  }
+  const m = /^v1;mode=(shadow|active);status=(would-stop|stopped);at=(\d{1,3});verified=(\d{1,3});saved_rounds=(\d{1,3});saved_s=(\d{1,6});best_at_stop=(-?\d\.\d{4}|x);final=(-?\d\.\d{4}|x);loss=(-?\d\.\d{4}|x);peak_loss=(-?\d\.\d{4}|x);nat_loss=(-?\d{1,3}\.\d|x)$/.exec(text);
+  if (!m || Number(m[3]) > Number(m[4])) return "";
+  const minutes = Math.round(Number(m[6]) / 60);
+  if (m[2] === "stopped") {
+    return `Uyarlamalı tur bütçesi (deneysel, açık): ${m[3]}. doğrulanmış turdan sonra son turlar kimlikte ve doğallıkta anlamlı kazanım getirmediği için arama durdu; en iyi aday korundu.`;
+  }
+  const loss = fmt(m[9]), peakLoss = fmt(m[10]);
+  const nat = m[11] === "x" ? null : Number(m[11]).toFixed(1).replace(".", ",");
+  let line = `Uyarlamalı tur bütçesi (gölge, seçimi değiştirmez): ${m[3]}. doğrulanmış turda dururdu; ${m[5]} tur ve yaklaşık ${minutes} dk kazanılırdı.`;
+  if (loss === null) line += " Durma anına göre kalite farkı ölçülmedi.";
+  else line += ` Sonraki turların seçilen adaya katkısı: kimlik ${loss}${peakLoss !== null ? `, ham kimlik tepesi ${peakLoss}` : ""}${nat !== null ? `, doğallık ${nat} puan` : ""} (kosinüs, yüzde değil).`;
+  return line;
+}
+
 export function describeAccessoryEvidence(value) {
   const match = /^eyewear=(auto|keep|remove);hat=(auto|keep|remove);earrings=(auto|keep|remove);status=unmeasured$/.exec(String(value || ""));
   if (!match) return "";
@@ -447,11 +471,14 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (headers["browser-redraw-recovery"] === "comparison-only:low-identity-plateau") lines.push("Deneysel alternatif: düşük kimlik durgunluğundan sonra ücretsiz yerel yeniden çizim. Yalnız karşılaştırma; önceki sonuç otomatik değiştirilmedi.");
   const plateau = describePlateauShadow(headers["x-retake-ultra-plateau-shadow"]);
   if (plateau) lines.push(plateau);
+  const adaptiveRounds = describeAdaptiveRounds(headers["x-retake-adaptive-rounds"]);
+  if (adaptiveRounds) lines.push(adaptiveRounds);
   const searchStop = headers["x-retake-ultra-search-stop"];
   if (searchStop === "verified-convergence") lines.push("Arama: kimlik ve görsel eşikler sağlandı; yakınsama ile durduruldu.");
   else if (searchStop === "input-already-matching") lines.push("Arama: giriş yüzü zaten referans düzeyindeydi ve hiçbir aday kimliği anlamlı değiştirmedi; kalan turlar atlandı.");
   else if (searchStop === "identity-level-reached") lines.push("Arama: kimlik kişinin kendi fotoğraflarının düzeyine ulaştı ve 4 turdur değişmedi; kalan turlar atlandı.");
   else if (searchStop === "experimental-low-plateau") lines.push("Arama: açık deneysel yerel alternatif tercihiyle en az 12 doğrulanmış turdan sonra düşük kimlikte kalan grid atlandı. İnce ayar ve finalist kontrolleri korunur; alternatif üretim ayrı değerlendirilir.");
+  else if (searchStop === "adaptive-plateau") lines.push("Arama: deneysel uyarlamalı tur bütçesi açık; son turlar anlamlı kazanım getirmediği için kalan grid atlandı. İnce ayar, gerçekçilik ve finalist kontrolleri korunur.");
   else if (searchStop === "grid-complete") lines.push("Arama: planlanan varyasyonlar tamamlandı.");
   else if (searchStop === "search-budget") lines.push("Arama: yeni tur başlatma süresi doldu.");
   else if (searchStop === "grid-or-budget") lines.push("Arama: varyasyon listesi veya süre bütçesi tamamlandı.");

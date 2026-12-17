@@ -171,3 +171,6 @@ HEAD Git nesnelerinden sabit, allowlist/ignore ve referans manifesti kontrollü 
 
 ### R91 — kalibrasyon sonuç kanıtı
 Motor PNG'sini gerçekten doğrula ve çöz; yerel sağlayıcı, model, deneme ve sahne geometrisi makbuzlarını kontrol et. Eşleştirilmiş JSONL farkları yalnız aynı model/revizyon/seed/boyut ile ölçülür. Dış bölge kanıtı motor bildirimi olarak ayrıdır. Otomatik kazanan veya varsayılan değişikliği yok; native PNG ve fiziksel GPU doğrulaması açık.
+
+### R92 — tarayıcı nihai PNG geometrisi
+R79/R81 koruma kapısından geçen gerçek native PNG üzerinde seçili yüz bölgesi tekrar FaceLandmarker ile ölçülür; çözünürlük ve baş ölçeği ayrı aday kanıtı olur. Karar ve kimlik skoru değiştirilmez. Motor ArcFace skoru nihai PNG kimliği değildir; JPEG dönüşümü ve sonraki pekiştirme bu kanıtı taşımaz. Gerçek tarayıcı/GPU ve nihai ArcFace açık.

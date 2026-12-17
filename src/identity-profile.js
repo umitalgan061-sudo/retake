@@ -1,3 +1,5 @@
+import { POSE_KEY_POINTS } from "./real-face.js";
+
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export function getSimilarityTransform(sourceLeft, sourceRight, targetLeft, targetRight) {
@@ -91,4 +93,58 @@ export function weightedAverageRGBA(images) {
     output[index] = Math.round(value / totalWeight);
   }
   return output;
+}
+
+/** Local, advisory 2D reference coverage. Nose displacement is an eye-frame
+ * proxy, not a yaw angle, 3D anatomy, or proof of identity. */
+export function summarizeReferenceCoverage(descriptors, weights, total = 25) {
+  if (!Number.isInteger(total) || total < 1 || total > 25) throw new TypeError("invalid reference count");
+  const groups={front:[],imageLeft:[],imageRight:[]};
+  const weightCounts=[0,0,0];
+  let unknown=0,unknownWeights=0;
+  const point=(d,id)=> {
+    const i=POSE_KEY_POINTS.indexOf(id)*2;
+    return [d[i],d[i+1]];
+  };
+  const distance=(d,a,b)=>Math.hypot(...point(d,a).map((v,i)=>v-point(d,b)[i]));
+  for(let i=0;i<total;i++){
+    const w=weights?.[i];
+    if(Number.isInteger(w)&&w>=1&&w<=3)weightCounts[w-1]++;else unknownWeights++;
+    const d=descriptors?.[i];
+    if(!Array.isArray(d)||d.length!==POSE_KEY_POINTS.length*2||
+      !d.every(v=>Number.isFinite(v)&&Math.abs(v)<=8)||
+      Math.abs(distance(d,33,263)-1)>0.02){unknown++;continue;}
+    const offset=point(d,1)[0];
+    const group=Math.abs(offset)<=0.10?"front":offset<0?"imageLeft":"imageRight";
+    groups[group].push(d);
+  }
+  const median=values=>{
+    const v=values.filter(n=>Number.isFinite(n)&&n>0&&n<8).sort((a,b)=>a-b);
+    if(v.length<3)return null;
+    const middle=Math.floor(v.length/2);
+    return Number((v.length%2?v[middle]:(v[middle-1]+v[middle])/2).toFixed(3));
+  };
+  // Apparent geometry only; the three views must never be pooled as anatomy.
+  const regions={faceHeight:[10,152],cheekWidth:[234,454],mouthWidth:[61,291],
+    noseWidth:[98,327],leftEyeWidth:[33,133],rightEyeWidth:[263,362]};
+  const views=Object.fromEntries(Object.entries(groups).map(([key,rows])=>[key,{
+    count:rows.length,ratios:Object.fromEntries(Object.entries(regions).map(([name,[a,b]])=>[name,median(rows.map(d=>distance(d,a,b)))]))
+  }]));
+  return {total,unknown,unknownWeights,weightCounts,views,
+    missing:Object.keys(views).filter(key=>views[key].count<3)};
+}
+
+export function describeReferenceBankCoverage(summary) {
+  if(!summary || summary.total-summary.unknown===0)return "Referans açı kapsamı henüz ölçülmedi. Tam yüz profili oluşturulduğunda burada görünecek.";
+  const v=summary.views;
+  const names={front:"önden",imageLeft:"görüntü soluna dönük",imageRight:"görüntü sağına dönük"};
+  const coverage=Object.keys(names).map(k=>names[k]+" "+v[k].count).join(" · ");
+  const gaps=summary.missing.map(k=>names[k]).join(", ");
+  const ratios=Object.entries(v.front.ratios).filter(([,value])=>value!==null);
+  const regionNames={faceHeight:"yüz yüksekliği",cheekWidth:"yanak genişliği",mouthWidth:"ağız genişliği",noseWidth:"burun genişliği",leftEyeWidth:"birinci göz genişliği",rightEyeWidth:"ikinci göz genişliği"};
+  return "Yaklaşık 2B açı kapsamı: "+coverage+" · ölçülemedi "+summary.unknown+
+    ". Kalite ağırlığı (1/2/3): "+summary.weightCounts.join("/")+" · bilinmiyor "+summary.unknownWeights+
+    (gaps?". Az örnekli görünüm (3'ten az): "+gaps+".":" . Üç görünümde de en az 3 örnek var.")+
+    (ratios.length?" Önden görünüm medyanları (gözler arası mesafeye oran): "+ratios.map(([k,v])=>regionNames[k]+" "+v.toFixed(3)).join("; ")+".":"")+
+    " Bu yerel görünüm analizi kimlik doğrulaması veya 3B anatomi değildir; seçim değişmez.";
 }

@@ -102,5 +102,7 @@ R91 aday: kalibrasyon makbuzları ve gerçek motor PNG çözme, eşli fark rapor
 
 R91 #223 merge 5e1e9e7; PR Web quality 50022958520 başarılı. R92 aday: web kabuğu v92, motor r89 değişmez; native PNG geometri ölçümü ve motor kimlik kapsamı etiketi. Main CI, Hosting ve fiziksel tarayıcı/GPU ayrı doğrulanır.
 
+R94 aday: web v93, motor r89; yerel referans kapsamı ve 2B geometri paneli. CI, Hosting ve gerçek tarayıcı doğrulaması ayrı.
+
 ### R95 aday — kontrollü yeniden çizim gren onarımı
-R93 #225 main 68022c6, ana dal CI başarılı; Hosting kota korumasında durdu. R95 yerel FLUX adayında mevcut gren algoritmasını deneysel gerçek piksel onarımına bağlar, tam elips içi ve diğer yüz koruması, sabit maske ile tüm doğallık kontrolleri, kimlik ve geometri yeniden ölçümü. `RETAKE_REDRAW_GRAIN_REPAIR=1` veya yerel kalibrasyon `-Profile grain`, varsayılan kapalı. Motor r95, web v94 aday; CI, fiziksel RTX ve kalite A/B bekliyor. R94 ayrı PR'da, birleşik CI bekliyor.
+R93 #225 main 68022c6, ana dal CI başarılı; Hosting kota korumasında durdu. R95 yerel FLUX adayında mevcut gren algoritmasını deneysel gerçek piksel onarımına bağlar, tam elips içi ve diğer yüz koruması, sabit maske ile tüm doğallık kontrolleri, kimlik ve geometri yeniden ölçümü. `RETAKE_REDRAW_GRAIN_REPAIR=1` veya yerel kalibrasyon `-Profile grain`, varsayılan kapalı. Motor r95, web v94 aday; CI, fiziksel RTX ve kalite A/B bekliyor. R94 #226 merge 8e0d842, birleşik PR CI başarılı.

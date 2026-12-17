@@ -286,6 +286,9 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
         parts.append(f"RAM tepe {s['ram_peak']:.0f}/{s['ram_total']:.0f} MB")
     if s["retake_peak"] is not None:
         parts.append(f"Retake süreçleri {s['retake_peak']:.0f} MB")
+    if s.get("memory_checks") and s.get("memory_low") is not None:
+        parts.append(f"bellek eşiği altında {s['memory_low']:.0f}/{s['memory_checks']:.0f} ağır adım"
+                     + (" (gölge)" if s.get("memory_mode") == "shadow" else " (koruma açık)" if s.get("memory_mode") == "guard" else ""))
     if s["adaptive"] == "would-stop" and s["adaptive_saved_s"] is not None:
         parts.append(f"adaptif bütçe {minutes(s['adaptive_saved_s'])} kazandırırdı (gölge)")
     elif s["adaptive"]:

@@ -324,6 +324,27 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R104 — bellek bütçesi: ağır adımlardan önce RAM/taahhüt denetimi (gölge + kapalı deneysel koruma)
+
+**Neden:** 17 Aralık kar fotoğrafında sistem RAM'i %99,5'e çıktı. Model yükleyen her adım (FaceFusion
+çalıştırması, yüz iyileştirme, fotogerçekçilik işçisi) yeni bir süreç başlatıyor; bellek dolarken
+başlatılan adım çökme veya sayfa dosyası yüzünden yavaşlama riski taşıyor.
+
+**Yapılan:**
+- `tools/memory_budget.py`: her ağır adımdan önce boş sistem RAM'ini ve Windows'ta boş taahhüt
+  miktarını (RAM + sayfa dosyası) ölçen denetim noktası. Eşikler 3072 MB RAM ve 4096 MB taahhüt.
+- Varsayılan **gölge**: hiçbir şey beklemez, yalnız `X-Retake-Memory-Budget` başlığına kaç ağır
+  adımın eşik altında başladığını, en düşük boş RAM/taahhüdü ve korumanın hangi adımlardan önce
+  bekleyeceğini yazar.
+- `RETAKE_MEMORY_GUARD=1` (deneysel, kapalı): bellek düşükse adımdan önce motorun kendi çöpünü
+  toplar ve en çok 90 sn (ayarla en çok 600 sn) bellek düzelene kadar bekler; sonra yine devam eder.
+  Hiçbir uygulamayı kapatmaz, öncelik düşürmez, sayfa dosyası veya Windows ayarına dokunmaz
+  (test kodu bunu denetler).
+- Web tanı raporu ve R105 laboratuvarı aynı başlığı Türkçe okur. Revizyon r107, kabuk v102.
+
+**Ölçülmedi:** gerçek Windows işinde çalışmadı. Koruma bayrağı, laboratuvarın aynı senaryolarda
+gölge ile koruma arasında süre ve hata farkı göstermesinden önce varsayılan yapılmaz.
+
 ## R103 — aşama aşama CPU/GPU darboğaz ölçümü (Paket C, yalnız rapor)
 
 **Neden:** A4000 gerçek işlerde ortalama %11–19 kullanılıyor; rapor yalnız işin tamamı için tek bir

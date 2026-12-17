@@ -1012,6 +1012,108 @@ def checked_tone_repair(scene, candidate, bounds, drift, head_box, others, *,
     return (full_path.read_bytes(), measured[0], answer[0][0], answer[1][0], points, after, scales[0]), "accepted"
 
 
+# R95: experimental redraw grain repair. Reuse the existing measured
+# residual adjustment; constrain it to the fully opaque ellipse interior.
+def grain_repair_proposal(scene, candidate, bounds, head_box, crop, others):
+    import numpy as np
+    from PIL import Image
+    try:
+        from . import photo_naturalness as natural
+    except ImportError:
+        import photo_naturalness as natural
+    if candidate.size != scene.size:
+        return None, "geometry", None
+    original = np.asarray(scene.convert("RGB").crop(crop))[:, :, ::-1].copy()
+    before = np.asarray(candidate.convert("RGB").crop(crop))[:, :, ::-1].copy()
+    x,y,w,h = (float(bounds[k]) for k in ("x","y","width","height"))
+    region = (x-crop[0],y-crop[1],w,h)
+    mask = natural.face_change_mask(before, original, region)
+    if mask is None or int(mask.sum()) < 100:
+        return None, "unmeasured", None
+    # Restrict to full-strength head ellipse; never alter the soft seam.
+    l,t,r,b = head_box
+    yy,xx = np.mgrid[crop[1]:crop[3],crop[0]:crop[2]]
+    allowed = (((xx+.5-(l+r)/2)/((r-l)*.47))**2 +
+               ((yy+.5-(t+b)/2)/((b-t)*.49))**2 <= .9**2)
+    for other in others:
+        ox,oy,ow,oh=(float(other[k]) for k in ("x","y","width","height"))
+        allowed &= ~((xx>=math.floor(ox)) & (xx<math.ceil(ox+ow)) &
+                     (yy>=math.floor(oy)) & (yy<math.ceil(oy+oh)))
+    # The existing helper uses alpha as an edit permission. Restrict only
+    # its output; the measured scene/candidate remain unchanged outside it.
+    composite = np.dstack((before,np.full(before.shape[:2],255,dtype=np.uint8)))
+    proposal = natural.grain_match_candidate(original,composite,
+        dict(zip(("x","y","width","height"),region)),allow_smoothing=True)
+    if proposal is None:
+        return None,"not-needed",None
+    fixed = np.where(allowed[:,:,None],proposal[:,:,:3],before)
+    if np.count_nonzero(np.any(fixed!=before,axis=2)) < 32:
+        return None,"not-needed",None
+    old = natural.naturalness(before,original,face_width=w,mask=mask)
+    new = natural.naturalness(fixed,original,face_width=w,mask=mask)
+    old_checks,new_checks=old.get("checks",{}),new.get("checks",{})
+    expected=set(natural.WEIGHTS)
+    if set(old_checks)!=expected or set(new_checks)!=expected or not old.get("errors") or not new.get("errors"):
+        return None,"unmeasured",None
+    if any(not math.isfinite(v) for v in (*old_checks.values(),*new_checks.values())):
+        return None,"unmeasured",None
+    if new_checks["grain"]<=old_checks["grain"] or any(new_checks[k]<old_checks[k] for k in expected):
+        return None,"naturalness",None
+    output=candidate.convert("RGB").copy()
+    output.paste(Image.fromarray(np.ascontiguousarray(fixed[:,:,::-1])),crop[:2])
+    return output,"proposal",(old_checks["grain"],new_checks["grain"])
+
+
+def checked_grain_repair(scene,candidate,bounds,head_box,others,*,centroid,
+                         old_score,old_crop_score,source_box,crop,old_box,old_points,
+                         score,measure_faces,temp_dir):
+    from PIL import ImageChops
+    def valid(v):
+        return type(v) in (int,float) and math.isfinite(v) and -1<=v<=1
+    if measure_faces is None or crop is None or source_box is None or not valid(old_score) or not valid(old_crop_score):
+        return None,"unmeasured"
+    proposed,status,gain=grain_repair_proposal(scene,candidate,bounds,head_box,crop,others)
+    if proposed is None:
+        return None,status
+    if outside_change(candidate,proposed,head_box)!=(0,0):
+        return None,"protected"
+    for other in others:
+        x,y,w,h=(other[k] for k in ("x","y","width","height"))
+        box=(max(0,math.floor(x)),max(0,math.floor(y)),
+             min(candidate.width,math.ceil(x+w)),min(candidate.height,math.ceil(y+h)))
+        if ImageChops.difference(candidate.crop(box),proposed.crop(box)).getbbox() is not None:
+            return None,"protected"
+    full=temp_dir/"grain-repair-proposal.png"
+    face=temp_dir/"grain-repair-face.png"
+    proposed.save(full,"PNG")
+    proposed.crop(crop).save(face,"PNG")
+    scores=list(score(centroid,[full]))
+    answer=measure_faces(centroid,[face])
+    if len(scores)!=1 or not valid(scores[0]) or not answer or len(answer)!=3 or any(len(v)!=1 for v in answer) or not valid(answer[0][0]):
+        return None,"unmeasured"
+    if scores[0]<old_score or answer[0][0]<old_crop_score:
+        return None,"identity"
+    new_box,new_points=answer[1][0],answer[2][0]
+    status,scales=head_scales(source_box,[new_box],bounds,crop)
+    keep,_=head_gate(status,scales)
+    if status!="measured" or not keep:
+        return None,"geometry"
+    # A residual-only repair must not move the measured landmarks more than
+    # one pixel. No missing landmark accepted and no broad pose tolerance.
+    try:
+        if len(old_box)!=4 or len(new_box)!=4 or len(old_points)!=5 or len(new_points)!=5:
+            return None,"geometry"
+        if any(len(p)!=2 for p in (*old_points,*new_points)):
+            return None,"geometry"
+        differences=[abs(float(a)-float(b)) for a,b in zip(old_box,new_box)]
+        differences += [abs(float(a)-float(b)) for p,q in zip(old_points,new_points) for a,b in zip(p,q)]
+        if any(not math.isfinite(v) or v>1 for v in differences):
+            return None,"geometry"
+    except (TypeError,ValueError):
+        return None,"geometry"
+    return (full.read_bytes(),scores[0],answer[0][0],new_box,new_points,scales[0],gain),"accepted"
+
+
 # R88: bounded, transactional repair using an already generated donor.
 def checked_eyewear_repair(candidate, donor, bounds, head_box, others, *,
                            centroid, old_score, old_crop_score, source_box, crop,
@@ -1930,6 +2032,34 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
             tone_text = "v1;status=unmeasured"
         gate_headers["X-Retake-Redraw-Tone"] = tone_text
         gate_headers["X-Retake-Redraw-Tone-Repair"] = "v1;status=" + repair_status
+        grain_status="off"
+        grain_gain=None
+        if request.get("calibrationVariant")=="grain" or (request.get("calibrationVariant") is None and os.environ.get("RETAKE_REDRAW_GRAIN_REPAIR")=="1"):
+            grain_status="unmeasured"
+            if gate_status=="measured" and face_points is not None and eyewear_status!="accepted" and repair_status!="accepted":
+                try:
+                    first=order[0]
+                    with Image.open(scene_path) as opened:
+                        scene_image=opened.convert("RGB")
+                    with Image.open(io.BytesIO(images[first])) as opened:
+                        incumbent=opened.convert("RGB")
+                    proposal,grain_status=checked_grain_repair(scene_image,incumbent,bounds,
+                        redraw_boxes(scene_w,scene_h,bounds)[0],others,centroid=centroid,
+                        old_score=scores[first],old_crop_score=crop_scores[keep[0]],source_box=boxes[0],
+                        crop=crop,old_box=boxes[keep[0]+1],old_points=face_points[keep[0]+1],
+                        score=score,measure_faces=measure_faces,temp_dir=temp_dir)
+                    if proposal is not None:
+                        png,full_score,crop_score,box,points,new_scale,grain_gain=proposal
+                        images[first],scores[first]=png,full_score
+                        crop_scores[keep[0]],boxes[keep[0]+1]=crop_score,box
+                        face_points[keep[0]+1]=points
+                        ranked_scales[keep[0]]=new_scale
+                        gate_headers["X-Retake-Redraw-Engine-Scales"]=format_head_scales(ranked_scales)
+                except Exception:
+                    grain_status="error"
+        gate_headers["X-Retake-Redraw-Grain-Repair"]="v1;status="+grain_status
+        if grain_gain is not None:
+            gate_headers["X-Retake-Redraw-Grain-Gain"]=f"v1;before={grain_gain[0]:.1f};after={grain_gain[1]:.1f}"
         multi_header = ""
         if (gate_status == "measured" and crop is not None
                 and os.environ.get("RETAKE_REDRAW_MULTI_METRIC_SHADOW", "1") != "0"):

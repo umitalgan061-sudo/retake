@@ -124,3 +124,6 @@ R78–R80 ana dala alındı (PR #209–211). R81: replace modunda nihai PNG kan�
 
 ### R92 devir güncellemesi
 R91 #223 merge 5e1e9e7, PR CI 50022958520 başarılı. R92 aday web v92/motor r89; gerçek native PNG üzerinde geometri ölçümü, motor kimliği ayrı. JPEG ya da sonradan pekiştirilmiş fotoğraf için eski native kanıtı kullanma. Sıradaki P0: gerçek nihai ArcFace, yerel kalibrasyon profilleri ve fiziksel test. Firebase kota engeli, ücretsiz kal; otomatik silme yok.
+
+### R95 aday — kontrollü yeniden çizim gren onarımı
+R93 #225 main 68022c6, ana dal CI başarılı; Hosting kota korumasında durdu. R95 yerel FLUX adayında mevcut gren algoritmasını deneysel gerçek piksel onarımına bağlar, tam elips içi ve diğer yüz koruması, sabit maske ile tüm doğallık kontrolleri, kimlik ve geometri yeniden ölçümü. `RETAKE_REDRAW_GRAIN_REPAIR=1` veya yerel kalibrasyon `-Profile grain`, varsayılan kapalı. Motor r95, web v94 aday; CI, fiziksel RTX ve kalite A/B bekliyor. R94 ayrı PR'da, birleşik CI bekliyor.

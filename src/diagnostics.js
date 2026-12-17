@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r89";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r95";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v93";
+export const WEB_SHELL_VERSION = "retake-shell-v94";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -469,6 +469,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (coverage) lines.push(coverage);
   const redrawCheck = describeRedrawCheck(headers);
   if (redrawCheck) lines.push(redrawCheck);
+  const grain = describeRedrawGrainRepair(headers);
+  if (grain) lines.push(grain);
   const repair = describeToneRepair(headers["x-retake-redraw-tone-repair"]);
   if (repair) lines.push(repair);
   const redrawTone = describeRedrawTone(headers["x-retake-redraw-tone"]);
@@ -770,6 +772,17 @@ export function describeFinalNativeGeometry(headers={}) {
 export function redrawIdentityScope(headers={}) {
   return headers["browser-redraw-measurement-scope"]==="engine-before-browser"
     ? "kimlik skoru: motor adayı (nihai PNG doğrulanmadı)" : "";
+}
+
+export function describeRedrawGrainRepair(headers = {}) {
+  const status = /^v1;status=([a-z-]{1,24})$/.exec(String(headers["x-retake-redraw-grain-repair"]||""))?.[1];
+  if (!status || status==="off") return "";
+  const gain = /^v1;before=(\d{1,3}\.\d);after=(\d{1,3}\.\d)$/.exec(String(headers["x-retake-redraw-grain-gain"]||""));
+  if (status==="accepted" && gain && Number(gain[1])>=0 && Number(gain[2])<=100 && Number(gain[2])>Number(gain[1]))
+    return "Deneysel gren onarımı: motor adayında ölçülen gren puanı "+gain[1]+" → "+gain[2]+"; kimlik ve geometri yeniden kontrol edildi (nihai PNG ölçümü değil).";
+  if (status==="accepted") return "Deneysel gren onarımı: kabul makbuzunun kazanç ölçümü doğrulanmadı.";
+  const labels={"not-needed":"uygun değişiklik yok",unmeasured:"ölçüm eksik",naturalness:"doğallık kapısı",identity:"kimlik kapısı",geometry:"geometri kapısı",protected:"piksel koruma kapısı",error:"işlem hatası"};
+  return labels[status]?"Deneysel gren onarımı uygulanmadı: "+labels[status]+".":"";
 }
 
 export function describeRedrawOutside(headers = {}) {

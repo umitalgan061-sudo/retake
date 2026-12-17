@@ -20,9 +20,9 @@ import urllib.error
 import uuid
 import zlib
 
-VARIANTS = {"baseline", "tone", "semantic", "eyewear"}
+VARIANTS = {"baseline", "tone", "semantic", "eyewear", "grain"}
 PROFILES = {"quick": ("tone", 1), "standard": ("tone", 3), "eyewear": ("eyewear", 3),
-            "semantic": ("semantic", 3)}
+            "semantic": ("semantic", 3), "grain": ("grain", 3)}
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "http://127.0.0.1:4173"
 ENGINE = "http://127.0.0.1:8765"
@@ -250,6 +250,8 @@ def run_job(token,files,meta,variant,attempt,revision,request=local_request,cloc
         "cosine":cosine,
         "semantic_glasses_fraction":semantic_glasses_fraction(h.get("x-retake-redraw-semantic")),
         "photo_level":numeric_header(h,"x-retake-identity-photo-level",-1,1),
+        "grain_repair":safe_status(h.get("x-retake-redraw-grain-repair")),
+        "grain_gain":grain_gain(h.get("x-retake-redraw-grain-gain")),
         "tone_repair":safe_status(h.get("x-retake-redraw-tone-repair")),
         "eyewear_repair":safe_status(h.get("x-retake-redraw-eyewear-repair")),
         "engine_scope":"motor-only","png_width":width,"png_height":height,
@@ -308,7 +310,8 @@ def paired_delta(first,second):
         if any(type(v) not in (int,float) or not math.isfinite(v) for v in (a,b)): return None
         return round(b-a,6)
     return {"variant":variant["variant"],"attempt":base["attempt"],"cosine_delta":delta("cosine"),
-            "seconds_delta":delta("seconds"),"semantic_glasses_fraction_delta":delta("semantic_glasses_fraction"),
+            "seconds_delta":delta("seconds"),"grain_repair_gain":[base.get("grain_gain"),variant.get("grain_gain")],
+            "grain_repair_status":[base.get("grain_repair"),variant.get("grain_repair")],"semantic_glasses_fraction_delta":delta("semantic_glasses_fraction"),
             "outside_evidence":[base.get("outside_evidence"),variant.get("outside_evidence")],
             "scope":"motor-only","decision":"none"}
 
@@ -319,6 +322,12 @@ def semantic_glasses_fraction(value):
         return None
     total,glasses,skin,eyes=map(int,found[0].split(","))
     return glasses/total if 0<total<=262144 and glasses+skin+eyes<=total else None
+
+def grain_gain(value):
+    match=re.fullmatch(r"v1;before=(\d{1,3}\.\d);after=(\d{1,3}\.\d)",str(value or ""))
+    if not match: return None
+    before,after=map(float,match.groups())
+    return round(after-before,1) if 0<=before<after<=100 else None
 
 def safe_status(value):
     match=re.fullmatch(r"v1;status=([a-z-]{1,24})",str(value or ""))

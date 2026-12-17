@@ -75,3 +75,6 @@ R91: gerçek sentetik PNG çözme, bozuk/kesik PNG, yanlış sahne geometrisi/sa
 R92: native geometri makbuzu, geçersiz boyut/ölçü, motor kopyasının dışlanması, pekiştirme sonrası eski kanıtın taşınmaması (r92-native-geometry.test.js). Fiziksel tarayıcı/ArcFace ve JPEG/strength dönüşümü sonrası ölçüm ayrı açık.
 
 R94: referans kapsamı, eksik/bozuk descriptor, görünüm ayrımı, minimum örnek, ağırlık ve 2B oran testleri; tarayıcı gerçek fotoğraf testi açık.
+
+### R95 aday — kontrollü yeniden çizim gren onarımı
+R93 #225 main 68022c6, ana dal CI başarılı; Hosting kota korumasında durdu. R95 yerel FLUX adayında mevcut gren algoritmasını deneysel gerçek piksel onarımına bağlar, tam elips içi ve diğer yüz koruması, sabit maske ile tüm doğallık kontrolleri, kimlik ve geometri yeniden ölçümü. `RETAKE_REDRAW_GRAIN_REPAIR=1` veya yerel kalibrasyon `-Profile grain`, varsayılan kapalı. Motor r95, web v94 aday; CI, fiziksel RTX ve kalite A/B bekliyor. R94 #226 merge 8e0d842, birleşik PR CI başarılı.

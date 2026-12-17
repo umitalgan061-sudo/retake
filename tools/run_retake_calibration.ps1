@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("quick","standard","eyewear","semantic")][string]$Profile="quick",
+    [ValidateSet("quick","standard","eyewear","semantic","grain")][string]$Profile="quick",
     [string]$PrivateDir,
     [string]$Case,
     [switch]$Run

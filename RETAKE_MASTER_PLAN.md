@@ -214,8 +214,11 @@ Teslim edilen alt yüzün yanağa göre tonu kişinin 25 fotoğraflık profilind
 ### R110 — ton ve ışık (gölge uyarlamalı seçim)
 Fotoğrafın kendi ışık profili (gece, kar, renkli ışık, yüz yanında güçlü renk) ölçülür ve uyarlamalı ton adımının hangi ayarı seçeceği raporlanır (`X-Retake-Scene-Light`). R100 ayarı değişmedi; karar modu laboratuvar ve A/B sonrası.
 
+### R111 — işçi dayanıklılığı: model yeniden yükleme ölçümü (yalnız rapor)
+Her gerçekçilik finalisti için yerel süreç yeniden başlatılır ve difüzyon modelleri her seferinde yeniden yüklenir. Başlatma sayısı ile sürecin kendi bildirdiği yükleme ve işleme süreleri toplanır (`X-Retake-Realism-Reload`); sürekli açık kalan bir sürecin kazandıracağı süre tahmin olarak işaretlenir. Sürekli süreç henüz yok; bu ölçüm, yapılmaya değer olup olmadığını gerçek iş verisiyle göstermek için.
+
 ### R105 — yerel test laboratuvarı (öne alındı)
 Kullanıcının seçtiği senaryonun isteği yalnız kendi bilgisayarında kataloglanır; laboratuvar senaryoları sırayla, kaynak bekleyerek yeniden oynatır, dört sürümü ayırır, Türkçe toplu rapor ve karşılaştırma üretir, sonuçları R55 kayıt dosyasına ekler. Sıradaki: `/api/generate` yeniden çizim isteğini de kataloglamak; motor tarafında iş iptali; kayıtlı aday PNG'leri üzerinde yeniden üretimsiz çevrimdışı ölçüm.
 
 ### Gerçek GPU/Windows doğrulaması bekleyenler (tek laboratuvar çalışmasında toplanacak)
-R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R103 aşama darboğazı, R104 bellek bütçesi eşikleri, R106 çok ölçütlü eşikler, R107 bakış eşikleri, R108 dudak/diş eşikleri, R109 sakal eşikleri, R110 sahne ışığı profilleri, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.
+R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R103 aşama darboğazı, R104 bellek bütçesi eşikleri, R106 çok ölçütlü eşikler, R107 bakış eşikleri, R108 dudak/diş eşikleri, R109 sakal eşikleri, R110 sahne ışığı profilleri, R111 yeniden yükleme süresi, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.

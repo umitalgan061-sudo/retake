@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r112";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r113";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v107";
+export const WEB_SHELL_VERSION = "retake-shell-v108";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -619,6 +619,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const realismCrash = describeRealismCrash(headers["x-retake-realism-crash"]);
   if (realismCrash) lines.push(realismCrash);
+  const realismReload = describeRealismReload(headers["x-retake-realism-reload"]);
+  if (realismReload) lines.push(realismReload);
   const realism = describeRealismDiagnostics(headers);
   if (realism) lines.push(realism);
   const provenance = describeRealismProvenance(headers);
@@ -1658,6 +1660,32 @@ export function describeRealismCrash(value) {
   return "Gerçekçilik süreci çökmesi: " + count + " kez, son neden: " + label + code + "." + memory + retry;
 }
 
+
+// R111: each realism finalist starts a fresh worker that loads the diffusion
+// models again. The engine reports the worker's own load and render seconds;
+// the saving of a worker that stays loaded is an estimate, not a measurement.
+export function describeRealismReload(value) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;")) return "";
+  const fields = Object.fromEntries(text.slice(3).split(";").map(part => part.split("=")));
+  const launches = Number(fields.launches);
+  if (!Number.isInteger(launches) || launches <= 0 || launches > 99) return "";
+  const seconds = key => {
+    const raw = fields[key];
+    if (!/^\d{1,5}(?:\.\d)?$/.test(raw || "")) return null;
+    return Number(raw);
+  };
+  const fmt = v => v.toFixed(1).replace(".", ",");
+  const load = seconds("load_s"), first = seconds("first_load_s"), render = seconds("render_s");
+  let line = "Gerçekçilik süreci: " + launches + " kez başlatıldı";
+  if (load === null || first === null) return line + "; model yükleme süresi raporlanmadı (ölçülmedi).";
+  line += ", model yükleme toplam " + fmt(load) + " sn (ilki " + fmt(first) + " sn)";
+  if (render !== null) line += ", işleme toplam " + fmt(render) + " sn";
+  const save = seconds("would_save_s");
+  if (save !== null && fields.est === "1")
+    line += ". Süreç açık kalsaydı yaklaşık " + fmt(save) + " sn kazanılabilirdi (tahmin, ölçülmedi)";
+  return line + ".";
+}
 
 // R98: the R27 mouth gate correlates the mouth patch, opening included, so a
 // swap that closed the mouth reads as misplaced. The engine also measures the

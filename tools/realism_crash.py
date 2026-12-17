@@ -83,3 +83,55 @@ def crash_header(state: dict | None) -> str:
         parts.append(f"ram={state['crash_ram']}")
     parts.append("retry=on" if state.get("retry") else "retry=off")
     return "v1;" + ";".join(parts)
+
+
+def _seconds(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    return value if 0 <= value < 86400 else None
+
+
+def record_launch(state: dict | None, report: dict | None) -> None:
+    """R111: one worker launch, with its own reported load and render time.
+
+    Every finalist starts a fresh worker process, so the diffusion models are
+    loaded again each time. Only the numbers the worker itself reported are
+    kept; a launch without a report counts but adds no seconds.
+    """
+    if state is None:
+        return
+    state["launches"] = int(state.get("launches", 0)) + 1
+    if not isinstance(report, dict):
+        return
+    load = _seconds(report.get("load_seconds"))
+    render = _seconds(report.get("render_seconds"))
+    if load is not None:
+        state["load_reports"] = int(state.get("load_reports", 0)) + 1
+        state["load_total"] = float(state.get("load_total", 0.0)) + load
+        if "first_load" not in state:
+            state["first_load"] = load
+    if render is not None:
+        state["render_total"] = float(state.get("render_total", 0.0)) + render
+
+
+def reload_header(state: dict | None) -> str:
+    """X-Retake-Realism-Reload: how much time model reloading took.
+
+    would_save_s is an estimate (est=1): if one worker stayed loaded across
+    finalists, the loads after the first one would not repeat. It is not a
+    measurement of a persistent worker, which does not exist yet.
+    """
+    if not state or not state.get("launches"):
+        return "v1;launches=0"
+    parts = [f"launches={int(state['launches'])}"]
+    reports = int(state.get("load_reports", 0))
+    parts.append(f"reports={reports}")
+    if reports:
+        total = float(state.get("load_total", 0.0))
+        first = float(state.get("first_load", 0.0))
+        parts += [f"load_s={total:.1f}", f"first_load_s={first:.1f}",
+                  f"render_s={float(state.get('render_total', 0.0)):.1f}"]
+        if reports >= 2:
+            parts += [f"would_save_s={max(0.0, total - first):.1f}", "est=1"]
+    return "v1;" + ";".join(parts)

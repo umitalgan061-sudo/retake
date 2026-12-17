@@ -101,3 +101,5 @@ R90 aday: yerel web başlatıcı ve sabit commit snapshot, web/motor revizyonu R
 R91 aday: kalibrasyon makbuzları ve gerçek motor PNG çözme, eşli fark raporu. Motor r89 ve web kabuğu v91 değişmez. CI, fiziksel GPU ve Firebase yayın doğrulaması ayrı.
 
 R91 #223 merge 5e1e9e7; PR Web quality 50022958520 başarılı. R92 aday: web kabuğu v92, motor r89 değişmez; native PNG geometri ölçümü ve motor kimlik kapsamı etiketi. Main CI, Hosting ve fiziksel tarayıcı/GPU ayrı doğrulanır.
+
+R94 aday: web v93, motor r89; yerel referans kapsamı ve 2B geometri paneli. CI, Hosting ve gerçek tarayıcı doğrulaması ayrı.

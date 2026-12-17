@@ -73,3 +73,5 @@ R90: geçici git snapshot testi (çalışma ağacı, untracked, listelenmemiş r
 R91: gerçek sentetik PNG çözme, bozuk/kesik PNG, yanlış sahne geometrisi/sağlayıcı/deneme, farklı model/boyut eşleştirme reddi ve motor dış bölge raporu. Fiziksel GPU ve native tarayıcı PNG testi ayrı bekliyor.
 
 R92: native geometri makbuzu, geçersiz boyut/ölçü, motor kopyasının dışlanması, pekiştirme sonrası eski kanıtın taşınmaması (r92-native-geometry.test.js). Fiziksel tarayıcı/ArcFace ve JPEG/strength dönüşümü sonrası ölçüm ayrı açık.
+
+R94: referans kapsamı, eksik/bozuk descriptor, görünüm ayrımı, minimum örnek, ağırlık ve 2B oran testleri; tarayıcı gerçek fotoğraf testi açık.

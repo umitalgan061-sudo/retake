@@ -563,3 +563,5 @@ Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanıl
 
 ### R91 ve R92
 R91 #223, merge 5e1e9e7, PR Web quality başarılı (50022958520). Kalibrasyon PNG ve eşli makbuz doğrulaması tamamlandı; fiziksel GPU ayrı. R92 aday: doğrulanmış native PNG'nin baş ölçeği ve çözünürlüğü tarayıcıda yeniden ölçülür; motor kimlik skoru açıkça motor adayına ait olarak etiketlenir. Rapor/ölçüm değişikliği, seçim kuralı yok.
+
+R94 aday: mevcut yerel 25 referansın poz descriptor ve kalite ağırlıklarından yaklaşık 2B görünüm kapsamı; önden görünümde en az 3 geçerli örnekle gözler arası mesafeye normalize medyan bölgesel ölçüler. Kullanıcıya yerel profil panelinde gösterilir, model seçimi değişmez. Gerçek fotoğraf/3B anatomik doğrulama açık.

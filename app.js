@@ -22,7 +22,7 @@ import {
   createFaceAlphaMask
 } from "./src/nvidia-pipeline.js";
 import { alphaMaskFromRGBA, binaryExtentFromRGBA, compositeMaskedRGBA, compositePreblendedRGBA, inspectOutsideMaskIntegrity } from "./src/face-only.js";
-import { calculateReferenceWeight, getSimilarityTransform, weightedAverageRGBA } from "./src/identity-profile.js";
+import { calculateReferenceWeight, getSimilarityTransform, weightedAverageRGBA, summarizeReferenceCoverage, describeReferenceBankCoverage } from "./src/identity-profile.js";
 import {
   canonicalJaw,
   estimateHeadFit,
@@ -1238,7 +1238,16 @@ function clearTargetPhoto() {
   updateSwapAvailability();
 }
 
+function renderReferenceBankCoverage() {
+  const panel=$("#referenceBankCoverage");
+  if(!panel)return;
+  const profile=state.identityProfile;
+  panel.textContent=describeReferenceBankCoverage(profile?.validCount===MAX_REFERENCE_FACES && profile.token===state.referenceLoadToken
+    ? summarizeReferenceCoverage(profile.poseDescriptors,profile.weights,MAX_REFERENCE_FACES):null);
+}
+
 function renderReferences() {
+  renderReferenceBankCoverage();
   elements.referencesGrid.replaceChildren();
   const readyCount = state.references.filter((item) => item.status === "ready").length;
   elements.referenceCount.textContent = readyCount + " / " + MAX_REFERENCE_FACES;
@@ -1960,6 +1969,7 @@ async function buildLocalFaceFusionInputs(exactReference=null, useAngular=false)
         faceShape3d: cached.faceShape3d?.version === FACE_SHAPE_VERSION ? cached.faceShape3d : null,
         poseDescriptors: Array.isArray(cached.poseDescriptors) ? cached.poseDescriptors : null
       };
+      renderReferenceBankCoverage();
       state.profileIsBuilding = false;
       updateProfileIndicator({
         title: "Kişisel yüz profili hazır",

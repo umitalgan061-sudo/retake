@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r89";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r91";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v91";
+export const WEB_SHELL_VERSION = "retake-shell-v92";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -466,6 +466,10 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   }
   const coverage = describeReferenceCoverage(headers["browser-redraw-reference-coverage"]);
   if (coverage) lines.push(coverage);
+  const finalIdentity=/^v1;status=passed;before=(-?\d\.\d{6});after=(-?\d\.\d{6})$/.exec(String(headers["browser-redraw-final-identity"]||""));
+  if(finalIdentity && Math.abs(Number(finalIdentity[1]))<=1 && Math.abs(Number(finalIdentity[2]))<=1 && Number(finalIdentity[2])>=Number(finalIdentity[1]))
+    lines.push("Nihai yerel PNG seçili tek yüz yeniden ölçüldü: "+finalIdentity[1]+" → "+finalIdentity[2]+". Yalnız bu PNG, JPG veya sonraki düzenleme değil.");
+  else if(headers["browser-redraw-final-identity"])lines.push("Nihai PNG kimliği doğrulanmadı.");
   const redrawCheck = describeRedrawCheck(headers);
   if (redrawCheck) lines.push(redrawCheck);
   const repair = describeToneRepair(headers["x-retake-redraw-tone-repair"]);

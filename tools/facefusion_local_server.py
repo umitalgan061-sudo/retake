@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r89"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r91"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -900,6 +900,9 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
             from calibration_lab import valid_variant
         if provider != "local" or not valid_variant(calibration_variant):
             raise ValueError("Yerel kalibrasyon varyantı geçersiz.")
+    final_verify = metadata.get("finalVerify",False)
+    if type(final_verify) is not bool or (final_verify and (provider!="local" or calibration_variant is not None)):
+        raise ValueError("Nihai PNG doğrulama tercihi geçersiz.")
     eyewear_remove = metadata.get("eyewearRemove", False)
     if type(eyewear_remove) is not bool or (eyewear_remove and provider != "local"):
         raise ValueError("Gözlük onarımı tercihi yalnızca yerel sağlayıcıda true/false olabilir.")
@@ -923,7 +926,7 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
     return {"target": targets[0], "references": references, "generative_references": sources,
             "provider": provider, "candidates": candidates, "imageSize": size,
             "instruction": generative.clean_instruction(instruction), "faceBounds": face, "targetSize": target_size,
-            "attempt": attempt, "eyewearRemove": eyewear_remove, "calibrationVariant": calibration_variant,
+            "attempt": attempt, "eyewearRemove": eyewear_remove, "calibrationVariant": calibration_variant, "finalVerify": final_verify,
             # R62: other people's faces (browser detections); invalid entries are dropped, never raised.
             "protectFaces": generative.clean_face_boxes(metadata.get("protectFaces"), target_size["width"],
                                                         target_size["height"])}
@@ -4524,14 +4527,20 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
                                              "Sağlayıcı bu bilgisayarda hazır değil.")
         identity_cache = getattr(server, "identity_cache", None)
         facefusion_dir = server.facefusion_dir
+        final_context = None
 
         def verify(paths: list[Path]) -> dict[str, Any]:
+            nonlocal final_context
             key = references_digest(request["references"], f"{IDENTITY_VERIFIER_MODEL}:{IDENTITY_REPORT_VERSION}")
             report = identity_cache.get(key) if identity_cache else None
             if report is None:
                 report = verify_reference_identity(facefusion_dir, paths)
                 if identity_cache:
                     identity_cache.put(key, report)
+            if request.get("finalVerify") is True and report.get("centroid"):
+                final_context={"centroid":list(report["centroid"]),"reference_digest":key,
+                    "size":dict(request["targetSize"]),"bounds":dict(request["faceBounds"]),
+                    "protect":list(request["protectFaces"]),"attempts":0}
             return report
 
         def measure(centroid: list[float], paths: list[Path]) -> list[float | None]:
@@ -4574,6 +4583,8 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         job["result"] = outcome.image
         job["headers"] = headers
         job["candidates"] = outcome.candidates
+        if final_context is not None:
+            job["final_verify"]=final_context
         job["step"] = job["total"]
         job["stage"] = "Yeniden üretim · en yakın aday seçildi"
         terminal_status = "done"
@@ -5070,6 +5081,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "background_mode": os.environ.get('RETAKE_BACKGROUND') == '1',
             "busy": INFERENCE_LOCK.locked(),
             "local_calibration": os.environ.get("RETAKE_LOCAL_CALIBRATION") == "1",
+            "final_identity_verify": os.environ.get("RETAKE_FINAL_VERIFY") == "1" and bool(self.server.pairing_token),
             "cleanup_after_job": True,
             "last_job_cleanup": getattr(self.server, 'last_job_cleanup', None),
             "job_result_ttl_seconds": JOB_RESULT_TTL_SECONDS,
@@ -5193,6 +5205,53 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         finally:
             INFERENCE_LOCK.release()
 
+    def _final_verify_allowed(self):
+        return (os.environ.get("RETAKE_FINAL_VERIFY")=="1" and self._is_loopback_host()
+                and bool(self.server.pairing_token) and self.client_address[0] in ("127.0.0.1","::1")
+                and self.headers.get("Origin") in ("http://127.0.0.1:4173","http://localhost:4173"))
+
+    def _verify_final(self, job_id):
+        if not self._final_verify_allowed():
+            self._send_json(403,{"ok":False,"error":"Nihai doğrulama etkin değil."})
+            return
+        try:
+            from . import final_identity
+            from .calibration_lab import model_integrity
+        except ImportError:
+            import final_identity
+            from calibration_lab import model_integrity
+        length=self.headers.get("Content-Length","")
+        if not length.isdigit() or not 0<int(length)<=final_identity.MAX_PNG+16384:
+            self._send_json(413,{"ok":False,"error":"Nihai PNG boyutu geçersiz."})
+            return
+        if not INFERENCE_LOCK.acquire(blocking=False):
+            self._send_json(409,{"ok":False,"error":"Motor meşgul."})
+            return
+        try:
+            prune_jobs()
+            with JOBS_LOCK:
+                job=JOBS.get(job_id)
+                ctx=job.get("final_verify") if job and job.get("status")=="done" else None
+                allowed=isinstance(ctx,dict) and ctx.get("attempts",6)<6
+                if allowed:ctx["attempts"]+=1
+            if not allowed:
+                self._send_json(404,{"ok":False,"error":"İş doğrulama kapsamı sona erdi."})
+                return
+            if not all(v=="verified" for v in model_integrity(self.facefusion_dir).values()) or IDENTITY_SCORER is None:
+                self._send_json(503,{"ok":False,"error":"Yerel tek yüz ölçümü hazır değil."})
+                return
+            rank,digest,png=final_identity.parse_request(self.headers.get("Content-Type",""),self.rfile.read(int(length)))
+            with tempfile.TemporaryDirectory(prefix="retake-final-verify-") as folder:
+                answer=final_identity.verify(job,rank,digest,png,IDENTITY_SCORER.score_single_faces,Path(folder))
+            self._send_json(200,{"ok":True,**answer})
+        except (ValueError,OSError,TypeError,KeyError):
+            self._send_json(400,{"ok":False,"error":"Nihai PNG veya seçili yüz doğrulanamadı."})
+        except Exception:
+            self._send_json(503,{"ok":False,"error":"Tek yüz ölçümü tamamlanamadı."})
+        finally:
+            release_identity_scorer()
+            INFERENCE_LOCK.release()
+
     def _generate(self) -> None:
         """R41: start a regeneration job (same origin, host and pairing checks as face-swap)."""
         if not INFERENCE_LOCK.acquire(blocking=False):
@@ -5214,6 +5273,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 return
             request = parse_generative_multipart(content_type, self.rfile.read(content_length))
             variant = request.get("calibrationVariant")
+            if request.get("finalVerify") and not self._final_verify_allowed():
+                self._send_json(403,{"ok":False,"error":"Nihai PNG doğrulaması yerel deneysel mod gerektirir."})
+                return
             if variant is not None:
                 # Explicit local-only lab, not a remotely accessible experimental switch.
                 if (os.environ.get("RETAKE_LOCAL_CALIBRATION") != "1" or not self._is_loopback_host()
@@ -5262,6 +5324,10 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 "ok": False, "pairing_required": True,
                 "error": "Eşleştirme kodu gerekli veya hatalı."
             })
+            return
+        final_match=re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{8,128})/verify-final",self.path)
+        if final_match:
+            self._verify_final(final_match.group(1))
             return
         if self.path == "/api/head-view":
             self._head_view()

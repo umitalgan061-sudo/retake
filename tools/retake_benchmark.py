@@ -293,6 +293,9 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
         parts.append({"agree": "çok ölçütlü seçim aynı", "differs": "çok ölçütlü seçim farklı aday (gölge)",
                       "no-eligible": "çok ölçütlü seçim: uygun aday yok"}[s["objective_status"]]
                      + (f", uyarı {'/'.join(s['objective_vetoes'])}" if s.get("objective_vetoes") else ""))
+    if s.get("gaze_max") is not None:
+        parts.append(f"bakış kayması göz genişliğinin %{s['gaze_max'] * 100:.0f}'i (tahmin)"
+                     + (" · ters yönlere kaymış" if "diverged" in (s.get("gaze_flags") or []) else ""))
     if s["adaptive"] == "would-stop" and s["adaptive_saved_s"] is not None:
         parts.append(f"adaptif bütçe {minutes(s['adaptive_saved_s'])} kazandırırdı (gölge)")
     elif s["adaptive"]:

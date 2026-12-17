@@ -324,6 +324,27 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R107 — bakış yönü ölçümü (yalnız rapor, gölge kalite ölçütü)
+
+**Neden:** programın göz ve bakış maddesi (17 Aralık, §9). Ultra yolunda bakışın kayıp
+kaymadığını gösteren bir ölçüm yoktu; yalnız yeniden çizimde R76 `X-Retake-Redraw-Gaze` vardı.
+
+**Yapılan:**
+- `tools/fine_features.py` `gaze_shift_header`: her gözde, fotoğrafın kendi göz çizgisinin içindeki
+  en koyu %25'lik bölgenin (iris/göz bebeği) ağırlıklı merkezi hem fotoğrafta hem teslim edilen
+  piksellerde bulunur; fark göz genişliği cinsinden yazılır. Göz genişliğinin %12'si ve üstü
+  "kaymış", iki göz en az %8 ters yönlere kaymışsa "ayrışmış" sayılır. Fotoğrafta kapalı/dar göz
+  ölçülmez, iyi sayılmaz.
+- Ölçüm bütün bitirme adımlarından sonra, teslim edilen dosya üzerinde yapılır; başlık
+  `X-Retake-Gaze-Shift`. Hiçbir pikseli değiştirmez, seçimi değiştirmez.
+- R106 çok ölçütlü gölgeye "bakış yönü" ölçütü ve `gaze-shifted` / `gaze-diverged` uyarıları eklendi.
+- Web raporu Türkçe satır yazar ("tahmini ölçüm"); R105 laboratuvarı "R107 bakış yönü" kanıtını ve
+  satırdaki bakış kaymasını okur. Revizyon r109, kabuk v104.
+
+**Ölçülmedi:** gerçek fotoğrafta ve GPU işinde çalışmadı. %12/%8 eşikleri ilk tahmindir; gözlük
+yansıması, koyu kirpik ve gölgeli göz çukurunun ölçümü nasıl etkilediği laboratuvar verisiyle
+görülecek. Bakışı düzelten bir adım yok; o ancak ölçüm güvenilir çıkarsa gölgede denenir.
+
 ## R106 — çok ölçütlü kalite karşılaştırması (gölge)
 
 **Neden:** Ultra seçici kimlik önceliklidir; kullanıcı yalnız kimlik için anatomiyi bozan adayın

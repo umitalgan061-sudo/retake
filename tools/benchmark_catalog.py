@@ -54,6 +54,7 @@ FEATURES = (
     ("R103 aşama darboğazı", "x-retake-stage-resources"),
     ("R104 bellek bütçesi", "x-retake-memory-budget"),
     ("R106 çok ölçütlü kalite", "x-retake-multi-objective"),
+    ("R107 bakış yönü", "x-retake-gaze-shift"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
 BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
@@ -242,6 +243,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
     stage_resources = _fields(h.get("x-retake-stage-resources"))
     budget = _fields(h.get("x-retake-memory-budget"))
     objective = _fields(h.get("x-retake-multi-objective"))
+    gaze = _fields(h.get("x-retake-gaze-shift"))
     revision = h.get("x-retake-quality-revision")
     total = timing.get("total")
     return {
@@ -265,6 +267,9 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "memory_mode": budget.get("mode") if budget.get("mode") in ("shadow", "guard") else None,
         "objective_status": objective.get("status") if objective.get("status") in ("agree", "differs", "no-eligible") else None,
         "objective_vetoes": [v for v in str(objective.get("vetoes") or "").split(",") if re.fullmatch(r"[a-z-]{1,24}", v)],
+        "gaze_max": _number(gaze.get("max"), 0, 5),
+        "gaze_flags": [flag for flag, on in (("shifted", bool(gaze.get("shifted"))),
+                                             ("diverged", gaze.get("diverged") == "1")) if on],
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

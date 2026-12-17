@@ -324,6 +324,23 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R99 — gerçekçilik süreci çökmesinin nedeni (yalnız rapor; Paket D/N)
+
+**Kanıt (17 Aralık, kullanıcının GPU raporu, motor r73):** pembe saçlı ayna fotoğrafında
+`X-Retake-Ultra-Realism-Stop: worker-crash`; finalist durumları `accepted,no-output,not-configured`.
+İkinci finalistte yerel gerçekçilik süreci rapor yazmadan kapandı, üçüncü finalist hiç denenmedi.
+Rapor nedenini söyleyemiyordu. Aynı işlerde sistem RAM tepesi 30,7–31,5/32,4 GB idi.
+
+**Yapılan:** yeni `tools/realism_crash.py`: çıkış kodu (Windows NTSTATUS dahil) ve stderr'in son
+satırları okunup sınıfa çevrilir (`cuda-oom`, `ram-oom`, `access-violation`, `import-error` …);
+stderr metni veya dosya yolu saklanmaz. Çökme anındaki sistem RAM doluluğu da eklenir. Motor
+`X-Retake-Realism-Crash` gönderir (`v1;crashes=1;class=ram-oom;rc=0xC0000005;ram=96;retry=off`);
+tanı raporu "Gerçekçilik süreci çökmesi" satırını yazar.
+
+**Karar:** varsayılan değişmedi: ilk çökmede süreç iş boyunca kapatılır. `RETAKE_REALISM_CRASH_RETRY=1`
+deneysel ayarıyla tek çökmeden sonra sonraki finalist yine denenir, ikinci çökme süreci kapatır;
+varsayılan kapalı. Gerçek çökme sınıfı ve RAM ilişkisi ölçülmedi. Revizyon r99, kabuk v96.
+
 ## R98 — ağız açıklığı: kapanan ağzı konum hatası sanmamak (yalnız rapor; Paket C/N)
 
 **Kanıt (17 Aralık, kullanıcının GPU raporları, motor r89):** ayna fotoğrafında tarayıcı ağız

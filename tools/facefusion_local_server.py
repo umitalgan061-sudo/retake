@@ -47,6 +47,8 @@ try:
     from .retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from .image_intelligence import analyze_target
     from .job_telemetry import StageClock, ResourceSampler, gpu_snapshot
+    from .realism_crash import record_crash, crash_header
+    from .job_telemetry import system_memory
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from .neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from .portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -90,6 +92,8 @@ except ImportError:
     from retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from image_intelligence import analyze_target
     from job_telemetry import StageClock, ResourceSampler, gpu_snapshot
+    from realism_crash import record_crash, crash_header
+    from job_telemetry import system_memory
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
     from neck_harmonization import neck_candidate_file, neck_delivery_evidence
     from portrait_evidence import reference_evidence_file, format_evidence, regional_tie_indices, choose_regional_evidence, reference_appearance_keeps
@@ -185,7 +189,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r98"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r99"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -1442,8 +1446,14 @@ def run_realism(
     if not isinstance(report, dict) or completed.returncode != 0 or report.get("ok") is not True:
         outputs = realism_checkpoint(output_dir, provenance)
         if job_state is not None and not isinstance(report, dict):
-            job_state["disabled"] = "crash"
+            # R99: class from exit code and stderr only; nothing of it is stored.
+            kind = record_crash(job_state, completed.returncode, completed.stderr, system_memory())
+            # One crash may be transient (memory pressure); with the operator
+            # flag the next finalist still gets the worker, a second crash stops it.
+            if not job_state.get("retry") or job_state.get("crashes", 0) >= 2:
+                job_state["disabled"] = "crash"
             job_state["recovered"] += len(outputs)
+            print(f"[Gerçekçilik] Süreç rapor vermeden kapandı ({kind}); ayrıntı yalnız sınıf olarak raporlanır.", flush=True)
         print(f"[Gerçekçilik] Süreç sonuç veremedi (kod {completed.returncode}); {len(outputs)} ara aday.", flush=True)
         return outputs
     outputs = validated_realism_outputs(report, output_dir, provenance)
@@ -3633,7 +3643,8 @@ def run_ultra_search(
     flux_job = {"failure": "", "error_class": "", "retry": "", "launches": 0, "seconds": 0.0,
                 # R38: in-job FLUX budget (patience set once the step plan is known).
                 "patience": 0, "fruitless": 0, "edits": 0, "useful": 0, "stop": ""}
-    realism_job = {"timeouts": 0, "recovered": 0, "disabled": "", "seeds": {}, "duplicate_skips": 0}
+    realism_job = {"timeouts": 0, "recovered": 0, "disabled": "", "seeds": {}, "duplicate_skips": 0,
+                   "retry": os.environ.get("RETAKE_REALISM_CRASH_RETRY") == "1"}
     # R40: the untouched input's identity state, measured once in the first
     # process_swap and shared by every phase (search, refine, finalists).
     input_state: dict[str, Any] = {}
@@ -4402,6 +4413,7 @@ def run_ultra_search(
         "X-Retake-Ultra-Realism-Stop": ("worker-" + realism_job["disabled"] if realism_job["disabled"] else realism_stop),
         "X-Retake-Realism-Worker": (f"timeouts:{realism_job['timeouts']},recovered:{realism_job['recovered']},"
                                   f"duplicate-skips:{realism_job['duplicate_skips']}"),
+        "X-Retake-Realism-Crash": crash_header(realism_job)[:120],
         "X-Retake-Ultra-Timing": format_ultra_timing(timing, judge_seconds, hold_seconds, clock() - started),
         "X-Retake-Engine-Stats": engine_stats(pass_cache, cache_start, scorer_start),
         "X-Retake-Identity-Score-Cache": f"hits:{score_cache.hits},measured:{score_cache.measured},failed:{score_cache.failed}",
@@ -4938,7 +4950,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "

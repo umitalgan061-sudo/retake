@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r98";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r99";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v95";
+export const WEB_SHELL_VERSION = "retake-shell-v96";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -574,6 +574,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   } else if (realismStop === "worker-crash") {
     lines.push("Yerel gerçekçilik süreci rapor üretemeden kapandı. İş diğer adaylarla sürdü.");
   }
+  const realismCrash = describeRealismCrash(headers["x-retake-realism-crash"]);
+  if (realismCrash) lines.push(realismCrash);
   const realism = describeRealismDiagnostics(headers);
   if (realism) lines.push(realism);
   const provenance = describeRealismProvenance(headers);
@@ -1416,6 +1418,39 @@ export function describePortraitEdit(status, provider, count) {
   const source = provider === "OpenAI" ? "OpenAI" : "Yerel";
   const refs = Number.isInteger(count) && count > 0 && count <= 4 ? ` · ${count} referans` : "";
   return `${source} portre adayı · ${labels[status]}${refs}`;
+}
+
+
+// R99: why the local realism worker ended without a report (class from the
+// exit code and stderr only) and how full system RAM was at that moment.
+const REALISM_CRASH_CLASSES = {
+  "cuda-oom": "GPU belleği yetmedi",
+  "ram-oom": "sistem belleği (RAM) yetmedi",
+  "cuda-error": "GPU sürücüsü/CUDA hatası",
+  "import-error": "Python paketi yüklenemedi",
+  "model-missing": "model dosyası bulunamadı",
+  "access-violation": "süreç bellek erişim hatasıyla kapandı",
+  "stack-overflow": "süreç yığın taşmasıyla kapandı",
+  "fast-fail": "süreç Windows tarafından acil kapatıldı",
+  "killed": "süreç dışarıdan sonlandırıldı",
+  exception: "Python hatası",
+  "no-report": "süreç hatasız bitti ama rapor yazmadı",
+  unknown: "neden belirlenemedi"
+};
+export function describeRealismCrash(value) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;")) return "";
+  const fields = Object.fromEntries(text.slice(3).split(";").map(part => part.split("=")));
+  const count = Number(fields.crashes);
+  if (!Number.isInteger(count) || count <= 0 || count > 99) return "";
+  const label = REALISM_CRASH_CLASSES[fields.class] || REALISM_CRASH_CLASSES.unknown;
+  const code = /^(?:0x[0-9A-F]{8}|\d{1,3}|none)$/.test(fields.rc || "") && fields.rc !== "none" ? " (çıkış kodu " + fields.rc + ")" : "";
+  const ram = Number(fields.ram);
+  const memory = Number.isInteger(ram) && ram >= 0 && ram <= 100
+    ? " O anda sistem RAM doluluğu: %" + ram + (ram >= 90 ? ", bellek baskısı olası neden." : ".")
+    : "";
+  const retry = fields.retry === "on" ? " Tek çökmeden sonra sonraki finalist yine denendi (deneysel ayar açık)." : "";
+  return "Gerçekçilik süreci çökmesi: " + count + " kez, son neden: " + label + code + "." + memory + retry;
 }
 
 

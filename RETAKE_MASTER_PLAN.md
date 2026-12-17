@@ -180,3 +180,6 @@ R44 kontrast kontrolü, inmiş kapağın koyu kirpikleri fotoğrafın göz çizg
 
 ### R98 — ağız açıklığı ve üst dudak bandı hizası (yalnız rapor)
 R27 ağız onarımı, açıklığı içeren ağız bölgesini korele ettiği için kapanmış ağzı konum hatası sanıyordu (17 Aralık ayna: tarayıcı 0,24→0,05, motor `alignment-uncertain`). Çeneyle hareket etmeyen burun tabanı–üst dudak bandı ayrı ölçülür, korunan ağız içi kontrastıyla birlikte `X-Retake-Mouth-Alignment` raporlanır. Karar yalnız `RETAKE_MOUTH_ANCHOR_ALIGN=1` ile mevcut doğrulanmış R27 onarımının hizalama kapısını banda bırakır, varsayılan kapalı. Gerçek fotoğrafta ölçüm açık.
+
+### R99 — gerçekçilik süreci çökme nedeni (yalnız rapor)
+17 Aralık ayna işinde yerel gerçekçilik süreci rapor yazmadan kapandı ve kalan finalistler denenmedi; rapor nedenini vermiyordu. Çıkış kodu ve stderr sınıflanır (metin saklanmaz), çökme anındaki RAM doluluğuyla `X-Retake-Realism-Crash` raporlanır. Tek çökmeden sonra sonraki finalisti deneme yalnız `RETAKE_REALISM_CRASH_RETRY=1` ile, varsayılan kapalı. Gerçek çökme sınıfı ölçülmedi.

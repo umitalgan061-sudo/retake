@@ -18,7 +18,7 @@ const MAX_VALUE = 300;
 export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r89";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v91";
+export const WEB_SHELL_VERSION = "retake-shell-v92";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -39,6 +39,7 @@ export function redrawPolishEvidence(headers = {}) {
   const out = {};
   for (const [key, value] of Object.entries(headers || {})) {
     if (!/^browser-redraw-[a-z-]+$/.test(key) || typeof value !== "string") continue;
+    if (key === "browser-redraw-final-geometry") continue; // belongs to the upstream blob only
     if (key === "browser-redraw-native-proof" || key === "browser-redraw-native-output") {
       out[key.replace("browser-redraw-native-", "browser-redraw-upstream-native-")] = value;
     } else out[key] = value;
@@ -484,6 +485,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (light) lines.push(light);
   const proportions = describeProportions(headers["x-retake-redraw-proportions"]);
   if (proportions) lines.push(proportions);
+  const finalGeometry = describeFinalNativeGeometry(headers);
+  if (finalGeometry) lines.push(finalGeometry);
   const outside = describeRedrawOutside(headers);
   if (outside) lines.push(outside);
   const multiMetric = describeMultiMetric(headers["x-retake-redraw-multi-metric"]);
@@ -509,7 +512,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
   if (relative !== null) {
-    lines.push(`Kimlik kendi fotoğraflarına göre: %${relative} (%100 = kişinin kendi fotoğraflarının ortak kimliğe tipik benzerliği; ` +
+    lines.push(`${redrawIdentityScope(headers) ? "Motor adayının kimliği" : "Kimlik"} kendi fotoğraflarına göre: %${relative} (%100 = kişinin kendi fotoğraflarının ortak kimliğe tipik benzerliği; ` +
       "farklı fotoğraflar arasında kosinüs 0,99'a ulaşılmaz).");
   }
   const fluxFailure = {
@@ -747,6 +750,28 @@ export function describeTransitions(value) {
  * The engine proves its copy (`x-retake-redraw-outside`); the browser says
  * whether it pasted the head into the photo at its own resolution.
  */
+/** Final decoded native PNG, not the motor's candidate. Geometry is advisory. */
+export function finalNativeGeometryEvidence(width,height,scale) {
+  if (!Number.isInteger(width)||!Number.isInteger(height)||width<=0||height<=0||width*height>64_000_000)
+    return "v1;status=unmeasured";
+  return `v1;size=${width}x${height};scale=${Number.isFinite(scale)&&scale>0&&scale<100?scale.toFixed(3):"na"}`;
+}
+
+export function describeFinalNativeGeometry(headers={}) {
+  if (headers["browser-redraw-native-output"]!=="verified-native" || headers["browser-chain"]==="redraw-polish") return "";
+  const value=headers["browser-redraw-final-geometry"];
+  const m=/^v1;size=(\d{1,8})x(\d{1,8});scale=(na|\d{1,2}\.\d{3})$/.exec(String(value||""));
+  if (!m || Number(m[1])*Number(m[2])>64_000_000 || Number(m[1])<=0 || Number(m[2])<=0)
+    return "Nihai PNG geometrisi: ölçülemedi; ArcFace nihai PNG'de ölçülmedi.";
+  const scale=Number(m[3]);
+  return `Nihai PNG geometrisi: ${m[1]}×${m[2]} px; baş ölçeği ${Number.isFinite(scale)&&scale>0?scale.toFixed(3)+"×":"ölçülemedi"} (tarayıcıda yeniden ölçüldü). ArcFace nihai PNG'de ölçülmedi.`;
+}
+
+export function redrawIdentityScope(headers={}) {
+  return headers["browser-redraw-measurement-scope"]==="engine-before-browser"
+    ? "kimlik skoru: motor adayı (nihai PNG doğrulanmadı)" : "";
+}
+
 export function describeRedrawOutside(headers = {}) {
   if (headers["x-retake-edit-mode"] !== "generative" || headers["x-retake-generative-provider"] !== "local") return "";
   const parts = [];

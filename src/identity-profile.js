@@ -95,6 +95,48 @@ export function weightedAverageRGBA(images) {
   return output;
 }
 
+// R95: descriptive statistics only. No face selection, identity score, or
+// generation decision consumes these values. Expression and perspective can
+// alter even a well-measured ratio.
+const REGIONAL_PAIRS = Object.freeze({
+  faceHeight:[10,152], cheekWidth:[234,454], jawWidth:[58,288],
+  noseWidth:[98,327], noseLength:[168,1], mouthWidth:[61,291],
+  leftEyeWidth:[33,133], rightEyeWidth:[263,362],
+  leftEyeOpening:[159,145], rightEyeOpening:[386,374],
+  mouthOpening:[13,14], lipSpan:[0,17],
+  leftBrowEye:[105,159], rightBrowEye:[334,386]
+});
+const roundRegion = n => Number(n.toFixed(4));
+const middleRegion = values => {
+  const sorted=[...values].sort((a,b)=>a-b);
+  const m=Math.floor(sorted.length/2);
+  return sorted.length%2 ? sorted[m] : (sorted[m-1]+sorted[m])/2;
+};
+function regionalEvidence(rows) {
+  const index=id=>POSE_KEY_POINTS.indexOf(id)*2;
+  const point=(d,id)=>[d[index(id)],d[index(id)+1]];
+  // The descriptor is defined in a canonical eye frame. Reject a plausible
+  // distance with wrong orientation/translation from the regional evidence.
+  const canonical=rows.filter(d=>{
+    const l=point(d,33), r=point(d,263);
+    return Math.abs(l[0]+.5)<=.02 && Math.abs(r[0]-.5)<=.02 &&
+      Math.abs(l[1])<=.02 && Math.abs(r[1])<=.02;
+  });
+  const metrics=Object.fromEntries(Object.entries(REGIONAL_PAIRS).map(([name,[a,b]])=>{
+    const values=canonical.map(d=>{
+      const p=point(d,a), q=point(d,b);
+      return Math.hypot(p[0]-q[0],p[1]-q[1]);
+    }).filter(v=>Number.isFinite(v)&&v>=0&&v<8);
+    // Zero opening is valid for closed eyes/mouth, not for structural widths.
+    const valid=values.filter(v=>v>0||name.endsWith("Opening"));
+    if(valid.length<5)return [name,{count:valid.length,median:null,mad:null}];
+    const m=middleRegion(valid);
+    const mad=middleRegion(valid.map(v=>Math.abs(v-m)));
+    return [name,{count:valid.length,median:roundRegion(m),mad:roundRegion(mad)}];
+  }));
+  return {canonicalCount:canonical.length,metrics};
+}
+
 /** Local, advisory 2D reference coverage. Nose displacement is an eye-frame
  * proxy, not a yaw angle, 3D anatomy, or proof of identity. */
 export function summarizeReferenceCoverage(descriptors, weights, total = 25) {
@@ -128,7 +170,7 @@ export function summarizeReferenceCoverage(descriptors, weights, total = 25) {
   const regions={faceHeight:[10,152],cheekWidth:[234,454],mouthWidth:[61,291],
     noseWidth:[98,327],leftEyeWidth:[33,133],rightEyeWidth:[263,362]};
   const views=Object.fromEntries(Object.entries(groups).map(([key,rows])=>[key,{
-    count:rows.length,ratios:Object.fromEntries(Object.entries(regions).map(([name,[a,b]])=>[name,median(rows.map(d=>distance(d,a,b)))]))
+    count:rows.length,ratios:Object.fromEntries(Object.entries(regions).map(([name,[a,b]])=>[name,median(rows.map(d=>distance(d,a,b)))])),regional:regionalEvidence(rows)
   }]));
   return {total,unknown,unknownWeights,weightCounts,views,
     missing:Object.keys(views).filter(key=>views[key].count<3)};
@@ -146,5 +188,24 @@ export function describeReferenceBankCoverage(summary) {
     ". Kalite ağırlığı (1/2/3): "+summary.weightCounts.join("/")+" · bilinmiyor "+summary.unknownWeights+
     (gaps?". Az örnekli görünüm (3'ten az): "+gaps+".":" . Üç görünümde de en az 3 örnek var.")+
     (ratios.length?" Önden görünüm medyanları (gözler arası mesafeye oran): "+ratios.map(([k,v])=>regionNames[k]+" "+v.toFixed(3)).join("; ")+".":"")+
+    describeRegionalEvidence(v)+
     " Bu yerel görünüm analizi kimlik doğrulaması veya 3B anatomi değildir; seçim değişmez.";
+}
+
+function describeRegionalEvidence(views) {
+  const labels={front:"ön",imageLeft:"görüntü solu",imageRight:"görüntü sağı"};
+  const names={faceHeight:"yüz yüksekliği",cheekWidth:"yanak",jawWidth:"çene",
+    noseWidth:"burun genişliği",noseLength:"burun uzunluğu",mouthWidth:"ağız genişliği",
+    leftEyeWidth:"1. göz",rightEyeWidth:"2. göz",leftEyeOpening:"1. göz açıklığı",
+    rightEyeOpening:"2. göz açıklığı",mouthOpening:"ağız açıklığı",lipSpan:"dudak aralığı",
+    leftBrowEye:"1. kaş-göz",rightBrowEye:"2. kaş-göz"};
+  const details=Object.entries(labels).map(([key,label])=>{
+    const e=views[key]?.regional;
+    if(!e||e.canonicalCount<5)return label+": yetersiz örnek";
+    const metrics=Object.entries(e.metrics).filter(([,m])=>m.median!==null)
+      .map(([name,m])=>names[name]+" "+m.median.toFixed(3)+" ±"+m.mad.toFixed(3)+" (n="+m.count+")");
+    return label+": "+(metrics.join(", ")||"ölçülemedi");
+  });
+  return " Bölgesel 2B dağılım (medyan ± medyan mutlak sapma; en az 5 örnek; güven aralığı değil): "+
+    details.join("; ")+". İfade ve perspektif ölçüleri etkiler; sakal, saç, kulak ve gerçek 3B anatomi bu veriden ölçülmez.";
 }

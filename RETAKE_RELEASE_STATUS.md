@@ -68,3 +68,8 @@ R78 aday: web kabuğu v82, motor r77; gerçek teslim seçimi ve rapor kapsamı d
 R79 aday: web kabuğu v83, nihai native PNG koruma kapısı. CI/Hosting ve gerçek tarayıcı testleri bekliyor.
 
 R80 aday: yerel benchmark ölçümleri ve karşılaştırma izolasyonu, web ve motor revizyonu değişmez. CI bekliyor.
+
+
+### R81 — doğrulanmış native teslim ve aday kanıtı
+
+R78–R80 ana dala alındı (PR #209–211). R81: replace modunda nihai PNG kanıtı başarısız/ölçülemeyen adayın motor kopyası normal sonuç olarak verilmez. Baş kapısından geçen doğrulanmış diğer adaylar değerlendirilir; hiçbiri geçmezse önceki sonuç korunur. Compare modu açıkça motor kopyası ve doğrulanmış native karşılaştırmayı ayırır. Ölçüm, yeniden çözülmüş RGBA ile sınırlıdır; motorun kalite revizyonu r77, web kabuğu v84. Yeni model veya kalibre edilmemiş kalite eşiği yok. Gerçek tarayıcı ve GPU A/B bekliyor.

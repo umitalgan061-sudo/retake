@@ -163,7 +163,10 @@ def _redraw_metrics(fields: dict[str,str]) -> dict[str, float | None]:
     checked=number(_field(proof,"checked"),1,64_000_000)
     changed=number(_field(proof,"changed"),0,64_000_000)
     max_delta=number(_field(proof,"max"),0,255)
-    valid=checked is not None and changed is not None and max_delta is not None and changed<=checked and ((changed==0)==(max_delta==0))
+    valid=(checked is not None and changed is not None and max_delta is not None
+           and all(v.is_integer() for v in (checked, changed, max_delta))
+           and changed<=checked and ((changed==0)==(max_delta==0))
+           and fields.get("browser-redraw-native-output") != "engine-copy")
     values["native_protected_pixels"]=checked if valid else None
     values["native_changed_pixels"]=changed if valid else None
     values["native_max_channel_delta"]=max_delta if valid else None

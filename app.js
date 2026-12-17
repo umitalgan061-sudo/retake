@@ -54,7 +54,7 @@ import {
   EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, historyEvictionIndex, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
-  parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile
+  parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile, nativeProofPassed, verifiedNativeDelivery
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -2913,8 +2913,8 @@ async function runGenerativeEdit(options = {}) {
     for (const candidate of ranked) {
       candidate.scale = await measureRedrawHeadScale(candidate.blob, face, sourceGeometry, targetSnapshot?.image?.naturalHeight);
     }
-    const decision = chooseRedrawCandidate(ranked);
-    const deliveryOrder = redrawDeliveryOrder(ranked, decision);
+    let decision = chooseRedrawCandidate(ranked);
+    let deliveryOrder = redrawDeliveryOrder(ranked, decision);
     // R69: only the redrawn head goes into the photo at its own resolution
     // (measured and chosen above on the engine's copy, so the choice is unchanged).
     let nativeValue = "";
@@ -2929,7 +2929,14 @@ async function runGenerativeEdit(options = {}) {
           if (native?.blob) candidate.blob = native.blob;
           else done = false;
           candidate.nativeValue = nativeCompositeDiagnostic(plan, Boolean(native?.blob));
-          candidate.nativeProof = native?.proof || "v1;status=unmeasured";
+          candidate.nativeProof = native?.blob && nativeProofPassed(native.proof) ? native.proof : (native?.proof && !nativeProofPassed(native.proof) ? native.proof : "v1;status=unmeasured");
+          if (native?.blob && nativeProofPassed(native.proof)) candidate.nativeOutput = "verified-native";
+        }
+        if (deliveryOrder.length) {
+          const verified = verifiedNativeDelivery(ranked, decision);
+          decision = verified.decision;
+          deliveryOrder = verified.order;
+          if (!deliveryOrder.length) throw new Error("Tam çözünürlüklü PNG koruması doğrulanamadı; hiçbir aday uygulanmadı.");
         }
       } else if (plan.mode === "compare" && decision.index !== null) {
         nativeCompare = await composeNativeRedraw(ranked[decision.index].blob, plan, targetSnapshot.image).catch(() => null);
@@ -2945,6 +2952,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-rank": String(candidate.rank),
       "browser-redraw-measurement-scope": "engine-before-browser",
       ...(candidate.nativeProof ? {"browser-redraw-native-proof":candidate.nativeProof} : {}),
+      ...(local ? {"browser-redraw-native-output":candidate.nativeOutput || "engine-copy"} : {}),
       ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
@@ -2973,7 +2981,7 @@ async function runGenerativeEdit(options = {}) {
     });
     if (nativeCompare?.blob) {
       addResult(nativeCompare.blob, label(chosen, `Yeniden üretim · ${chosen.rank}. aday · tam çözünürlük karşılaştırması`),
-        candidateScores({...chosen,nativeProof:nativeCompare.proof}), saveOptions);
+        candidateScores({...chosen,nativeProof:nativeCompare.proof,nativeOutput:"verified-native"}), saveOptions);
     }
     for (const index of deliveryOrder) {
       const candidate = ranked[index];
@@ -3154,7 +3162,7 @@ async function composeNativeRedraw(blob, plan, original) {
     const proof=await verifyNativeRedraw(output,original,plan);
     // No verified native result if the final decoded pixels violate the
     // protected-region contract or the measurement itself fails.
-    return {blob:/^v1;checked=[1-9]\d*;changed=0;max=0$/.test(proof)?output:null,proof};
+    return {blob:nativeProofPassed(proof)?output:null,proof};
   } finally {
     URL.revokeObjectURL(loaded.url);
   }

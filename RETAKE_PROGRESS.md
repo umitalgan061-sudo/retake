@@ -324,6 +324,23 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R76 — bakış yönü: yeniden çizilen gözler fotoğraftaki yöne mi bakıyor? (yalnız rapor; Paket C/N)
+
+- **Kanıt (17 Aralık, gerçek GPU, motor r69):** koltuk fotoğrafında fotoğraftaki kişi yana bakıyor, teslim edilen
+  yeniden çizim kameraya bakıyordu. R65 "baş açısı fotoğrafa yakın" dedi; çünkü 5 yüz noktası başın dönüşünü
+  görür, irisi görmez. Aynı raporda R69 doğrulandı: baş kutusu dışında 0 piksel değişti, `replace;factor=1.000`.
+- **Ne eklendi:** `gaze_features` her gözün çevresindeki pencerede göz beyazının irisin sağında mı solunda mı
+  kaldığını sayar (−1 görüntünün sağına, +1 soluna, 0 ileri). Fotoğraf ve her teslim edilen aday için
+  `X-Retake-Redraw-Gaze: v1;photo=-0.63;1:+0.00` başlığı; tanı raporunda "Bakış yönü" satırı ve fark ≥ 0,35 ise
+  otomatik kalite özetinde "bakış yönü fotoğraftan farklı (tahmin)". Seçimi ve görüntüyü değiştirmez.
+- **Ölçülen:** sentetik gözlerde ileri/sağ/sol ayrımı ve göz noktası irise oturduğunda da yön; kullanıcının gönderdiği
+  iki görüntüde elle yerleştirilen göz noktalarıyla yerel deneme: fotoğraf −0,63 (sağa), sonuç 0,00 (ileri).
+  Görüntüler depoya eklenmedi.
+- **Ölçülmedi:** gerçek motorun göz noktalarıyla GPU raporu; kapalı/bulanık göz, gözlük ve profil (tek göz) için
+  güvenilirlik. Bu bir tahmindir, biyometrik veya kesin bakış ölçümü değildir.
+- **Sonraki adım (önce gölge):** bakış farkı büyük adayları ayırma veya üretim talimatına bakış yönü ekleme,
+  ancak gerçek GPU raporlarında tahminin tutarlı olduğu görüldükten sonra.
+
 ## R69 — yeniden çizimde maske dışı piksellerin korunması (Paket I; ürün kuralı §4.2)
 
 | Alan | Değer |

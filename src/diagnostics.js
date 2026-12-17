@@ -277,7 +277,8 @@ export function describeRoute(value) {
     "clear-input": "yüz yeterince büyük ve düz olduğu için yüz değiştirme seçildi",
     chosen: "yüz değiştirme seçili",
     "no-local-model": "yerel FLUX.2 Klein bulunamadığı için yüz değiştirme yapıldı",
-    "no-local-model-auto": "yerel FLUX.2 Klein bulunamadığı için yüz değiştirme yapıldı"
+    "no-local-model-auto": "yerel FLUX.2 Klein bulunamadığı için yüz değiştirme yapıldı",
+    "no-local-model-uncertain": "baş açısı doğrulanamadı ve yerel FLUX bulunamadı; yüz değiştirme sonucu sınırlı olabilir"
   }[reason] || reason;
   return `Yol: ${methodText} → ${reasonText}.`;
 }

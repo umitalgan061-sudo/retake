@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseEditRoute, describeEditRoute } from "../src/generative.js";
-import { describeExpressionChange } from "../src/quality.js";
+import { assessInputDifficulty, describeExpressionChange } from "../src/quality.js";
 import { describeJuryError, recommendNextStep, buildDiagnosticReport, EXPECTED_QUALITY_REVISION } from "../src/diagnostics.js";
 
 const providers = { local: { model: "flux2-klein-4b", free: true } };
@@ -12,7 +12,7 @@ test("automatic method redraws a small or turned face when the local model exist
     { route: "redraw", reason: "hard-input", reasons: ["small-face", "turned"] });
   assert.equal(chooseEditRoute({ method: "auto", assessment: { level: "limited", reasons: ["small-face"] }, providers }).route, "redraw");
   assert.equal(chooseEditRoute({ method: "auto", assessment: { level: "ok", reasons: [] }, providers }).route, "swap");
-  assert.equal(chooseEditRoute({ method: "auto", assessment: { level: "hard", reasons: ["no-mesh"] }, providers }).route, "swap");
+  assert.deepEqual(chooseEditRoute({ method: "auto", assessment: { level: "hard", reasons: ["no-mesh"] }, providers }), { route: "redraw", reason: "uncertain-input", reasons: ["no-mesh"] });
   assert.equal(chooseEditRoute({ method: "auto", assessment: hard, providers: { gemini: {} } }).route, "swap");
   assert.match(describeEditRoute(chooseEditRoute({ method: "auto", assessment: hard, providers })), /yüz küçük, baş yana dönük/);
 });
@@ -54,4 +54,18 @@ test("a polished redraw is not sent back to the redraw", () => {
   const health = { generative: { providers } };
   assert.match(recommendNextStep(headers, health), /Kişiyi baştan çiz/);
   assert.equal(recommendNextStep({ ...headers, "browser-chain": "redraw-polish" }, health), "");
+});
+
+
+test("R70: missing geometry cannot be classified as clear input", () => {
+  const assessment = assessInputDifficulty({ faceWidth: 508, faceHeight: 508, yaw: null, meshFound: true });
+  assert.equal(assessment.level, "hard");
+  assert.deepEqual(assessment.reasons, ["pose-unmeasured"]);
+  assert.equal(chooseEditRoute({ assessment, providers }).reason, "uncertain-input");
+  assert.equal(chooseEditRoute({ assessment: null, providers }).reason, "uncertain-input");
+  assert.equal(chooseEditRoute({ assessment, providers: {} }).reason, "no-local-model-uncertain");
+  assert.equal(chooseEditRoute({ method: "swap", assessment, providers }).reason, "chosen");
+  assert.match(describeEditRoute(chooseEditRoute({ assessment, providers })), /doğrulanamadı/);
+  const clear = assessInputDifficulty({ faceWidth: 508, faceHeight: 508, yaw: 0, meshFound: true });
+  assert.equal(chooseEditRoute({ assessment: clear, providers }).reason, "clear-input");
 });

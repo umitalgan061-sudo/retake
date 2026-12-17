@@ -2665,6 +2665,18 @@ async function runPrimaryEdit(options = {}) {
   const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
   const route = chooseEditRoute({ method: selectedEditMethod(), assessment: currentInputAssessment(), providers: info?.providers });
   if (route.route === "redraw") {
+    // R70: uncertain analysis is not a frontal face. Until a local GPU A/B
+    // validates the new route, ask before using the existing redraw path.
+    if (route.reason === "uncertain-input") {
+      const target = state.target;
+      const faceIndex = state.selectedFaceIndex;
+      const approved = await showAppDialog({
+        title: "Baş açısı doğrulanamadı",
+        message: describeEditRoute(route) + " Baş boyutu ve maske kontrolleri korunur. İstersen iptal edip Yüz değiştir yöntemini elle seçebilirsin.",
+        confirmLabel: "Yerel baştan çizim"
+      });
+      if (!approved || state.isSwapping || state.target !== target || state.selectedFaceIndex !== faceIndex) return;
+    }
     // R49: the local redraw is free; six seeds instead of four. In the 14 Dec
     // padel runs only one of four candidates kept the head size (2,19 · 1,11 ·
     // 2,37 · 2,66): two more seeds give two more chances (~+1 min).

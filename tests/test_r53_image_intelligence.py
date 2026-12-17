@@ -139,6 +139,16 @@ class ProfileAndPlanTest(unittest.TestCase):
         self.assertTrue(any("angle bank" in reason for reason in plan["reasons"]))
         self.assertEqual(ii.processing_plan({"status": "unreadable"})["route"], "no-change")
 
+    def test_missing_mesh_large_face_is_not_frontal_or_early_stop(self):
+        image = cv2.resize(textured(), (768, 768))
+        profile = ii.photo_profile(image, {"x": 100, "y": 100, "width": 508, "height": 508})
+        self.assertEqual(profile["pose"]["status"], "unmeasured")
+        plan = ii.processing_plan(profile, {"flux": True}, "max")
+        self.assertEqual(plan["route"], "pose-aware-hybrid")
+        self.assertGreaterEqual(plan["difficulty"]["score"], 0.5)
+        self.assertFalse(plan["early_stop"])
+        self.assertEqual(plan["mode"], "shadow")
+
     def test_harder_photos_get_more_candidates_and_unavailable_stages_are_off(self):
         easy = ii.photo_profile(textured(), BOUNDS, mesh())
         hard = ii.photo_profile(cv2.GaussianBlur(textured(), (0, 0), 4) // 4, BOUNDS, mesh(yaw_offset=30))

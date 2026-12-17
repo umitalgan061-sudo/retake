@@ -40,3 +40,7 @@ güncellendiği anlamına gelmez.
 | R67 | #196 | `2540d8f` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R68 | #197 | `6da2109` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
 | R69 | #199 | `15c3c38` | yeşil | otomatik → **yayında** | `verified: true`, 158/158, 0 uyuşmazlık |
+
+### R70 aday durumu (17 Aralık)
+
+Web kabuğu v75: belirsiz poz için mevcut yerel yeniden çizim yolunu kullanıcı onayıyla öneren düzeltme. Motor revizyonu R69 olarak kalır (yeni motor karar kuralı değil, gölge plan düzeltmesi). CI, Hosting ve gerçek GPU doğrulaması bu kayıt sırasında bekliyor; R69 son doğrulanmış yayın.

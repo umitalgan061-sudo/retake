@@ -242,6 +242,8 @@ def run_job(token,files,meta,variant,attempt,revision,request=local_request,cloc
     h={k.lower():v for k,v in headers.items()}
     if status!=200 or not png.startswith(b"\x89PNG\r\n\x1a\n") or h.get("x-retake-quality-revision")!=revision or h.get("x-retake-calibration-variant")!=variant:
         raise ValueError("result provenance mismatch")
+    # A signature alone is not evidence of a complete, decodable image.
+    width,height,model=validate_result_png(png,h,attempt)
     # No image, filename, job ID or biometric vector in numeric report.
     cosine=numeric_header(h,"x-retake-similarity",-1,1)
     return {"status":"measured" if cosine is not None else "identity-unmeasured","seconds":round(clock()-start,2),
@@ -250,7 +252,65 @@ def run_job(token,files,meta,variant,attempt,revision,request=local_request,cloc
         "photo_level":numeric_header(h,"x-retake-identity-photo-level",-1,1),
         "tone_repair":safe_status(h.get("x-retake-redraw-tone-repair")),
         "eyewear_repair":safe_status(h.get("x-retake-redraw-eyewear-repair")),
-        "engine_scope":"motor-only"}
+        "engine_scope":"motor-only","png_width":width,"png_height":height,
+        "model":model,"outside_evidence":outside_evidence(h.get("x-retake-redraw-outside"))}
+
+def validate_result_png(raw,headers,attempt):
+    """Validate the actual motor PNG and bind it to the local redraw receipt.
+
+    The motor can resize and JPEG-normalize its scene. This is not proof
+    of native browser delivery or equality against the original file.
+    """
+    import io
+    from PIL import Image
+    if headers.get("x-retake-generative-provider")!="local" or headers.get("x-retake-generative-attempt")!=str(attempt):
+        raise ValueError("result provider or attempt mismatch")
+    model=headers.get("x-retake-generative-model","")
+    if not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}",model):
+        raise ValueError("missing or invalid model receipt")
+    box=re.fullmatch(r"v1;scene=(\d{1,5})x(\d{1,5});box=(\d{1,5}),(\d{1,5}),(\d{1,5}),(\d{1,5});mask=ellipse",
+                     headers.get("x-retake-redraw-box",""))
+    if box is None: raise ValueError("missing redraw geometry")
+    width,height,left,top,right,bottom=map(int,box.groups())
+    if not (0<width*height<=16_000_000 and 0<=left<right<=width and 0<=top<bottom<=height):
+        raise ValueError("invalid redraw geometry")
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format!="PNG" or image.size!=(width,height) or getattr(image,"n_frames",1)!=1:
+                raise ValueError("PNG format or scene size mismatch")
+            image.verify()
+        with Image.open(io.BytesIO(raw)) as image:
+            image.load()
+    except (OSError,SyntaxError,Image.DecompressionBombError) as error:
+        raise ValueError("invalid PNG payload") from error
+    return width,height,model
+
+def outside_evidence(value):
+    # Motor-reported candidate aggregate, NOT an independent native PNG check.
+    match=re.fullmatch(r"v1;candidates=([1-6]);changed=(\d{1,9});max=(\d{1,3})",str(value or ""))
+    if not match: return "unmeasured"
+    _,changed,maximum=map(int,match.groups())
+    if maximum>255 or (changed==0)!=(maximum==0): return "unmeasured"
+    return "unchanged" if changed==0 else "changed"
+
+def paired_delta(first,second):
+    """Compare only matched, measured motor results; never select a winner."""
+    rows={first.get("variant"):first,second.get("variant"):second}
+    base=rows.get("baseline")
+    variant=next((v for k,v in rows.items() if k!="baseline"),None)
+    keys=("case","attempt","revision","seeds","model","png_width","png_height","engine_scope")
+    if not base or not variant or any(base.get(k) is None or base.get(k)!=variant.get(k) for k in keys):
+        raise ValueError("unmatched experiment receipts")
+    if base.get("status")!="measured" or variant.get("status")!="measured":
+        raise ValueError("unmeasured pair")
+    def delta(key):
+        a,b=base.get(key),variant.get(key)
+        if any(type(v) not in (int,float) or not math.isfinite(v) for v in (a,b)): return None
+        return round(b-a,6)
+    return {"variant":variant["variant"],"attempt":base["attempt"],"cosine_delta":delta("cosine"),
+            "seconds_delta":delta("seconds"),"semantic_glasses_fraction_delta":delta("semantic_glasses_fraction"),
+            "outside_evidence":[base.get("outside_evidence"),variant.get("outside_evidence")],
+            "scope":"motor-only","decision":"none"}
 
 def semantic_glasses_fraction(value):
     rows=str(value or "").split(";")
@@ -295,6 +355,7 @@ def main(argv=None):
         # Exclusive new report, never overwrite a user file.
         output=root/("calibration-"+uuid.uuid4().hex+".jsonl")
         with output.open("x",encoding="utf-8") as handle:
+            previous=None
             for attempt,mode in matched_schedule(variant,repeats):
                 row={"case":case,"attempt":attempt,"variant":mode,"revision":report["engine_revision"],
                      "seeds":[1009+7919*(attempt*6+i) for i in range(2)]}
@@ -306,6 +367,17 @@ def main(argv=None):
                 handle.write(json.dumps({**row,"input_fingerprint":input_fingerprint})+"\n");handle.flush()
                 print(json.dumps(row))
                 if row["status"]!="measured": return 2
+                if previous is None:
+                    previous=row
+                else:
+                    try: comparison=paired_delta(previous,row)
+                    except ValueError:
+                        handle.write(json.dumps({"record":"pair","status":"unmatched","input_fingerprint":input_fingerprint})+"\n")
+                        return 2
+                    handle.write(json.dumps({"record":"pair",**comparison,"input_fingerprint":input_fingerprint})+"\n")
+                    handle.flush()
+                    print(json.dumps({"record":"pair",**comparison}))
+                    previous=None
         return 0
     except Exception:
         print("Calibration refused: check local pairing, models, private manifest and explicit engine enablement.",file=sys.stderr)

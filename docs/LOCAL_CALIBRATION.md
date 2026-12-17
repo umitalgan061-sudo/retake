@@ -35,3 +35,6 @@ model, revision, attempt, seed schedule or dimensions abort comparison.
 Outside-box status is explicitly engine-reported aggregate evidence, not
 an independent check of the original or browser output. No automatic winner,
 new thresholds, image archive or native PNG claim. Real GPU validation pending.
+
+### R95 experimental redraw grain repair
+Opt-in `RETAKE_REDRAW_GRAIN_REPAIR=1` or matched local `-Profile grain` (3 pairs). Existing residual-based grain adjustment, restricted to the full-strength ellipse interior and excluding other faces. Fixed original change mask for before/after naturalness, all measured checks must not decline and grain must improve; exact proposed PNG is rescored for full and selected crop identity, head gate and <=1 px landmark/box drift. Missing evidence rejects. No default change, no GPU claim. This is classical residual processing, not generative inpainting. Motor revision update follows integration. Physical A/B pending.

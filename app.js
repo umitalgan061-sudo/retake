@@ -56,7 +56,7 @@ import {
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile, nativeProofPassed, verifiedNativeDelivery
 } from "./src/generative.js";
-import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, resultShellEvidence, redrawPolishEvidence, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
+import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, resultShellEvidence, redrawPolishEvidence, finalNativeGeometryEvidence, describeFinalNativeGeometry, redrawIdentityScope, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
 import {
   bestResultIndex,
@@ -877,9 +877,13 @@ function renderResultHistory() {
     const score = similarityScore(item.similarity);
     const relative = relativeIdentity(item.similarity, item.referenceMedian);
     caption.textContent = relative !== null ? "%" + relative : score === null ? String(index + 1) : String(score);
+    if (redrawIdentityScope(item.diagnostics || {})) {
+      caption.title = redrawIdentityScope(item.diagnostics);
+      button.title += " · " + caption.title;
+    }
     if (index === best && state.results.length > 1) {
       button.classList.add("is-best");
-      button.title = item.label + " · en benzer görünüm";
+      button.title = item.label + (redrawIdentityScope(item.diagnostics || {}) ? " · motor ölçümüne göre en benzer aday" : " · en benzer görünüm");
     }
     button.append(image, caption);
     button.addEventListener("click", () => selectResult(index));
@@ -907,6 +911,8 @@ function selectResult(index) {
   elements.useResultAsTargetButton.hidden = item.generative !== true;
   const quality = [
     describeSimilarity(item.similarity, item.before, item.referenceMedian),
+    redrawIdentityScope(item.diagnostics || {}),
+    describeFinalNativeGeometry(item.diagnostics || {}),
     describeInputIdentity(item.diagnostics?.["x-retake-input-identity"], item.before, item.diagnostics?.["x-retake-identity-photo-level"]),
     describeGenerative(item.diagnostics),
     describeNaturalness(item.naturalness),
@@ -2935,7 +2941,11 @@ async function runGenerativeEdit(options = {}) {
           else done = false;
           candidate.nativeValue = nativeCompositeDiagnostic(plan, Boolean(native?.blob));
           candidate.nativeProof = native?.blob && nativeProofPassed(native.proof) ? native.proof : (native?.proof && !nativeProofPassed(native.proof) ? native.proof : "v1;status=unmeasured");
-          if (native?.blob && nativeProofPassed(native.proof)) candidate.nativeOutput = "verified-native";
+          if (native?.blob && nativeProofPassed(native.proof)) {
+            candidate.nativeOutput = "verified-native";
+            candidate.finalGeometry = finalNativeGeometryEvidence(targetSnapshot.image.naturalWidth, targetSnapshot.image.naturalHeight,
+              await measureRedrawHeadScale(native.blob, face, sourceGeometry, targetSnapshot.image.naturalHeight));
+          }
         }
         if (deliveryOrder.length) {
           const verified = verifiedNativeDelivery(ranked, decision);
@@ -2946,6 +2956,10 @@ async function runGenerativeEdit(options = {}) {
       } else if (plan.mode === "compare" && decision.index !== null) {
         nativeCompare = await composeNativeRedraw(ranked[decision.index].blob, plan, targetSnapshot.image).catch(() => null);
         done = Boolean(nativeCompare?.blob);
+        if (nativeCompare?.blob && nativeProofPassed(nativeCompare.proof)) {
+          nativeCompare.finalGeometry = finalNativeGeometryEvidence(targetSnapshot.image.naturalWidth, targetSnapshot.image.naturalHeight,
+            await measureRedrawHeadScale(nativeCompare.blob, face, sourceGeometry, targetSnapshot.image.naturalHeight));
+        }
       }
       nativeValue = nativeCompositeDiagnostic(plan, done);
     }
@@ -2958,6 +2972,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-measurement-scope": "engine-before-browser",
       "browser-redraw-reference-coverage": referenceEvidence,
       ...(candidate.nativeProof ? {"browser-redraw-native-proof":candidate.nativeProof} : {}),
+      ...(candidate.finalGeometry ? {"browser-redraw-final-geometry":candidate.finalGeometry} : {}),
       ...(local ? {"browser-redraw-native-output":candidate.nativeOutput || "engine-copy"} : {}),
       ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
@@ -2989,7 +3004,7 @@ async function runGenerativeEdit(options = {}) {
     });
     if (nativeCompare?.blob) {
       addResult(nativeCompare.blob, label(chosen, `Yeniden üretim · ${chosen.rank}. aday · tam çözünürlük karşılaştırması`),
-        candidateScores({...chosen,nativeProof:nativeCompare.proof,nativeOutput:"verified-native"}), saveOptions);
+        candidateScores({...chosen,nativeProof:nativeCompare.proof,nativeOutput:"verified-native",finalGeometry:nativeCompare.finalGeometry}), saveOptions);
     }
     for (const index of deliveryOrder) {
       const candidate = ranked[index];
@@ -3002,7 +3017,7 @@ async function runGenerativeEdit(options = {}) {
       polishMeta = scaleDiagnostics(ranked[decision.index]);
     }
     showToast(options.recovery === true ? "Karşılaştırma adayları hazır; önceki sonuç seçili."
-      : "Yeniden üretim hazır · " + (describeSimilarity(chosen.similarity, before, level) || "kimlik ölçülemedi") + (accessoryEvidence ? " · aksesuar tercihi otomatik doğrulanmadı." : "."));
+      : "Yeniden üretim hazır · " + (describeSimilarity(chosen.similarity, before, level) || "kimlik ölçülemedi") + " · motor adayı ölçümü" + (accessoryEvidence ? " · aksesuar tercihi otomatik doğrulanmadı." : "."));
     setRuntimeStatus(accessoryEvidence ? "Aday hazır · aksesuar kontrolü bekliyor" : "Yeniden üretim tamamlandı · sonuç hazır");
   } catch (error) {
     console.error("Yeniden üretim başarısız:", error);

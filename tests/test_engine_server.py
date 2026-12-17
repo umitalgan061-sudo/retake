@@ -750,6 +750,8 @@ class CachedPipelineTest(unittest.TestCase):
         self.assertEqual(headers["X-Retake-Identity-Source"], "consensus")
         # R112: the pool scores reach the identity-limit report.
         self.assertIn("pool_best=consensus;pool_spread=0.120", headers["X-Retake-Identity-Limit"])
+        # R113: the shadow repair plan is attached to every swap result.
+        self.assertTrue(headers["X-Retake-Self-Correction"].startswith("v1;mode=shadow;defects="))
         self.assertIn(("hyperswap_1b_256", 25), self.source_sizes)
         self.assertIn(("hyperswap_1b_256", 12), self.source_sizes)
         self.assertEqual(headers["X-Retake-Compositing"], "preblended")

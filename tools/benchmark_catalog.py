@@ -60,6 +60,7 @@ FEATURES = (
     ("R110 sahne ışığı", "x-retake-scene-light"),
     ("R111 model yeniden yükleme", "x-retake-realism-reload"),
     ("R112 kimlik sınırları", "x-retake-identity-limit"),
+    ("R113 öz düzeltme", "x-retake-self-correction"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
 BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
@@ -254,6 +255,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
     scene = _fields(h.get("x-retake-scene-light"))
     reload = _fields(h.get("x-retake-realism-reload"))
     limit = _fields(h.get("x-retake-identity-limit"))
+    correction = _fields(h.get("x-retake-self-correction"))
     revision = h.get("x-retake-quality-revision")
     total = timing.get("total")
     return {
@@ -293,6 +295,9 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
                                  if reload.get("est") == "1" else None),
         "identity_limits": [v for v in str(limit.get("limits") or "").split(",")
                             if v in ("original-higher", "pose-gap", "small-face", "pool-flat", "at-reference-level")],
+        "correction_defects": _number(correction.get("defects"), 0, 30),
+        "correction_retry": [v for v in str(correction.get("would_retry") or "").split(",")
+                             if v in ("eyes", "mouth", "tone", "grain", "texture")],
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

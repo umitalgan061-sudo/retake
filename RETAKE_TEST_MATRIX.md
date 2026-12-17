@@ -65,3 +65,5 @@ R86: yerel hash kontrolü, hizalama, sahte ONNX çıktı sözleşmesi/etiket mas
 R87: geçmiş kota engelinin kalması, başarılı deploy ile sıfırlanması, genel 429 ayrımı, canlı işaretçi yok/değişti durumunda prune reddi. Gerçek Firebase API testi ayrı açık.
 
 R88: ters affine, semantik maskenin dışına piksel aktarılmaması, göz/kaş koruma, donör gözlük veya bilinmeyen etiket reddi, rapor. Gerçek model ve kullanıcı A/B ayrı.
+
+R89: eşleştirilmiş seed planı, model CRC, özel klasör sınırı, sahte HTTP iş akışı ve sonuç kökeni (`test_r89_calibration_lab.py`). Fiziksel GPU ve Windows PowerShell gerçek çalıştırma ayrıca bekliyor.

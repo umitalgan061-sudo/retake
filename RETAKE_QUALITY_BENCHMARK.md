@@ -86,3 +86,5 @@ Motor r77 ile web kabuğu v85 ayrı izlenir. Sonuç oluşturulduğunda web kabu�
 ### R83 — referans kapsamı ve gölge poz/kalite önerisi
 
 Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanılamayan bir dosya FLUX'un sınırlı referans yuvasını tüketmez. Öz-test hedefi dışlanmaya devam eder. Mevcut poz-önce sıralama korunur; alternatif poz ve kalite sıralamasının örtüşmesi yalnız gölge modda, toplam sayılar olarak raporlanır (referans kimliği, embedding ve dosya yok). Eksik poz/kalite ölçümü alternatif kazanç sayılmaz. Web kabuğu v86, motor r77. Yeni model yok; fiziksel GPU A/B açık.
+
+R89 gerçek yerel deney çalıştırıcısı ilk kapsam: `docs/LOCAL_CALIBRATION.md`. Varsayılan ön kontrol; açık -Run ve motor etkinleştirme ile aynı seed/byte çiftleri. JSONL motor kapsamı; eski betimsel benchmark'tan ayrı. Gerçek GPU deneyi bekliyor.

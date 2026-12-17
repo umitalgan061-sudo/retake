@@ -425,6 +425,28 @@ def component_preference(candidate, incumbent):
     return None
 
 
+def low_identity_plateau_header(scores, headers):
+    """R73: measured chronological verified scores, shadow only.
+    First plateau requires >=8 verified rounds and <=.004 peak gain across
+    the last 6 rounds, with a measured aspiration missed by at least .08.
+    Never marks insufficient or unmeasured identity as convergence.
+    """
+    target = identity_aspiration(headers or {})
+    values = list(scores)
+    if target is None or not values or any(not isinstance(s,(int,float)) or not math.isfinite(s) or not -1 <= s <= 1 for s in values):
+        return "v1;status=unmeasured"
+    peak = max(values)
+    first = None
+    for count in range(8,len(values)+1):
+        previous = max(values[:count-6])
+        current = max(values[:count])
+        if target-current >= .08 and current-previous <= .004:
+            first = count
+            break
+    return (f"v1;status={'plateau' if first is not None else 'no-plateau'};verified={len(values)};"
+            f"peak={peak:.4f};target={target:.4f};first={first or 0}")
+
+
 def adaptive_search_stop(headers, depth_name, completed, stale_rounds):
     """Only stop a deep search when identity AND all visual evidence are strong.
 

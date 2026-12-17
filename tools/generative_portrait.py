@@ -1005,6 +1005,70 @@ def proportion_header(photo: dict | None, candidates: list[dict | None]) -> str:
     return ";".join(parts)
 
 
+# --- R73: local periocular dark-line evidence (shadow, not segmentation) ---
+def periocular_dark_lines(image, points, box, crop_origin=(0, 0)):
+    """Measure dark linear contrast in eye-aligned temporal/bridge strips.
+
+    A frame or arm can create this signal, but hair, shadows and brows can too.
+    Not an eyewear classifier, never an absence proof. Missing geometry abstains.
+    Five detector landmarks and box are in the head search crop coordinates.
+    """
+    import cv2
+    import numpy as np
+    try:
+        p = np.asarray(points, dtype=np.float64)
+        b = np.asarray(box, dtype=np.float64)
+        origin = np.asarray(crop_origin, dtype=np.float64)
+        if p.shape != (5, 2) or b.shape != (4,) or origin.shape != (2,) or not np.isfinite(p).all() or not np.isfinite(b).all():
+            return None
+        w, h = b[2:] - b[:2]
+        left, right = p[:2]
+        span = float(np.linalg.norm(right-left))
+        if w < 48 or h < 48 or span < 18 or not .25 <= span/w <= .85:
+            return None
+        # A strong turn or an inconsistent landmark makes the strip ambiguous.
+        if not np.all((p >= b[:2]-2) & (p <= b[2:]+2)):
+            return None
+        axis = (right-left)/span
+        normal = np.array([-axis[1], axis[0]])
+        middle = (left+right)/2
+        if abs(float(np.dot(p[2]-middle, axis))) > .32*span or float(np.dot(p[3:].mean(axis=0)-middle, normal)) < .2*span:
+            return None
+        # Align the eyes at x=64,128 y=48; keep strips outside the iris/eyelid.
+        src = np.float32([left+origin, right+origin, left+normal*span+origin])
+        dst = np.float32([[64,48],[128,48],[64,112]])
+        transform = cv2.getAffineTransform(src,dst)
+        rgb = np.asarray(image.convert("RGB"))
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        aligned = cv2.warpAffine(gray, transform, (192,96))
+        valid = cv2.warpAffine(np.ones(gray.shape, np.uint8), transform, (192,96), flags=cv2.INTER_NEAREST)
+        # Black-hat responds to narrow dark structures, not a uniformly dark face.
+        response = cv2.morphologyEx(aligned, cv2.MORPH_BLACKHAT,
+                                    cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(9,9)))
+        strips = ((23,51), (82,110), (141,169))
+        result = []
+        for x0,x1 in strips:
+            region = aligned[41:56,x0:x1]
+            if valid[41:56,x0:x1].mean() < .98 or np.median(region) < 28:
+                return None
+            mask = ((response[41:56,x0:x1] >= 22) & (region < 125)).astype(np.uint8)
+            # Remove isolated noise: only elongated connected dark structures.
+            n, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+            area = sum(int(s[cv2.CC_STAT_AREA]) for s in stats[1:n]
+                       if s[cv2.CC_STAT_WIDTH] >= 7 and s[cv2.CC_STAT_AREA] >= 10)
+            result.append(round(100*area/mask.size))
+        return tuple(result)
+    except (TypeError, ValueError, IndexError, cv2.error):
+        return None
+
+
+def eyewear_shadow_header(source, candidates):
+    def fmt(values):
+        return "na" if values is None else ",".join(str(v) for v in values)
+    return "v1;mode=shadow;photo=" + fmt(source) + "".join(
+        f";{i}:{fmt(v)}" for i,v in enumerate(candidates[:6],1))
+
+
 # --- R66: light on the face against the photo (report only) -----------------
 
 LIGHT_MIN_PIXELS = 50
@@ -1677,6 +1741,20 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         except Exception as error:  # evidence must never fail the redraw
             light_text = f"v1;status=error:{type(error).__name__}"[:60]
         gate_headers["X-Retake-Redraw-Light"] = light_text
+        # R73: per-candidate pixel measurements, after optional tone match.
+        # Never change selection or claim that eyewear has been removed.
+        try:
+            values = [None] * len(order)
+            original = None
+            if gate_status == "measured" and face_points is not None:
+                with Image.open(scene_path) as opened:
+                    original = periocular_dark_lines(opened, face_points[0], boxes[0], crop[:2])
+                for slot, (index, rank) in enumerate(zip(order, keep)):
+                    with Image.open(io.BytesIO(images[index])) as opened:
+                        values[slot] = periocular_dark_lines(opened, face_points[rank+1], boxes[rank+1], crop[:2])
+            gate_headers["X-Retake-Redraw-Eyewear-Shadow"] = eyewear_shadow_header(original, values)
+        except Exception:
+            gate_headers["X-Retake-Redraw-Eyewear-Shadow"] = "v1;mode=shadow;photo=na"
         # R69 (report only): the redrawn box for the browser's full-resolution paste,
         # and proof that nothing outside it changed in any delivered candidate.
         try:

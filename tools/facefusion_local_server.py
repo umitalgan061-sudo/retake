@@ -55,7 +55,7 @@ try:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, low_identity_plateau_header, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
@@ -98,7 +98,7 @@ except ImportError:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, low_identity_plateau_header, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r72"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r73"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4336,6 +4336,7 @@ def run_ultra_search(
         "X-Retake-Ultra-Rounds": str(completed),
         "X-Retake-Ultra-Attempted": str(attempted),
         "X-Retake-Ultra-Search-Stop": search_stop,
+        "X-Retake-Ultra-Plateau-Shadow": low_identity_plateau_header(round_scores.values(), best_headers),
         "X-Retake-Ultra-Peak-Identity": str(max(peak_identity, score_from_headers(best_headers))),
         "X-Retake-Ultra-Peak-Loss": f"{max(0.0, peak_identity-score_from_headers(best_headers)):.4f}",
         "X-Retake-Ultra-Peak-Guard": "max-bounded" if depth.name == "max" else "legacy",
@@ -4869,7 +4870,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Eye-Opening, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -4878,7 +4879,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

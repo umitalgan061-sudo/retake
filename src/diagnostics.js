@@ -15,7 +15,7 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r72";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r73";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 
 // Windows/POSIX paths and file names never leave the device.
@@ -164,6 +164,8 @@ export function describeStepBudget(headers) {
     "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
   }[headers["x-retake-eye-opening"]];
   if (eyes) lines.push(eyes);
+  const shadow = describeEyewearShadow(headers["x-retake-redraw-eyewear-shadow"] || headers["browser-redraw-eyewear-shadow"]);
+  if (shadow) lines.push(shadow);
   const accessory = describeAccessoryEvidence(headers["browser-redraw-accessories"]);
   if (accessory) lines.push(accessory);
   const route = describeRoute(headers["browser-route"]);
@@ -264,6 +266,26 @@ export function describeFinishes(headers) {
 }
 
 /** R47: which way the main button / automatic start took for this result. */
+export function describeEyewearShadow(value) {
+  const match = /^v1;mode=shadow;photo=(na|\d{1,3},\d{1,3},\d{1,3})((?:;[1-6]:(?:na|\d{1,3},\d{1,3},\d{1,3})){0,6})$/.exec(String(value||""));
+  if (!match) return "";
+  const valid = v => v === "na" || v.split(",").every(n=>Number(n)<=100);
+  const rows = match[2].split(";").filter(Boolean).map(v=>v.split(":"));
+  if (!valid(match[1]) || rows.some(([_,v])=>!valid(v))) return "";
+  const fmt = v=>v==="na"?"ölçülmedi":v.replaceAll(",", "/");
+  return "Göz çevresi koyu çizgi ölçümü (gölge, sol/köprü/sağ alan %): fotoğraf "+fmt(match[1])
+    + (rows.length?" · adaylar "+rows.map(([i,v])=>i+": "+fmt(v)).join(" · "):"")
+    + ". Gözlük kalıntısı kanıtı veya temizlendi onayı değildir; görsel kontrol gerekli.";
+}
+
+export function describePlateauShadow(value) {
+  const m = /^v1;status=(plateau|no-plateau);verified=(\d{1,3});peak=(-?\d\.\d{4});target=(-?\d\.\d{4});first=(\d{1,3})$/.exec(String(value||""));
+  if (!m || Math.abs(Number(m[3]))>1 || Math.abs(Number(m[4]))>1 || Number(m[5])>Number(m[2])) return "";
+  return m[1]==="plateau"
+    ? "Durgun arama (gölge): "+m[5]+". doğrulanmış turda kimlik hedefinin altında kazanım durdu; toplam "+m[2]+" tur, tepe "+m[3]+", hedef "+m[4]+". Yöntem değiştirme henüz uygulanmadı."
+    : "Durgun arama (gölge): "+m[2]+" doğrulanmış turda düşük kimlik durgunluğu eşiği görülmedi.";
+}
+
 export function describeAccessoryEvidence(value) {
   const match = /^eyewear=(auto|keep|remove);hat=(auto|keep|remove);earrings=(auto|keep|remove);status=unmeasured$/.exec(String(value || ""));
   if (!match) return "";
@@ -353,6 +375,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
     lines.push("Ek arama nedenleri: " + Array.from(counts, ([reason, count]) =>
       count > 1 ? `${names[reason]} × ${count}` : names[reason]).join(" · "));
   }
+  const plateau = describePlateauShadow(headers["x-retake-ultra-plateau-shadow"]);
+  if (plateau) lines.push(plateau);
   const searchStop = headers["x-retake-ultra-search-stop"];
   if (searchStop === "verified-convergence") lines.push("Arama: kimlik ve görsel eşikler sağlandı; yakınsama ile durduruldu.");
   else if (searchStop === "input-already-matching") lines.push("Arama: giriş yüzü zaten referans düzeyindeydi ve hiçbir aday kimliği anlamlı değiştirmedi; kalan turlar atlandı.");

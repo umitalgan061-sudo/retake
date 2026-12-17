@@ -93,3 +93,7 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 ### R72 — kaynak telemetrisi
 
 - Windows/Linux cihaz geneli CPU ortalama/tepe kullanımı, örnek sayısı; VRAM/RAM korunur. RAM ölçülemese de örnek sayısı sınırlanır. Model yükleme ve süreç başına CPU/GPU ayrıştırması açık; hızlanma iddiası yok.
+
+### R73 — görsel eleştirmen ve durgun arama kanıtı
+
+Göz hizasına dönüştürülmüş sol/köprü/sağ bölgelerde koyu çizgisel piksel oranı (her yerel yeniden çizim adayı, gölge); bu segmentasyon veya kalıntı yokluğu doğrulaması değildir. Ultra doğrulanmış kimlik skorlarının sırasından düşük kimlik durgunluğu ölçülür; ilk eşik turu raporlanır, yöntem henüz değişmez. Gerçek GPU kalibrasyonu ve bağımsız aksesuar sınıflandırma/onarım açık.

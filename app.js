@@ -2902,6 +2902,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
       "browser-redraw-choice": decision.status,
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
+      ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
       ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": nativeValue } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });

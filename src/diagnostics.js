@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r77";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r84";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v86";
+export const WEB_SHELL_VERSION = "retake-shell-v87";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -442,6 +442,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (coverage) lines.push(coverage);
   const redrawCheck = describeRedrawCheck(headers);
   if (redrawCheck) lines.push(redrawCheck);
+  const repair = describeToneRepair(headers["x-retake-redraw-tone-repair"]);
+  if (repair) lines.push(repair);
   const redrawTone = describeRedrawTone(headers["x-retake-redraw-tone"]);
   if (redrawTone) lines.push(redrawTone);
   const protectedFaces = describeProtectedFaces(headers["x-retake-redraw-protected-faces"]);
@@ -669,6 +671,16 @@ const TONE_WORDS = { redder: "kırmızıya", greener: "yeşile", yellower: "sar�
 
 /** R60 (Package H): skin tone drift of the redrawn face against the photo's own
  * face skin (Lab a: + red, b: + yellow); the correction is an experimental flag. */
+export function describeToneRepair(value) {
+  const reasons = {off:"deneysel düzeltme kapalı", "not-needed":"düzeltme gerekmiyor", "out-of-range":"ölçüm güvenli düzeltme aralığı dışında",
+    accepted:"yeni motor pikselleri yeniden kimlik ve baş ölçeği kontrolünden geçti",
+    unmeasured:"kanıt yetersiz; önceki aday korundu", tone:"ton iyileşmedi; önceki aday korundu",
+    protected:"korunan piksel farkı; önceki aday korundu", geometry:"baş ölçeği doğrulanmadı; önceki aday korundu",
+    identity:"kimlik skoru düştü; önceki aday korundu", error:"doğrulama hatası; önceki aday korundu"};
+  const m = /^v1;status=([a-z-]+)$/.exec(String(value||""));
+  return m && Object.hasOwn(reasons,m[1]) ? "Ten rengi onarımı (motor): "+reasons[m[1]]+". Tarayıcı sonrası nihai ölçüm değildir." : "";
+}
+
 export function describeRedrawTone(value) {
   const text = String(value || "");
   const status = /^v1;status=([a-z:-]{1,40}|error:[A-Za-z]{1,40})$/.exec(text);
@@ -784,7 +796,7 @@ const CHECK_NAMES = { tone: "ten rengi", transitions: "baş kenarı", pose: "ba�
 export function redrawCandidateEvidence(headers, rank) {
   const out = {...headers};
   if (rank !== 1) {
-    for (const key of ["tone","transitions","light"]) delete out["x-retake-redraw-"+key];
+    for (const key of ["tone","tone-repair","transitions","light"]) delete out["x-retake-redraw-"+key];
   }
   return out;
 }

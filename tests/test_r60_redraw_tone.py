@@ -65,13 +65,15 @@ class ToneDriftTest(unittest.TestCase):
 
 
 class GenerateAndVerifyToneTest(unittest.TestCase):
-    def run_job(self, environ=None):
+    def run_job(self, environ=None, repaired_score=0.8, repaired_crop_score=0.5, repaired_scale=1.0):
         config = gp.ProviderConfig("local", gp.LOCAL_MODEL, "")
         width, height = 848, 1247
         bounds = {"x": 305, "y": 312, "width": 110, "height": 137}
 
         def measure_faces(centroid, paths):
             crop = gp.head_search_box(width, height, bounds)
+            if paths[0].name == "tone-repair-face.png":
+                return [repaired_crop_score], [face_box(crop, bounds, repaired_scale)]
             return [0.5] * len(paths), [face_box(crop, bounds, 1.0)] * len(paths)
 
         def local_call(*_):
@@ -92,7 +94,7 @@ class GenerateAndVerifyToneTest(unittest.TestCase):
             return gp.generate_and_verify(
                 request, config=config, temp_dir=Path(directory),
                 verify_references=lambda paths: {"centroid": [1.0], "photo_level_similarity": 0.8925},
-                score=lambda c, paths: [0.88] if paths[0].name == "scene-face.png" else [0.8] * len(paths),
+                score=lambda c, paths: [0.88] if paths[0].name == "scene-face.png" else [repaired_score] if paths[0].name == "tone-repair-proposal.png" else [0.8] * len(paths),
                 local_call=local_call, measure_faces=measure_faces)
 
     def test_measured_by_default_corrected_only_with_the_flag(self):
@@ -103,6 +105,21 @@ class GenerateAndVerifyToneTest(unittest.TestCase):
         self.assertRegex(flagged.headers["X-Retake-Redraw-Tone"], r";applied=1;after=[+-]\d+\.\d/[+-]\d+\.\d$")
         self.assertNotEqual(plain.image, flagged.image)
         self.assertEqual(flagged.headers["X-Retake-Similarity"], plain.headers["X-Retake-Similarity"])
+        self.assertEqual(flagged.headers["X-Retake-Redraw-Tone-Repair"], "v1;status=accepted")
+
+    def test_new_pixels_receive_new_score_and_rollback_on_regression(self):
+        plain = self.run_job()
+        env = {"RETAKE_REDRAW_TONE_MATCH": "1"}
+        better = self.run_job(env, repaired_score=.83)
+        self.assertEqual(better.headers["X-Retake-Similarity"], "0.8300")
+        self.assertNotEqual(better.image, plain.image)
+        for kwargs, reason in (({"repaired_score":.79},"identity"), ({"repaired_crop_score":.49},"identity"),
+                               ({"repaired_scale":1.5},"geometry"), ({"repaired_score":None},"unmeasured")):
+            with self.subTest(reason=reason, kwargs=kwargs):
+                rejected = self.run_job(env, **kwargs)
+                self.assertEqual(rejected.image, plain.image)
+                self.assertEqual(rejected.headers["X-Retake-Similarity"], plain.headers["X-Retake-Similarity"])
+                self.assertEqual(rejected.headers["X-Retake-Redraw-Tone-Repair"], "v1;status="+reason)
 
 
 if __name__ == "__main__":

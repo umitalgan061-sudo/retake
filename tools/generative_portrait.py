@@ -966,6 +966,52 @@ def tone_header(drift: tuple[float, float] | None, applied: bool, after: tuple[f
     return text
 
 
+# R84: a repair is a transaction, not an in-place mutation of scored pixels.
+def checked_tone_repair(scene, candidate, bounds, drift, head_box, others, *,
+                        centroid, old_score, old_crop_score, source_box, crop,
+                        score, measure_faces, temp_dir):
+    """Return (PNG, score, crop score, box, landmarks, drift) or a rejection.
+    All evidence belongs to the exact proposed pixels. No tolerance for identity
+    regression until calibrated; missing geometry or evidence rejects the repair.
+    """
+    from PIL import ImageChops
+    def valid_score(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and -1 <= value <= 1
+    if (measure_faces is None or crop is None or source_box is None or
+            not valid_score(old_score) or not valid_score(old_crop_score)):
+        return None, "unmeasured"
+    fixed = tone_match(scene, candidate, head_box, drift, bounds)
+    after = tone_drift(scene, fixed, bounds)
+    if after is None or math.hypot(*after) >= math.hypot(*drift):
+        return None, "tone"
+    if outside_change(candidate, fixed, head_box) != (0, 0):
+        return None, "protected"
+    for other in others:
+        x, y, w, h = (other[k] for k in ("x", "y", "width", "height"))
+        box = (max(0, math.floor(x)), max(0, math.floor(y)),
+               min(candidate.width, math.ceil(x+w)), min(candidate.height, math.ceil(y+h)))
+        if ImageChops.difference(candidate.crop(box), fixed.crop(box)).getbbox() is not None:
+            return None, "protected"
+    full_path = temp_dir / "tone-repair-proposal.png"
+    crop_path = temp_dir / "tone-repair-face.png"
+    fixed.save(full_path, "PNG")
+    fixed.crop(crop).save(crop_path, "PNG")
+    measured = list(score(centroid, [full_path]))
+    answer = measure_faces(centroid, [crop_path])
+    if len(measured) != 1 or not valid_score(measured[0]) or not answer or len(answer) not in (2, 3):
+        return None, "unmeasured"
+    if len(answer[0]) != 1 or len(answer[1]) != 1 or not valid_score(answer[0][0]):
+        return None, "unmeasured"
+    status, scales = head_scales(source_box, list(answer[1]), bounds, crop)
+    keep, _ = head_gate(status, scales)
+    if status != "measured" or not keep:
+        return None, "geometry"
+    if measured[0] < old_score or answer[0][0] < old_crop_score:
+        return None, "identity"
+    points = answer[2][0] if len(answer) == 3 and len(answer[2]) == 1 else None
+    return (full_path.read_bytes(), measured[0], answer[0][0], answer[1][0], points, after, scales[0]), "accepted"
+
+
 # --- R68: face proportions against the photo (report only) ------------------
 
 PROPORTION_NOTE = 0.08   # aspect change worth naming (8%)
@@ -1740,6 +1786,47 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
             raise GenerativeError("head-size", "Yeniden çizilen adayların hiçbirinde baş fotoğraf ölçeğinde değildi; "
                                   "ekrandaki sonuç korunuyor.", headers=gate_headers)
         order = [order[index] for index in keep]
+        # R84: verify the experimental repair before committing bytes and
+        # before computing final candidate pose, gaze, proportion and tone evidence.
+        tone_text = ""
+        repair_status = "off"
+        try:
+            with Image.open(scene_path) as opened:
+                scene_image = opened.convert("RGB")
+            first = order[0]
+            with Image.open(io.BytesIO(images[first])) as opened:
+                chosen = opened.convert("RGB")
+            drift = tone_drift(scene_image, chosen, bounds)
+            applied, after = False, None
+            if os.environ.get("RETAKE_REDRAW_TONE_MATCH") == "1":
+                repair_status = "not-needed"
+                if drift is None:
+                    repair_status = "unmeasured"
+                elif TONE_MATCH_MIN <= max(abs(drift[0]), abs(drift[1])) <= TONE_MATCH_LIMIT:
+                    if gate_status != "measured":
+                        repair_status = "unmeasured"
+                    else:
+                        proposal, repair_status = checked_tone_repair(
+                            scene_image, chosen, bounds, drift, redraw_boxes(scene_w, scene_h, bounds)[0],
+                            others, centroid=centroid, old_score=scores[first], old_crop_score=crop_scores[keep[0]],
+                            source_box=boxes[0], crop=crop, score=score, measure_faces=measure_faces, temp_dir=temp_dir)
+                        if proposal is not None:
+                            png, full_score, crop_score, box, points, after, new_scale = proposal
+                            images[first], scores[first] = png, full_score
+                            crop_scores[keep[0]], boxes[keep[0]+1] = crop_score, box
+                            ranked_scales[keep[0]] = new_scale
+                            if face_points is not None:
+                                face_points[keep[0]+1] = points
+                            gate_headers["X-Retake-Redraw-Engine-Scales"] = format_head_scales(ranked_scales)
+                            applied = True
+                elif max(abs(drift[0]), abs(drift[1])) > TONE_MATCH_LIMIT:
+                    repair_status = "out-of-range"
+            tone_text = tone_header(drift, applied, after)
+        except Exception:
+            repair_status = "error"
+            tone_text = "v1;status=unmeasured"
+        gate_headers["X-Retake-Redraw-Tone"] = tone_text
+        gate_headers["X-Retake-Redraw-Tone-Repair"] = "v1;status=" + repair_status
         multi_header = ""
         if (gate_status == "measured" and crop is not None
                 and os.environ.get("RETAKE_REDRAW_MULTI_METRIC_SHADOW", "1") != "0"):
@@ -1799,27 +1886,8 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         worker_times = local_report.get("worker_timings")
         gate_headers["X-Retake-Redraw-Worker-Timing"] = ("v1;" + ";".join(f"{k}={v:.3f}" for k,v in worker_times.items())
             if worker_times is not None else "v1;status=unmeasured")
-        # R60 (Package H): skin tone drift of the delivered head, measured always;
-        # corrected only with RETAKE_REDRAW_TONE_MATCH=1 (off by default until GPU A/B).
-        tone_text = ""
-        try:
-            with Image.open(scene_path) as opened:
-                scene_image = opened.convert("RGB")
-            with Image.open(io.BytesIO(images[best])) as opened:
-                chosen = opened.convert("RGB")
-            drift = tone_drift(scene_image, chosen, bounds)
-            applied, after = False, None
-            if (drift is not None and os.environ.get("RETAKE_REDRAW_TONE_MATCH") == "1"
-                    and TONE_MATCH_MIN <= max(abs(drift[0]), abs(drift[1])) <= TONE_MATCH_LIMIT):
-                fixed = tone_match(scene_image, chosen, redraw_boxes(scene_w, scene_h, bounds)[0], drift, bounds)
-                buffer = io.BytesIO()
-                fixed.save(buffer, "PNG")
-                images[best] = buffer.getvalue()
-                applied, after = True, tone_drift(scene_image, fixed, bounds)
-            tone_text = tone_header(drift, applied, after)
-        except Exception as error:  # evidence must never fail the redraw
-            tone_text = f"v1;status=error:{type(error).__name__}"[:60]
-        gate_headers["X-Retake-Redraw-Tone"] = tone_text
+        with Image.open(scene_path) as opened:
+            scene_image = opened.convert("RGB")
         # R64 (report only): colour step at the head edge per zone, and grain, against the photo.
         try:
             with Image.open(io.BytesIO(images[best])) as opened:

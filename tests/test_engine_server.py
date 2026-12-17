@@ -1188,7 +1188,7 @@ class RealismChoiceTest(unittest.TestCase):
                 paths = srv.run_realism({"python": Path("py"), "models": temp}, temp / "f.png",
                                         temp / "t.png", {"width": 100}, [1.0, 0.0], temp, job_state=state)
             self.assertEqual(paths, [valid])
-            self.assertEqual(state, {"timeouts": 1, "recovered": 1, "disabled": "timeout"})
+            self.assertEqual(state, {"timeouts": 1, "recovered": 1, "disabled": "timeout", "launches": 1})
             self.assertEqual(run.call_args.kwargs["timeout"], srv.REALISM_WORKER_TIMEOUT_SECONDS)
 
     def test_realism_keeps_two_seeds_for_identical_pixels_and_reopens_on_changed_input(self):

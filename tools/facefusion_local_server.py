@@ -48,7 +48,7 @@ try:
     from .image_intelligence import analyze_target
     from .job_telemetry import StageClock, ResourceSampler, gpu_snapshot
     from .memory_budget import MemoryBudget, activate as activate_memory_budget, checkpoint as memory_checkpoint
-    from .realism_crash import record_crash, crash_header
+    from .realism_crash import record_crash, crash_header, record_launch, reload_header
     from .job_telemetry import system_memory
     from .quality_objectives import evaluate as objectives_evaluate, header as objectives_header, candidate_label as objectives_label
     from .adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
@@ -97,7 +97,7 @@ except ImportError:
     from image_intelligence import analyze_target
     from job_telemetry import StageClock, ResourceSampler, gpu_snapshot
     from memory_budget import MemoryBudget, activate as activate_memory_budget, checkpoint as memory_checkpoint
-    from realism_crash import record_crash, crash_header
+    from realism_crash import record_crash, crash_header, record_launch, reload_header
     from job_telemetry import system_memory
     from quality_objectives import evaluate as objectives_evaluate, header as objectives_header, candidate_label as objectives_label
     from adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
@@ -197,7 +197,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r112"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r113"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -1434,6 +1434,7 @@ def run_realism(
         )
     except subprocess.TimeoutExpired:
         outputs = realism_checkpoint(output_dir, provenance)
+        record_launch(job_state, None)
         if job_state is not None:
             job_state["timeouts"] += 1
             job_state["recovered"] += len(outputs)
@@ -1454,6 +1455,8 @@ def run_realism(
             except json.JSONDecodeError:
                 report = None
             break
+    # R111: launch count and the worker's own load/render seconds (report only).
+    record_launch(job_state, report)
     if not isinstance(report, dict) or completed.returncode != 0 or report.get("ok") is not True:
         outputs = realism_checkpoint(output_dir, provenance)
         if job_state is not None and not isinstance(report, dict):
@@ -4528,6 +4531,7 @@ def run_ultra_search(
         "X-Retake-Realism-Worker": (f"timeouts:{realism_job['timeouts']},recovered:{realism_job['recovered']},"
                                   f"duplicate-skips:{realism_job['duplicate_skips']}"),
         "X-Retake-Realism-Crash": crash_header(realism_job)[:120],
+        "X-Retake-Realism-Reload": reload_header(realism_job)[:120],
         "X-Retake-Ultra-Timing": format_ultra_timing(timing, judge_seconds, hold_seconds, clock() - started),
         "X-Retake-Engine-Stats": engine_stats(pass_cache, cache_start, scorer_start),
         "X-Retake-Identity-Score-Cache": f"hits:{score_cache.hits},measured:{score_cache.measured},failed:{score_cache.failed}",
@@ -5081,7 +5085,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "

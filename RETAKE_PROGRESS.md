@@ -324,6 +324,25 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R111 — gerçekçilik sürecinin model yeniden yükleme süresi (yalnız rapor)
+
+**Neden:** programın işçi dayanıklılığı maddesi (§12) ve GPU kullanımının düşük kalması (§4).
+`run_realism` her finalist için yeni bir süreç başlatır; difüzyon modelleri her seferinde
+diskten yeniden yüklenir ve bu sürede GPU boşta bekler. Ne kadar süre gittiği ölçülmüyordu.
+
+**Yapılan:**
+- `tools/realism_crash.py` `record_launch` / `reload_header`: her başlatma sayılır; sürecin
+  kendi raporundaki `load_seconds` ve `render_seconds` toplanır. Çöken veya süresi dolan
+  başlatma sayılır ama saniye eklemez. Geçersiz değerler alınmaz.
+- Başlık `X-Retake-Realism-Reload`: başlatma sayısı, toplam yükleme, ilk yükleme, toplam işleme;
+  en az iki raporlu başlatmada "süreç açık kalsaydı" kazancı `est=1` ile **tahmin** olarak yazılır.
+- Web raporu ve R105 laboratuvarı Türkçe okur. Süreç başlatma davranışı değişmedi.
+  Revizyon r113, kabuk v108.
+
+**Ölçülmedi:** gerçek GPU'da çalışmadı. Kalıcı süreç yazılmadı; laboratuvar sonuçları yükleme
+süresinin işin önemli bir payı olduğunu gösterirse sonraki adım, varsayılan kapalı bir bayrakla
+kalıcı süreç olur.
+
 ## R110 — sahne ışığı profili ve uyarlamalı ton seçimi (gölge)
 
 **Neden:** programın uyarlamalı renk maddesi (§11). R100 ten adımı her fotoğrafta aynı ayarı

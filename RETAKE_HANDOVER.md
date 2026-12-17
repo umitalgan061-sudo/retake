@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R110: sahne ışığı profili `X-Retake-Scene-Light` (gece/kar/renkli ışık/yüz yanında renk) ve uyarlamalı ton
+adımının seçeceği ayar (gölge; R100 ayarı değişmedi). Revizyon r112, kabuk v107.
 R109: sakal tonu/dokusu `X-Retake-Beard-Tone` (teslim edilen alt yüz/yanak farkı, kişinin profiline göre;
 yalnız rapor) ve R106 gölgesinde sakal ölçütü. Revizyon r111, kabuk v106.
 R108: dudak ve diş tonu `X-Retake-Lip-Tone` (çevredeki cilde göre, pozlamadan bağımsız; yalnız rapor) ve R106

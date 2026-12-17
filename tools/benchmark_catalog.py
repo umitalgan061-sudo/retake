@@ -57,6 +57,7 @@ FEATURES = (
     ("R107 bakış yönü", "x-retake-gaze-shift"),
     ("R108 dudak ve diş tonu", "x-retake-lip-tone"),
     ("R109 sakal tonu", "x-retake-beard-tone"),
+    ("R110 sahne ışığı", "x-retake-scene-light"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
 BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
@@ -248,6 +249,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
     gaze = _fields(h.get("x-retake-gaze-shift"))
     lip = _fields(h.get("x-retake-lip-tone"))
     beard = _fields(h.get("x-retake-beard-tone"))
+    scene = _fields(h.get("x-retake-scene-light"))
     revision = h.get("x-retake-quality-revision")
     total = timing.get("total")
     return {
@@ -277,6 +279,10 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "lip_flags": [f for f in str(lip.get("flags") or "").split(",") if re.fullmatch(r"(lips|teeth)-[a-z]{3,10}", f)],
         "beard_gap": _number(beard.get("gap"), -255, 255),
         "beard_flags": [f for f in str(beard.get("flags") or "").split(",") if f in ("beard-lighter", "beard-smoothed")],
+        "scene_profile": [p for p in str(scene.get("profile") or "").split(",")
+                          if p in ("low-light", "high-key", "colour-cast", "colour-near-face", "normal")],
+        "tone_would": scene.get("tone_would") if scene.get("tone_would") in ("partial", "full", "skip") else None,
+        "tone_now": scene.get("tone_now") if scene.get("tone_now") in ("partial", "full") else None,
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

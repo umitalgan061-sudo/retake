@@ -502,3 +502,92 @@ def weakest(report: dict[str, Any]) -> str | None:
         return None
     name = min(checks, key=checks.get)
     return WORDS.get(name, name) if checks[name] < 70 else None
+
+
+# R110: report-only scene light profile and the tone strategy an adaptive
+# step *would* pick. The R100 tone step uses one setting for every photo
+# (partial ×0.75 ±5, or full with the operator flag). A night photo's skin
+# ring is noisy, a snow photo clips, a coloured cast is part of the scene, and
+# pink hair next to the face colours the ring the tone step compares with.
+# Measured on the photo alone (the face box excluded); nothing is changed.
+SCENE_DARK_L = 28.0        # median L* (0..100) below this: low light
+SCENE_BRIGHT_L = 72.0      # median L* above this, or many clipped pixels: high key
+SCENE_CLIPPED = 0.10       # share of pixels at L* ≥ 96
+SCENE_CAST = 4.0           # near-neutral surfaces this far from grey: a coloured cast
+NEUTRAL_CHROMA = 15.0      # surfaces below this chroma are grey-ish, so they show the cast
+NEUTRAL_SHARE = 0.15       # at least this share of the scene must be near-neutral
+RING_CHROMA = 28.0         # median chroma of the ring around the face: strong colour nearby
+SCENE_PROFILES = ("low-light", "high-key", "colour-cast", "colour-near-face")
+
+
+def scene_light(original: np.ndarray, bounds) -> dict[str, Any] | None:
+    """Photo-only light measurements (L* 0..100, a*/b* centred) and profiles."""
+    if original is None or original.ndim != 3 or original.shape[2] < 3:
+        return None
+    try:
+        x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    except (TypeError, ValueError, KeyError):
+        return None
+    if not all(math.isfinite(v) for v in (x, y, w, h)) or min(w, h) < 48:
+        return None
+    height, width = original.shape[:2]
+    lab = _lab(original[:, :, :3])
+    lightness = lab[:, :, 0] * (100.0 / 255.0)
+    a, b = lab[:, :, 1] - 128.0, lab[:, :, 2] - 128.0
+    face = np.zeros((height, width), bool)
+    x0, y0 = max(0, int(x)), max(0, int(y))
+    x1, y1 = min(width, int(math.ceil(x + w))), min(height, int(math.ceil(y + h)))
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    face[y0:y1, x0:x1] = True
+    scene = ~face
+    if int(scene.sum()) < 500:
+        scene = np.ones_like(face)
+    pad = int(round(0.35 * max(w, h)))
+    ring = np.zeros_like(face)
+    ring[max(0, y0 - pad):min(height, y1 + pad), max(0, x0 - pad):min(width, x1 + pad)] = True
+    ring &= ~face
+    median_l = float(np.median(lightness[scene]))
+    clipped = float(np.mean(lightness[scene] >= 96.0))
+    neutral = scene & (np.hypot(a, b) < NEUTRAL_CHROMA) & (lightness > 8.0) & (lightness < 96.0)
+    cast = ((float(np.median(a[neutral])), float(np.median(b[neutral])))
+            if int(neutral.sum()) >= NEUTRAL_SHARE * int(scene.sum()) else None)
+    ring_chroma = float(np.median(np.hypot(a[ring], b[ring]))) if int(ring.sum()) >= 200 else None
+    profiles = []
+    if median_l < SCENE_DARK_L:
+        profiles.append("low-light")
+    if median_l > SCENE_BRIGHT_L or clipped >= SCENE_CLIPPED:
+        profiles.append("high-key")
+    if cast is not None and math.hypot(*cast) >= SCENE_CAST:
+        profiles.append("colour-cast")
+    if ring_chroma is not None and ring_chroma >= RING_CHROMA:
+        profiles.append("colour-near-face")
+    return {"luma": median_l, "clipped": clipped, "cast": cast, "ring_chroma": ring_chroma, "profiles": profiles}
+
+
+def adaptive_tone_choice(profiles) -> tuple[str, str]:
+    """(mode, reason) an adaptive tone step would use for these profiles (shadow)."""
+    profiles = set(profiles or ())
+    if "colour-near-face" in profiles:
+        return "skip", "colour-near-face"      # the skin ring is coloured by hair/clothes
+    if "low-light" in profiles:
+        return "partial", "low-light"          # noisy ring: keep the smaller step
+    if "high-key" in profiles:
+        return "partial", "high-key"           # clipped skin carries no colour
+    if "colour-cast" in profiles:
+        return "full", "colour-cast"           # the cast belongs to the scene: match it
+    return "partial", "normal"
+
+
+def scene_light_header(original, bounds, current_mode: str = "partial") -> str:
+    """Report-only X-Retake-Scene-Light value (R110)."""
+    measured = scene_light(original, bounds)
+    if measured is None:
+        return "v1;status=unmeasured"
+    would, reason = adaptive_tone_choice(measured["profiles"])
+    parts = [f"luma={measured['luma']:.0f}", f"clipped={measured['clipped']:.2f}",
+             "cast=unmeasured" if measured["cast"] is None else f"cast={measured['cast'][0]:+.1f},{measured['cast'][1]:+.1f}",
+             "ring_chroma=unmeasured" if measured["ring_chroma"] is None else f"ring_chroma={measured['ring_chroma']:.0f}",
+             "profile=" + (",".join(measured["profiles"]) or "normal"),
+             f"tone_now={current_mode}", f"tone_would={would}", f"reason={reason}"]
+    return "v1;" + ";".join(parts)

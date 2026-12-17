@@ -631,6 +631,11 @@ def generate_local(scene_jpeg: bytes, reference_pngs: list[bytes], bounds: Mappi
         outputs.append(buffer.getvalue())
     if report is not None:
         report["output_aspect"] = round(aspect_error, 4)
+        try:
+            from .managed_flux2 import clean_worker_timings
+        except ImportError:
+            from managed_flux2 import clean_worker_timings
+        report["worker_timings"] = clean_worker_timings(response.get("retake_timings"))
     return outputs
 
 
@@ -1791,6 +1796,9 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         gate_headers["X-Retake-Redraw-Proportions"] = proportion_text[:300]
     best = order[0]
     if config.provider == "local":
+        worker_times = local_report.get("worker_timings")
+        gate_headers["X-Retake-Redraw-Worker-Timing"] = ("v1;" + ";".join(f"{k}={v:.3f}" for k,v in worker_times.items())
+            if worker_times is not None else "v1;status=unmeasured")
         # R60 (Package H): skin tone drift of the delivered head, measured always;
         # corrected only with RETAKE_REDRAW_TONE_MATCH=1 (off by default until GPU A/B).
         tone_text = ""

@@ -186,6 +186,17 @@ def isolated_env():
     env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     return env
 
+def clean_worker_timings(value):
+    """Only four bounded numeric durations; no paths, prompts or unknown keys."""
+    import math
+    keys = ("input", "load", "inference", "encode")
+    if not isinstance(value, dict) or set(value) != set(keys):
+        return None
+    if any(type(value[k]) not in (int,float) or not math.isfinite(value[k]) or not 0 <= value[k] <= 86400 for k in keys):
+        return None
+    return {k: round(float(value[k]),3) for k in keys}
+
+
 def managed_request(port, path, payload=None, timeout=360):
     global _last_oom_retries
     if port != 0:
@@ -264,4 +275,9 @@ def managed_request(port, path, payload=None, timeout=360):
             record_failure("invalid-result")
             raise ManagedFluxError("invalid-result") from None
         reset_failure()
+        measured = clean_worker_timings(payload.get("retake_timings"))
+        # Old workers and malformed optional telemetry remain compatible.
+        payload.pop("retake_timings", None)
+        if measured is not None:
+            payload["retake_timings"] = measured
         return payload

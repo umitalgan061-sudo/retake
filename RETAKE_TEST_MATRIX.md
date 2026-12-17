@@ -39,3 +39,7 @@ Test türleri ayrı sayılır. "Sahte motor" testi gerçek GPU testi değildir.
 | Kişisel veri sızıntısı | `test_publish_guard`, doctor kullanıcı adı kontrolü | birim + CI |
 
 R73: sentetik göz çevresi çizgisi/boş bölge ve eksik landmark, düşük kimlik durgunluğu ve gelişen skor dizisi (`test_r73_visual_shadow.py`), tanı raporu (`r73-visual-shadow.test.js`). Gerçek fotoğraf aksesuar doğruluğu ve GPU A/B ayrı açık.
+
+R75: deneysel alternatif yönlendirme (düşük kimlik, yeterli doğrulanmış turlar, açık onay, yerel model, harici/uzak/aksesuar engelleri, en çok iki aday); birim test, gerçek GPU doğrulaması açık.
+
+R77: R74/R75/R76 birlikte test edilir; ayrı dal yeşil sonuçları birleşik test yerine geçmez.

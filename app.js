@@ -51,7 +51,7 @@ import {
 import {
   chooseGenerativeReferences, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
-  EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic,
+  EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic
@@ -183,6 +183,8 @@ const elements = {
   benchmarkSummaryNote: $("#benchmarkSummaryNote"),
   nvidiaJudgeToggle: $("#nvidiaJudgeToggle"),
   askBeforeRunToggle: $("#askBeforeRunToggle"),
+  adaptiveRecoveryRow: $("#adaptiveRecoveryRow"),
+  adaptiveRecoveryToggle: $("#adaptiveRecoveryToggle"),
   downloadButton: $("#downloadButton"),
   diagnosticsButton: $("#diagnosticsButton"),
   baselineSave: $("#baselineSave"),
@@ -349,6 +351,8 @@ function engineFetch(path, options = {}) {
 function updateGenerativeAvailability(enabled, hasTarget) {
   const info = state.faceFusionStatus.configured ? state.faceFusionStatus.generative : null;
   elements.generativeRow.hidden = !info;
+  if (elements.adaptiveRecoveryRow) elements.adaptiveRecoveryRow.hidden = !info?.providers?.local || state.engine.remote === true;
+  if (elements.adaptiveRecoveryToggle) elements.adaptiveRecoveryToggle.disabled = state.isSwapping;
   if (elements.editMethodRow && !info?.providers?.local) elements.editMethodRow.hidden = true;
   if (!info) return;
   const providers = PROVIDER_ORDER.filter((name) => Object.hasOwn(info.providers, name));
@@ -2702,7 +2706,35 @@ async function runPrimaryEdit(options = {}) {
   }
   const note = describeEditRoute(route);
   if (note) showToast(note);
-  return runFaceFusionEdit({ automatic, route: `${selectedEditMethod()}:swap:${route.reason}` });
+  // R75: opt-in experiment, one extra local batch after a completed verified
+  // swap, not after an ambiguous request failure. Never replaces the incumbent.
+  const method = selectedEditMethod();
+  const target = state.target, faceIndex = state.selectedFaceIndex;
+  const bank = state.referenceLoadToken, engine = state.engine;
+  const enabled = elements.adaptiveRecoveryToggle?.checked === true;
+  const external = elements.openaiPortraitToggle.checked || isNvidiaJudgeEnabled();
+  const outcome = await runFaceFusionEdit({ automatic, route: `${method}:swap:${route.reason}` });
+  if (!outcome || state.isSwapping || target !== state.target || faceIndex !== state.selectedFaceIndex ||
+      bank !== state.referenceLoadToken || engine !== state.engine || method !== selectedEditMethod()) return outcome;
+  const current = state.faceFusionStatus.generative;
+  const plan = planLocalRecovery({enabled:enabled && elements.adaptiveRecoveryToggle?.checked === true,
+    method, local:Boolean(current?.providers?.local), remote:state.engine.remote === true,
+    external:external || elements.openaiPortraitToggle.checked || isNvidiaJudgeEnabled(),
+    ask:askBeforeRun(), accessories:selectedAccessories(), outcome, maxCandidates:Number(current?.max_candidates)});
+  if (!plan || !state.result) return outcome;
+  const incumbent = state.result;
+  showToast("Kimlik kazanımı durdu · en çok iki ücretsiz yerel alternatif karşılaştırma için hazırlanıyor.");
+  try {
+    await runGenerativeEdit({provider:"local", polish:false, fallbackToSwap:false, candidates:plan.candidates,
+      recovery:true, accessories:{}});
+  } finally {
+    if (target === state.target && faceIndex === state.selectedFaceIndex) {
+      const index = state.results.indexOf(incumbent);
+      if (index >= 0) selectResult(index);
+      showToast("Alternatif denemesi sona erdi; önceki sonuç korundu. Varsa yeni adayları geçmişte karşılaştır.");
+    }
+  }
+  return outcome;
 }
 
 // R50: the how-many-th local redraw of this photo (new seeds each time).
@@ -2901,12 +2933,14 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
       "browser-redraw-choice": decision.status,
+      ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
+      ...(diagnostics["x-retake-redraw-worker-timing"] ? {"browser-redraw-worker-timing": diagnostics["x-retake-redraw-worker-timing"]} : {}),
       ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": nativeValue } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });
-    const label = (candidate, text) => text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale)
+    const label = (candidate, text) => (options.recovery === true ? "Deneysel karşılaştırma · " : "") + text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale)
       : decision.index === null ? " · baş ölçülemedi" : "") + (accessoryEvidence ? " · aksesuar kontrolü bekliyor" : "");
     const shownBefore = state.result;
     if (nativeCompare) {

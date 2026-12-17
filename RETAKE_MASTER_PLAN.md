@@ -98,6 +98,18 @@ gelen kanıtı gösterir; sahte motor testi GPU testi sayılmaz.
 
 Göz hizasına dönüştürülmüş sol/köprü/sağ bölgelerde koyu çizgisel piksel oranı (her yerel yeniden çizim adayı, gölge); bu segmentasyon veya kalıntı yokluğu doğrulaması değildir. Ultra doğrulanmış kimlik skorlarının sırasından düşük kimlik durgunluğu ölçülür; ilk eşik turu raporlanır, yöntem henüz değişmez. Gerçek GPU kalibrasyonu ve bağımsız aksesuar sınıflandırma/onarım açık.
 
+### R74 — FLUX işçi aşama süreleri
+
+Yerel yeniden çizimin başarılı tek seferlik FLUX işçisinde girdi, model yükleme, CUDA senkronizasyonu dahil üretim ve PNG/base64 kodlama ayrı duvar saati ölçümleri. Eski işçiyle uyumlu, hatalı ölçüm yok sayılır. Süreç başlatma/başarısız yeniden denemeler ve saf GPU çekirdek süresi bu ölçümün dışında; FaceFusion model yükleme ayrı açık.
+
+### R75 — sınırlı otomatik alternatif (deneysel, varsayılan kapalı)
+
+Otomatik swap tamamlanınca R73 doğrulanmış düşük kimlik durgunluğu varsa ve sonuç hâlâ hedefin en az 0.079 altında ise, açık kullanıcı tercihiyle aynı yerel motorda en çok 2 yeniden çizim adayı. Harici sağlayıcı, uzaktan motor, aksesuar tercihi, elle swap veya her işten önce sor etkinse çalışmaz. Eski sonuç seçili kalır, cilalama ve geri dönüş döngüsü yok. Daha erken tur durdurma ve otomatik kazanan seçimi ayrı GPU A/B bekler.
+
 ### R76 — bakış yönü (yalnız rapor)
 
 17 Aralık GPU raporunda (motor r69) sonuç kameraya bakarken fotoğraftaki kişi yana bakıyordu; R65 bunu göremedi. Göz beyazının iris çevresindeki dağılımından bakış yönü tahmini her teslim edilen aday için raporlanır (`X-Retake-Redraw-Gaze`). Seçimi değiştirmez; gerçek GPU raporlarında tutarlılık bekleniyor. Aynı rapor R69'u doğruladı: kutu dışı 0 piksel.
+
+### R77 — R74/R75/R76 dal uzlaştırması
+
+R76 main'e bağımsız girdi; R74 ve R75 başarılı eski CI'larına rağmen R76 ile ortak revizyon ve CORS çakışması yaşadı. R77 üçünün kodunu birlikte korur, R75 varsayılan kapalıdır. R74/R75 önceki bağımsız CI kanıtı, birleşik R77 CI yerine geçmez.

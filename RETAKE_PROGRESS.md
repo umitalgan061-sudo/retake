@@ -324,6 +324,26 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R110 — sahne ışığı profili ve uyarlamalı ton seçimi (gölge)
+
+**Neden:** programın uyarlamalı renk maddesi (§11). R100 ten adımı her fotoğrafta aynı ayarı
+kullanır (kısmi ×0,75 ±5; tam ayar yalnız operatör bayrağıyla). Gece fotoğrafında cilt halkası
+gürültülüdür, karda pikseller patlar, renkli ışık sahnenin parçasıdır, pembe saç da yüzün
+yanındaki halkayı boyar ve ton adımının karşılaştırdığı cilt değerini bozar.
+
+**Yapılan:**
+- `tools/photo_naturalness.py` `scene_light_header`: yalnız fotoğrafın kendisinden, yüz kutusu
+  dışarıda bırakılarak ortanca parlaklık, patlamış piksel payı, nötr yüzeylerdeki renk kayması
+  ve yüz çevresindeki renk doygunluğu ölçülür. Profiller: loş/gece, çok parlak/kar, renkli ışık,
+  yüzün yanında güçlü renk. Ten renginde bir duvar renkli ışık sayılmaz (nötr yüzey yoksa ölçülmez).
+- Uyarlamalı seçimin ne yapacağı yazılır: yüz yanında güçlü renk → ton adımını atla, loş/parlak →
+  kısmi, renkli ışık → tam. **Motor bugünkü ayarda kalır**; başlık `X-Retake-Scene-Light`.
+- Web raporu ve R105 laboratuvarı Türkçe okur. Revizyon r112, kabuk v107.
+
+**Ölçülmedi:** gerçek fotoğrafta çalışmadı. Laboratuvarın Kar, Gece, Pembe saçlı ayna ve Kafe
+senaryoları bu profillerin doğru çıkıp çıkmadığını gösterecek; seçim ancak o sonuçlar ve senin
+A/B karşılaştırman sonrası karar moduna alınabilir.
+
 ## R109 — sakal tonu ve dokusu ölçümü (yalnız rapor, gölge kalite ölçütü)
 
 **Neden:** programın sakal/bıyık maddesi. Takas modelleri sakalı açık ve ince çizer; mevcut

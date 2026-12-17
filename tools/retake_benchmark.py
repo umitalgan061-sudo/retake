@@ -301,6 +301,9 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
     if s.get("beard_gap") is not None:
         parts.append(f"sakal kişinin kendisine göre {s['beard_gap']:+.0f} L (tahmin)"
                      + (" · " + "/".join(s["beard_flags"]) if s.get("beard_flags") else ""))
+    if s.get("scene_profile") and s.get("tone_would"):
+        parts.append("sahne " + "/".join(s["scene_profile"])
+                     + (f", ton {s['tone_now']}→{s['tone_would']} (gölge)" if s.get("tone_now") and s["tone_now"] != s["tone_would"] else ""))
     if s["adaptive"] == "would-stop" and s["adaptive_saved_s"] is not None:
         parts.append(f"adaptif bütçe {minutes(s['adaptive_saved_s'])} kazandırırdı (gölge)")
     elif s["adaptive"]:

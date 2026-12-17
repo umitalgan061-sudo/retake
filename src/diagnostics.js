@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r111";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r112";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v106";
+export const WEB_SHELL_VERSION = "retake-shell-v107";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -203,6 +203,8 @@ export function describeStepBudget(headers) {
   if (beardTone) lines.push(beardTone);
   const toneDrift = describeToneDrift(headers["x-retake-tone-drift"]);
   if (toneDrift) lines.push(toneDrift);
+  const sceneLight = describeSceneLight(headers["x-retake-scene-light"]);
+  if (sceneLight) lines.push(sceneLight);
   const mouthAlignment = describeMouthAlignment(headers["x-retake-mouth-alignment"], headers["x-retake-mouth-preservation"]);
   if (mouthAlignment) lines.push(mouthAlignment);
   const eyewearRepair = describeEyewearRepair(headers["x-retake-redraw-eyewear-repair"] || headers["browser-redraw-eyewear-repair"]);
@@ -1789,4 +1791,25 @@ export function describeBeardTone(value) {
   const flags = (/(?:^|;)flags=([a-z,-]+)(?:;|$)/.exec(text)?.[1] || "").split(",").map(f => flagText[f]).filter(Boolean);
   return "Sakal tonu (alt yüzün yanağa göre farkı, Lab L; tahmini ölçüm, yalnız rapor, seçimi değiştirmez): "
     + parts.join(", ") + "." + (flags.length ? " Uyarı: " + flags.join(", ") + "." : "");
+}
+
+// R110: the photo's own light profile and the tone mode an adaptive step would
+// pick. Shadow: the engine keeps its current tone setting.
+const SCENE_PROFILE_TEXT = { "low-light": "loş/gece ışığı", "high-key": "çok parlak/kar gibi",
+  "colour-cast": "renkli ışık", "colour-near-face": "yüzün yanında güçlü renk (saç/kıyafet)", normal: "olağan ışık" };
+const TONE_MODE_TEXT = { partial: "kısmi ton düzeltmesi", full: "tam ton düzeltmesi", skip: "ton düzeltmesi yok" };
+const TONE_WOULD_TEXT = { partial: "kısmi ton düzeltmesini", full: "tam ton düzeltmesini", skip: "ton düzeltmesini atlamayı" };
+export function describeSceneLight(value) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;")) return "";
+  if (/(?:^|;)status=/.test(text)) return "Sahne ışığı (motor ölçümü): ölçülemedi.";
+  const field = key => new RegExp("(?:^|;)" + key + "=([a-z,-]+)(?:;|$)").exec(text)?.[1];
+  const profiles = (field("profile") || "").split(",").map(p => SCENE_PROFILE_TEXT[p]).filter(Boolean);
+  const now = TONE_MODE_TEXT[field("tone_now")];
+  const would = TONE_WOULD_TEXT[field("tone_would")];
+  if (!profiles.length || !would) return "";
+  const same = field("tone_now") === field("tone_would");
+  return "Sahne ışığı (fotoğrafın kendisinden, gölge): " + profiles.join(", ") + ". "
+    + (same ? `Uyarlamalı ton seçimi de bugünkü ayarı (${now}) seçerdi.`
+      : `Uyarlamalı ton seçimi ${would} seçerdi; motor bugünkü ayarda kaldı${now ? " (" + now + ")" : ""}.`);
 }

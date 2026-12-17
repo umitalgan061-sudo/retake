@@ -324,6 +324,30 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R103 — aşama aşama CPU/GPU darboğaz ölçümü (Paket C, yalnız rapor)
+
+**Neden:** A4000 gerçek işlerde ortalama %11–19 kullanılıyor; rapor yalnız işin tamamı için tek bir
+GPU ortalaması veriyordu. Hangi aşamanın GPU'yu beklettiği (model yükleme, CPU ön işleme, disk,
+süreç başlatma) görünmüyordu.
+
+**Yapılan:**
+- `ResourceSampler` her örneği (2 sn) o anda çalışan aşamaya da yazar (`StageClock.current`).
+  Aşama başına GPU ortalaması ve tepesi, %20 altındaki örnek payı, VRAM tepesi, CPU ortalaması ve
+  tepesi, sistem RAM tepesi ve %95 üstü pay tutulur; en çok 16 aşama kutusu, aşama dışı örnekler
+  `between` kutusunda.
+- `X-Retake-Stage-Resources` başlığı ve tahmini darboğaz sınıfı: GPU yoğun, CPU yoğun, sistem RAM
+  dolu, "GPU ve CPU düşük" (model yükleme, disk, süreç başlatma veya tek çekirdek), karışık; 3'ten az
+  örnekte sınıf verilmez. Ölçülemeyen değer başlığa yazılmaz, sıfır atanmaz.
+- Web tanı raporu "Aşamalara göre kaynak" satırını Türkçe yazar ve bunun bir tahmin olduğunu,
+  CPU değerinin bütün çekirdeklerin ortalaması olduğunu belirtir.
+- R105 laboratuvarı aynı başlığı okur: senaryo başına "Darboğaz tahmini" satırı ve "R103 aşama
+  darboğazı ölçüldü/ölçülmedi".
+- Karar değişmez; hiçbir ayar veya Windows yapılandırması değiştirilmez. Revizyon r106, kabuk v101.
+
+**Ölçülmedi:** gerçek GPU işinde henüz çalışmadı (sahte örnekleyiciyle test edildi). Tek çekirdeğe
+bağlı darboğaz cihaz geneli CPU ortalamasında düşük görünebilir; süreç başına CPU ölçülmüyor.
+Model yükleme süresi aşama içinde ayrıca ayrılmıyor.
+
 ## R105 — yerel test laboratuvarı: senaryo kataloğu, sıralı tekrar oynatma, Türkçe toplu rapor (Paket C, öne alındı)
 
 **Neden öne alındı:** her küçük motor sürümünden sonra aynı fotoğrafı web uygulamasında yeniden

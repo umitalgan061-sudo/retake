@@ -51,8 +51,28 @@ FEATURES = (
     ("R100 ten farkı", "x-retake-tone-drift"),
     ("R101 RAM kaynağı", "x-retake-resources"),
     ("R102 adaptif tur", "x-retake-adaptive-rounds"),
+    ("R103 aşama darboğazı", "x-retake-stage-resources"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
+BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
+
+
+def stage_bottlenecks(value: Any) -> dict[str, dict[str, Any]]:
+    """R103: ``{stage: {"bound": …, "gpu": %, "idle": %, "cpu": %, "n": samples}}`` from
+    X-Retake-Stage-Resources; unknown or malformed parts are skipped."""
+    out: dict[str, dict[str, Any]] = {}
+    for key, item in _fields(value).items():
+        if key in ("gpu_idle", "samples", "interval", "status") or not re.fullmatch(r"[a-z][a-z-]{0,23}", key):
+            continue
+        parts = dict(piece.partition(":")[::2] for piece in item.split(",") if ":" in piece)
+        if parts.get("bound") not in BOUNDS:
+            continue
+        out[key] = {"bound": parts["bound"], "gpu": _number(parts.get("gpu"), 0, 100),
+                    "idle": _number(parts.get("idle"), 0, 100), "cpu": _number(parts.get("cpu"), 0, 100),
+                    "n": _number(parts.get("n"), 0, 10 ** 6)}
+        if len(out) >= 12:
+            break
+    return out
 
 
 def catalog_root(home: Path | None = None) -> Path:
@@ -217,6 +237,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
     resources = _fields(h.get("x-retake-resources"))
     timing = _fields(h.get("x-retake-stage-timing"))
     adaptive = _fields(h.get("x-retake-adaptive-rounds"))
+    stage_resources = _fields(h.get("x-retake-stage-resources"))
     revision = h.get("x-retake-quality-revision")
     total = timing.get("total")
     return {
@@ -232,6 +253,8 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "ram_peak": _number(resources.get("ram_peak"), 0, 10 ** 8),
         "ram_total": _number(resources.get("ram_total"), 0, 10 ** 8),
         "retake_peak": _number(resources.get("retake_peak"), 0, 10 ** 8),
+        "gpu_idle": _number(stage_resources.get("gpu_idle"), 0, 100),
+        "bottlenecks": stage_bottlenecks(h.get("x-retake-stage-resources")),
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

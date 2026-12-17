@@ -57,6 +57,12 @@ class StageClock:
                 self._current = None
             self._since = now
 
+    @property
+    def current(self) -> str | None:
+        """R103: the stage running now (``None`` between stages), for the sampler."""
+        with self._lock:
+            return self._current
+
     def stage(self, index: int) -> None:
         self.enter(STAGE_KEYS[int(index) % len(STAGE_KEYS)])
 
@@ -335,6 +341,35 @@ def gpu_snapshot(query: Callable[[], dict[str, Any] | None] = query_gpu,
         return dict(value)
 
 
+GPU_BUSY = 70.0        # R103: mean GPU use that reads as GPU-bound
+GPU_IDLE = 20.0        # a sample below this is "GPU waiting"
+CPU_BUSY = 60.0        # device-wide CPU mean that reads as CPU-bound
+MAX_STAGE_BUCKETS = 16
+OUTSIDE_STAGE = "between"
+
+
+def classify_stage(bucket: dict[str, float]) -> str:
+    """R103 (report only, an estimate): what most likely held a stage back.
+    ``gpu`` busy GPU, ``memory`` system RAM at >=95 % in most samples, ``cpu``
+    busy CPU with a waiting GPU, ``wait`` GPU and CPU both low (model loading,
+    disk, process start or one busy core: device-wide CPU hides a single-thread
+    bottleneck), ``mixed`` otherwise, ``few`` with under three samples."""
+    count = bucket.get("n", 0)
+    if count < 3:
+        return "few"
+    util = bucket["util_sum"] / bucket["gpu_n"] if bucket.get("gpu_n") else None
+    cpu = bucket["cpu_sum"] / bucket["cpu_n"] if bucket.get("cpu_n") else None
+    if bucket.get("ram_n") and bucket["ram_high"] / bucket["ram_n"] >= .5:
+        return "memory"
+    if util is not None and util >= GPU_BUSY:
+        return "gpu"
+    if cpu is not None and cpu >= CPU_BUSY and (util is None or util < 40):
+        return "cpu"
+    if util is not None and util < 25 and (cpu is None or cpu < 35):
+        return "wait"
+    return "mixed" if util is not None or cpu is not None else "few"
+
+
 class ResourceSampler:
     """Samples device VRAM and system RAM on a daemon thread while a job runs."""
 
@@ -343,7 +378,8 @@ class ResourceSampler:
                  memory: Callable[[], tuple[float, float] | None] = system_memory,
                  cpu: Callable[[], tuple[int, int] | None] = system_cpu_times,
                  process: Callable[[], tuple[float, int] | None] = retake_memory,
-                 commit: Callable[[], tuple[float, float] | None] = system_commit) -> None:
+                 commit: Callable[[], tuple[float, float] | None] = system_commit,
+                 stage: Callable[[], str | None] | None = None) -> None:
         self.interval = max(0.05, float(interval))
         self._gpu, self._memory, self._cpu = gpu, memory, cpu
         self._process, self._commit = process, commit
@@ -366,12 +402,35 @@ class ResourceSampler:
         self.ram_total = 0.0
         self.ram: list[float] = []
         self.gpu_error = ""
+        # R103: each sample is also filed under the stage running when it was taken.
+        self._stage = stage
+        self.stages: dict[str, dict[str, float]] = {}
+
+    def _bucket(self) -> dict[str, float] | None:
+        if self._stage is None:
+            return None
+        try:
+            key = self._stage()
+        except Exception:
+            key = None
+        key = key if isinstance(key, str) and KEY.match(key) else OUTSIDE_STAGE
+        if key not in self.stages:
+            # One slot is kept for OUTSIDE_STAGE, so the total never passes the bound.
+            if key != OUTSIDE_STAGE and len([k for k in self.stages if k != OUTSIDE_STAGE]) >= MAX_STAGE_BUCKETS - 1:
+                key = OUTSIDE_STAGE
+            self.stages.setdefault(key, {"n": 0, "gpu_n": 0, "util_sum": 0.0, "util_max": 0.0, "gpu_idle": 0,
+                                         "vram_max": 0.0, "cpu_n": 0, "cpu_sum": 0.0, "cpu_max": 0.0,
+                                         "ram_n": 0, "ram_max": 0.0, "ram_high": 0})
+        return self.stages[key]
 
     def sample(self) -> None:
         # Bound attempts even if RAM cannot be measured.
         if self._attempts >= MAX_SAMPLES:
             return
         self._attempts += 1
+        bucket = self._bucket()
+        if bucket is not None:
+            bucket["n"] += 1
         try:
             current = self._cpu()
             utilization = cpu_percent(self._previous_cpu, current)
@@ -379,6 +438,10 @@ class ResourceSampler:
                 self._previous_cpu = current
             if utilization is not None:
                 self.cpu.append(utilization)
+                if bucket is not None:
+                    bucket["cpu_n"] += 1
+                    bucket["cpu_sum"] += utilization
+                    bucket["cpu_max"] = max(bucket["cpu_max"], utilization)
         except Exception:
             pass
         if not self.gpu_error:
@@ -392,6 +455,12 @@ class ResourceSampler:
                 self.gpu_name, self.vram_total = reading["name"], reading["total"]
                 self.vram.append(reading["used"])
                 self.util.append(reading["util"])
+                if bucket is not None:
+                    bucket["gpu_n"] += 1
+                    bucket["util_sum"] += reading["util"]
+                    bucket["util_max"] = max(bucket["util_max"], reading["util"])
+                    bucket["gpu_idle"] += 1 if reading["util"] < GPU_IDLE else 0
+                    bucket["vram_max"] = max(bucket["vram_max"], reading["used"])
         try:
             memory = self._memory()
         except Exception:
@@ -399,6 +468,10 @@ class ResourceSampler:
         if memory is not None:
             self.ram_total = memory[0]
             self.ram.append(memory[1])
+            if bucket is not None:
+                bucket["ram_n"] += 1
+                bucket["ram_max"] = max(bucket["ram_max"], memory[1])
+                bucket["ram_high"] += 1 if memory[1] >= .95 * memory[0] else 0
         try:
             tree = self._process()
         except Exception:
@@ -473,4 +546,34 @@ class ResourceSampler:
         else:
             parts.append("cpu=unmeasured")
         parts += [f"samples={max(len(self.vram), len(self.ram), len(self.cpu))}", f"interval={self.interval:g}"]
+        return ";".join(parts)
+
+
+    def stage_header(self) -> str:
+        """R103 (report only): ``v1;identity=n:40,gpu:23,gpu_max:98,idle:61,vram:9811,cpu:18,
+        cpu_max:41,ram:24012,high:0,bound:wait;…;gpu_idle=58;samples=n``. ``gpu``/``cpu`` are
+        means (%), ``idle`` the share of the stage's GPU samples under 20 %, ``bound`` the
+        estimate from :func:`classify_stage`; missing parts are left out, never zero."""
+        if self._stage is None:
+            return "v1;status=unmeasured:no-stage-source"
+        if not self.stages:
+            return "v1;status=unmeasured:" + ("disabled" if self.gpu_error == "disabled" else "no-sample")
+        parts = ["v1"]
+        ordered = sorted(self.stages.items(), key=lambda item: -item[1]["n"])
+        for key, bucket in ordered[:12]:
+            fields = [f"n:{int(bucket['n'])}"]
+            if bucket["gpu_n"]:
+                fields += [f"gpu:{bucket['util_sum'] / bucket['gpu_n']:.0f}", f"gpu_max:{bucket['util_max']:.0f}",
+                           f"idle:{100 * bucket['gpu_idle'] / bucket['gpu_n']:.0f}", f"vram:{bucket['vram_max']:.0f}"]
+            if bucket["cpu_n"]:
+                fields += [f"cpu:{bucket['cpu_sum'] / bucket['cpu_n']:.0f}", f"cpu_max:{bucket['cpu_max']:.0f}"]
+            if bucket["ram_n"]:
+                fields += [f"ram:{bucket['ram_max']:.0f}", f"high:{100 * bucket['ram_high'] / bucket['ram_n']:.0f}"]
+            fields.append("bound:" + classify_stage(bucket))
+            parts.append(f"{key}=" + ",".join(fields))
+        gpu_samples = sum(bucket["gpu_n"] for bucket in self.stages.values())
+        if gpu_samples:
+            idle = sum(bucket["gpu_idle"] for bucket in self.stages.values())
+            parts.append(f"gpu_idle={round(100 * idle / gpu_samples)}")
+        parts += [f"samples={sum(int(bucket['n']) for bucket in self.stages.values())}", f"interval={self.interval:g}"]
         return ";".join(parts)

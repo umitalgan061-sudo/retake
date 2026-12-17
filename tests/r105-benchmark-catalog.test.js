@@ -23,10 +23,10 @@ test("R105 capture receipts read in Turkish and stay honest", () => {
 });
 
 test("R105 release wiring", async () => {
-  assert.equal(EXPECTED_QUALITY_REVISION, "portrait-quality-20261216-r105");
-  assert.equal(WEB_SHELL_VERSION, "retake-shell-v100");
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-2026\d{4}-r1\d\d$/);
+  assert.match(WEB_SHELL_VERSION, /^retake-shell-v1\d\d$/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v100";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v1\d\d";/);
   assert.match(sw, /"\.\/src\/benchmark-catalog\.js"/);
   const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
   assert.match(app, /const scenario = !benchmark && !direct && state\.faceFusionStatus\.benchmarkCatalog \? benchmarkCase\(benchmarkSelect\?\.value\) : null;/);

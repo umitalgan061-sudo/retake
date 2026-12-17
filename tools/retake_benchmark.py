@@ -296,6 +296,8 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
     if s.get("gaze_max") is not None:
         parts.append(f"bakış kayması göz genişliğinin %{s['gaze_max'] * 100:.0f}'i (tahmin)"
                      + (" · ters yönlere kaymış" if "diverged" in (s.get("gaze_flags") or []) else ""))
+    if s.get("lip_flags"):
+        parts.append("dudak/diş uyarısı " + "/".join(s["lip_flags"]) + " (tahmin)")
     if s["adaptive"] == "would-stop" and s["adaptive_saved_s"] is not None:
         parts.append(f"adaptif bütçe {minutes(s['adaptive_saved_s'])} kazandırırdı (gölge)")
     elif s["adaptive"]:

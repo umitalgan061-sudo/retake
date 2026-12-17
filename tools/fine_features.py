@@ -1005,3 +1005,103 @@ def gaze_shift_header(target, result, landmarks, face_width) -> str:
         if rx * lx < 0 and min(abs(rx), abs(lx)) >= GAZE_DIVERGED:
             extra += ";diverged=1"
     return "v1;" + ";".join(parts) + extra
+
+
+# R108: report-only lip and teeth tone. The swap may hand the photo a lip
+# colour or a tooth brightness that does not belong to its light. Both are
+# measured *relative to the skin around the mouth*, in the photo and in the
+# delivered pixels, so a face that is darker or warmer overall does not count
+# as a lip change: colour as red/green chromaticity (unchanged by exposure),
+# brightness as a lip-to-skin luma ratio. Never changes a pixel.
+LIP_MIN_PIXELS = 40
+LIP_PALE = -3.5            # lips lost this much red chromaticity (×100) against the skin
+LIP_FLUSHED = 4.5          # lips gained this much red chromaticity against the skin
+LIP_LIGHTNESS = 20.0       # lip-to-skin brightness ratio changed this many percent
+TEETH_SHARE = 0.30         # brightest 30 % of the opening = teeth
+TEETH_CHANGE = 20.0        # teeth-to-skin brightness ratio changed this many percent
+
+
+def _polygon(points: np.ndarray, name: str, shape: tuple[int, int]) -> np.ndarray:
+    mask = np.zeros(shape, np.uint8)
+    cv2.fillPoly(mask, [np.rint(points[list(FEATURES[name])] * 16).astype(np.int32)], 255,
+                 lineType=cv2.LINE_8, shift=4)
+    return mask > 0
+
+
+def _tone(image: np.ndarray, mask: np.ndarray) -> tuple[float, float, float]:
+    """(luma, red chromaticity ×100, green chromaticity ×100) medians of a region."""
+    pixels = image[:, :, :3][mask].astype(np.float32)
+    total = pixels.sum(axis=1) + 1.0
+    luma = pixels[:, 0] * 0.114 + pixels[:, 1] * 0.587 + pixels[:, 2] * 0.299
+    return (float(np.median(luma)) + 1.0, float(np.median(pixels[:, 2] / total)) * 100,
+            float(np.median(pixels[:, 1] / total)) * 100)
+
+
+def lip_tone_measure(target: np.ndarray, image: np.ndarray, landmarks: Any) -> dict[str, Any] | None:
+    """Lip (and visible teeth) tone change against the surrounding skin."""
+    if (target is None or image is None or target.ndim != 3 or image.ndim != 3
+            or target.shape[:2] != image.shape[:2]):
+        return None
+    shape = target.shape[:2]
+    points = valid_mesh(landmarks, shape)
+    if points is None:
+        return None
+    outer = _polygon(points, "lips", shape)
+    inner = _polygon(points, "mouth_inner", shape)
+    lips = outer & ~(cv2.dilate(inner.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+    _, _, width, _ = cv2.boundingRect(np.rint(points[list(FEATURES["lips"])]).astype(np.int32))
+    grow = max(4, int(round(0.18 * width)))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))
+    near = cv2.dilate(outer.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    skin = (cv2.dilate(outer.astype(np.uint8), kernel) > 0) & ~near
+    if int(lips.sum()) < LIP_MIN_PIXELS or int(skin.sum()) < LIP_MIN_PIXELS:
+        return {"lips": "too-small"}
+    skin_before, skin_after = _tone(target, skin), _tone(image, skin)
+    lip_before, lip_after = _tone(target, lips), _tone(image, lips)
+    light = (lip_after[0] / skin_after[0]) / (lip_before[0] / skin_before[0]) - 1
+    red = (lip_after[1] - skin_after[1]) - (lip_before[1] - skin_before[1])
+    green = (lip_after[2] - skin_after[2]) - (lip_before[2] - skin_before[2])
+    out: dict[str, Any] = {"lips": (round(100 * light, 1) + 0.0, round(red, 1) + 0.0, round(green, 1) + 0.0)}
+    try:
+        from .retake_detail import mouth_is_open
+    except ImportError:
+        from retake_detail import mouth_is_open
+    if not mouth_is_open(points) or int(inner.sum()) < LIP_MIN_PIXELS // 2:
+        out["teeth"] = "closed"
+        return out
+    luma = _luma(target[:, :, :3].astype(np.float32))
+    threshold = float(np.quantile(luma[inner], 1 - TEETH_SHARE))
+    teeth = inner & (luma >= threshold)
+    # Teeth must read as teeth in the photo: about as light as the skin or lighter.
+    if int(teeth.sum()) < 6 or _tone(target, teeth)[0] < 0.9 * skin_before[0]:
+        out["teeth"] = "hidden"
+        return out
+    ratio = (_tone(image, teeth)[0] / skin_after[0]) / (_tone(target, teeth)[0] / skin_before[0]) - 1
+    out["teeth"] = round(100 * ratio, 1) + 0.0
+    return out
+
+
+def lip_tone_header(target, result, landmarks, face_width) -> str:
+    """Report-only X-Retake-Lip-Tone value (R108): light %, red, green against the skin."""
+    if not math.isfinite(face_width) or face_width < 48:
+        return "v1;status=unmeasured:small-face"
+    visible = visible_result(target, result)
+    measured = lip_tone_measure(target, visible, landmarks) if visible is not None else None
+    if measured is None:
+        return "v1;status=unmeasured:no-mesh"
+    lips, teeth = measured.get("lips"), measured.get("teeth")
+    if not isinstance(lips, tuple):
+        return "v1;status=unmeasured:" + str(lips)
+    light, red, green = lips
+    parts = [f"lips={light:+.1f},{red:+.1f},{green:+.1f}",
+             f"teeth={teeth:+.1f}" if isinstance(teeth, float) else f"teeth={teeth}"]
+    flags = []
+    if red <= LIP_PALE:
+        flags.append("lips-pale")
+    elif red >= LIP_FLUSHED:
+        flags.append("lips-flushed")
+    if abs(light) >= LIP_LIGHTNESS:
+        flags.append("lips-lighter" if light > 0 else "lips-darker")
+    if isinstance(teeth, float) and abs(teeth) >= TEETH_CHANGE:
+        flags.append("teeth-brighter" if teeth > 0 else "teeth-duller")
+    return "v1;" + ";".join(parts) + (";flags=" + ",".join(flags) if flags else "")

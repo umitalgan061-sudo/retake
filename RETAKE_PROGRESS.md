@@ -324,6 +324,28 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R108 — dudak ve diş tonu ölçümü (yalnız rapor, gölge kalite ölçütü)
+
+**Neden:** programın ağız/dudak maddesi. R98 ağız açıklığını ve hizasını ölçüyordu; dudak renginin
+solması, fazla kızarması ve dişlerin matlaşması ya da fotoğrafın ışığına göre fazla parlaması
+ölçülmüyordu.
+
+**Yapılan:**
+- `tools/fine_features.py` `lip_tone_header`: dudak (ağız içi hariç) ve ağız çevresindeki cilt,
+  fotoğrafta ve teslim edilen piksellerde ölçülür. Renk kırmızı/yeşil kromatiklik olarak (pozlamadan
+  etkilenmez), parlaklık dudak/cilt oranı olarak cilde göre karşılaştırılır; bu yüzden yüzün genel
+  olarak koyulaşması veya ısınması dudak değişikliği sayılmaz. Ağız açıksa ve fotoğrafta diş
+  görünüyorsa diş/cilt parlaklık oranının değişimi de ölçülür.
+- Uyarılar: kırmızılık −3,5 veya altı (solmuş), +4,5 veya üstü (kızarmış), parlaklık %20 değişim,
+  diş parlaklığı %20 değişim. Başlık `X-Retake-Lip-Tone`; teslim edilen dosya üzerinde, seçimi
+  değiştirmeden.
+- R106 gölgesine "dudak/diş tonu" ölçütü ve uyarıları; web raporu ve R105 laboratuvarı Türkçe okur.
+  Revizyon r110, kabuk v105.
+
+**Ölçülmedi:** gerçek fotoğrafta ve GPU işinde çalışmadı. Eşikler ilk tahmindir; ruj, sakal/bıyık
+gölgesi ve ağız çevresi gölgeleri ölçümü etkileyebilir, laboratuvar verisiyle görülecek. Düzeltme
+adımı yok.
+
 ## R107 — bakış yönü ölçümü (yalnız rapor, gölge kalite ölçütü)
 
 **Neden:** programın göz ve bakış maddesi (17 Aralık, §9). Ultra yolunda bakışın kayıp

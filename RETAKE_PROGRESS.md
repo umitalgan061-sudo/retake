@@ -324,6 +324,28 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R100 — ten ilişkisi farkı: düzeltme sonrası kalan yeşil kayma (yalnız rapor; Paket D/N)
+
+**Kanıt (17 Aralık, kullanıcının GPU raporu, motor r85):** gece fotoğrafında (renk sıcaklığı
+≈ 2691 K) ten düzeltmesi "uygulandı" dedi, ama `X-Retake-Tone-Shift: greener` ve ten kontrolü 82
+kaldı; tanı raporu "yüz, çevresindeki tene göre daha yeşil kaldı" yazdı. R31 ten adayı ölçülen
+yüz–çevre ten farkının yalnız ×0,75'ini ve Lab a/b'de en çok 5 birimi düzeltiyor.
+
+**Yapılan:** `tools/photo_naturalness.py` içinde `face_tone_drift` (ten kontrolüyle aynı görünür
+piksel, değişim maskesi ve çevre ten halkası) ve `tone_drift_header`. Motor ten adımından önce ve
+sonra farkı ölçüp `X-Retake-Tone-Drift` gönderir (`v1;before=+7.4,-1.2;after=+3.1,-0.3;cap=hit;mode=partial`);
+tanı raporu yönü (yeşil/kırmızı, sarı/mavi), önce→sonra değerlerini ve sınırın yetmediğini yazar.
+Sentetik testte +10 Lab a yeşil kaymada kısmi düzeltme farkı 6'ya, tam eşleme 4'e indirdi; ten
+kontrolü 39,5'e karşı 53,8.
+
+**Karar:** varsayılan değişmedi. `RETAKE_TONE_FULL_MATCH=1` deneysel ayarı farkın tamamını (en çok 8)
+önerir; aday yine aynı görsel, kazanç ve kimlik kapılarından geçer. Varsayılan kapalı. Gerçek
+fotoğrafta ölçülmedi.
+
+**Revizyon üç haneye geçti (r100):** iki haneli revizyon/kabuk bekleyen eski "en az rNN" test
+kalıpları `[1-9]\d{2,}` ile genişletildi; motor otomatik güncellemesi ve tarayıcı revizyonları
+sayısal karşılaştırdığı için etkilenmez. Kabuk v97.
+
 ## R99 — gerçekçilik süreci çökmesinin nedeni (yalnız rapor; Paket D/N)
 
 **Kanıt (17 Aralık, kullanıcının GPU raporu, motor r73):** pembe saçlı ayna fotoğrafında

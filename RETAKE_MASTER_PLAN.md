@@ -183,3 +183,6 @@ R27 ağız onarımı, açıklığı içeren ağız bölgesini korele ettiği iç
 
 ### R99 — gerçekçilik süreci çökme nedeni (yalnız rapor)
 17 Aralık ayna işinde yerel gerçekçilik süreci rapor yazmadan kapandı ve kalan finalistler denenmedi; rapor nedenini vermiyordu. Çıkış kodu ve stderr sınıflanır (metin saklanmaz), çökme anındaki RAM doluluğuyla `X-Retake-Realism-Crash` raporlanır. Tek çökmeden sonra sonraki finalisti deneme yalnız `RETAKE_REALISM_CRASH_RETRY=1` ile, varsayılan kapalı. Gerçek çökme sınıfı ölçülmedi.
+
+### R100 — ten ilişkisi farkı (yalnız rapor)
+17 Aralık gece fotoğrafında ten düzeltmesi uygulandığı hâlde yüz çevresine göre yeşil kaldı; R31 adayı ölçülen farkın ×0,75'ini, en çok 5 Lab birimini düzeltiyor. Önce/sonra fark ve sınırın devreye girip girmediği `X-Retake-Tone-Drift` ile raporlanır. Tam eşleme yalnız `RETAKE_TONE_FULL_MATCH=1` ile, aynı kapılardan geçerek; varsayılan kapalı. Gerçek fotoğrafta ölçülmedi.

@@ -51,7 +51,7 @@ class OutsideChangeTest(unittest.TestCase):
         self.assertIn("X-Retake-Redraw-Box", exposed)
         self.assertIn("X-Retake-Redraw-Outside", exposed)
         self.assertEqual(server.REDRAW_EVIDENCE_HEADERS["X-Retake-Redraw-Outside"], "outside")
-        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(69|[7-9]\d)$")
+        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(69|[7-9]\d|[1-9]\d{2,})$")
 
 
 class GenerateAndVerifyOutsideTest(unittest.TestCase):

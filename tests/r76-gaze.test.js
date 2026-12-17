@@ -21,7 +21,7 @@ test("R76 quality summary flags a gaze change only when measured", () => {
 });
 
 test("R76 release pins its revision and shell cache", async () => {
-  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(7[6-9]|[89]\d)$/);
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(7[6-9]|[89]\d|[1-9]\d{2,})$/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
   assert.match(sw, /const SHELL_CACHE = "retake-shell-v(79|[89]\d)";/);
 });

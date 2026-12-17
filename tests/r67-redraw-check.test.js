@@ -46,5 +46,5 @@ test("R67 summary is honest about older engines and silent outside local redraw"
 
 test("R67 shell cache", async () => {
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(7[2-9]|[8-9]\d)";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(7[2-9]|[8-9]\d|[1-9]\d{2,})";/);
 });

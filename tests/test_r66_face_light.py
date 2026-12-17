@@ -55,7 +55,7 @@ class FaceLightTest(unittest.TestCase):
         source = open(server.__file__, encoding="utf-8").read()
         self.assertIn("X-Retake-Redraw-Light", source.split("Access-Control-Expose-Headers")[1][:6000])
         self.assertEqual(server.REDRAW_EVIDENCE_HEADERS["X-Retake-Redraw-Light"], "light")
-        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(6[6-9]|[7-9]\d)$")
+        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(6[6-9]|[7-9]\d|[1-9]\d{2,})$")
 
 
 class GenerateAndVerifyLightTest(unittest.TestCase):

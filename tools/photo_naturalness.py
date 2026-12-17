@@ -157,7 +157,51 @@ def tone_error(result: np.ndarray, original: np.ndarray, core: np.ndarray, outer
     return float(np.linalg.norm(evidence[0]))
 
 
-def face_tone_candidate(original, composite, bounds):
+TONE_FACTOR, TONE_CAP = .75, 5.0
+TONE_FULL_FACTOR, TONE_FULL_CAP = 1.0, 8.0
+
+
+def face_tone_drift(original, composite, bounds):
+    """R100: Lab (a, b) the face needs to regain the photo's face-to-skin relation.
+
+    Same evidence the tone check and the candidate use (visible pixels, the
+    measured change mask and its outer skin ring). Positive a = toward red
+    (the face read greener), positive b = toward yellow. None: unmeasured.
+    """
+    if (original is None or composite is None or original.ndim != 3 or original.shape[2] != 3
+            or composite.ndim != 3 or composite.shape[:2] != original.shape[:2]):
+        return None
+    try:
+        x, y, w, h = (float(bounds[key]) for key in ("x", "y", "width", "height"))
+    except (TypeError, ValueError, KeyError):
+        return None
+    if not all(math.isfinite(v) for v in (x, y, w, h)) or min(w, h) < 48:
+        return None
+    if composite.shape[2] == 4:
+        visible = np.where(composite[:, :, 3:4] > 0, composite[:, :, :3], original)
+    else:
+        visible = composite[:, :, :3]
+    mask = face_change_mask(visible, original, (x, y, w, h))
+    core, _, outer = _rings(mask, w)
+    evidence = _tone_evidence(_lab(visible), _lab(original), core, outer)
+    return None if evidence is None else np.asarray(evidence[0], dtype=float)
+
+
+def tone_drift_header(before, after, factor=TONE_FACTOR, cap=TONE_CAP, attempted=True) -> str:
+    """X-Retake-Tone-Drift: drift before/after the R31 tone step and whether the cap bit."""
+    if not attempted:
+        return "v1;status=not-attempted"
+    if before is None:
+        return "v1;status=unmeasured"
+    parts = [f"before={before[0]:+.1f},{before[1]:+.1f}"]
+    parts.append("after=unmeasured" if after is None else f"after={after[0]:+.1f},{after[1]:+.1f}")
+    capped = bool(np.any(np.abs(factor * np.asarray(before)) > cap))
+    parts.append(f"cap={'hit' if capped else 'ok'}")
+    parts.append(f"mode={'full' if factor >= TONE_FULL_FACTOR else 'partial'}")
+    return "v1;" + ";".join(parts)
+
+
+def face_tone_candidate(original, composite, bounds, factor=TONE_FACTOR, cap=TONE_CAP):
     """Offer a small chroma correction supported by surrounding skin."""
     if (original is None or composite is None or original.ndim != 3 or original.shape[2] != 3
             or composite.shape != (*original.shape[:2], 4)):
@@ -197,7 +241,7 @@ def face_tone_candidate(original, composite, bounds):
     interior = np.clip(distance / max(2., .045*w), 0, 1)
     weight = (interior * core * upper * np.clip((20-similar)/10,0,1)
               * np.clip((45-brightness)/20,0,1))
-    shift = np.clip(.75 * drift, -5, 5)
+    shift = np.clip(factor * drift, -cap, cap)
     corrected = lab_r.copy()
     corrected[:, :, 1:] += weight[:, :, None] * shift
     modified = np.clip(np.rint(corrected), 0, 255).astype(np.uint8)

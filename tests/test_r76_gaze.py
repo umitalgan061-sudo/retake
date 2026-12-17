@@ -61,7 +61,7 @@ class GazeFeaturesTest(unittest.TestCase):
         source = open(server.__file__, encoding="utf-8").read()
         self.assertIn("X-Retake-Redraw-Gaze", source.split("Access-Control-Expose-Headers")[1][:6000])
         self.assertEqual(server.REDRAW_EVIDENCE_HEADERS["X-Retake-Redraw-Gaze"], "gaze")
-        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(7[6-9]|[89]\d)$")
+        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(7[6-9]|[89]\d|[1-9]\d{2,})$")
 
 
 class GenerateAndVerifyGazeTest(unittest.TestCase):

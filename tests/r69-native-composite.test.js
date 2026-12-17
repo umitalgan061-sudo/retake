@@ -57,9 +57,9 @@ test("R69 report says whether the outside stayed the photo's own", () => {
 });
 
 test("R69 release pins its revision and shell cache, and the app pastes before polishing", async () => {
-  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(69|[7-9]\d)$/);
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(69|[7-9]\d|[1-9]\d{2,})$/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(7[4-9]|[8-9]\d)";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(7[4-9]|[8-9]\d|[1-9]\d{2,})";/);
   const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
   const paste = app.indexOf("planNativeRedraw(downloaded.blob");
   assert.ok(paste > app.indexOf("chooseRedrawCandidate(ranked)"), "choice is made on the engine's copy first");

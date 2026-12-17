@@ -238,7 +238,7 @@ class ScorerFacesTest(unittest.TestCase):
             self.assertIsNone(server.measure_redraw_faces([1.0], [Path("a")]))
 
     def test_revision(self):
-        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(5[5-9]|[6-9]\d)$")
+        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(5[5-9]|[6-9]\d|[1-9]\d{2,})$")
 
 
 if __name__ == "__main__":

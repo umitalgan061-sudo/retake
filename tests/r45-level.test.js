@@ -12,5 +12,5 @@ test("R45 stop reasons and the matte-outlined seam reach the report", () => {
   assert.match(report, /Arama: kimlik kişinin kendi fotoğraflarının düzeyine ulaştı/);
   assert.match(report, /Gerçekçilik: kimlik fotoğraf düzeyindeydi/);
   assert.match(report, /geçiş bölgesi yüz maskesinden bulundu/);
-  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r(4[5-9]|[5-9]\d)$/);
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r(4[5-9]|[5-9]\d|[1-9]\d{2,})$/);
 });

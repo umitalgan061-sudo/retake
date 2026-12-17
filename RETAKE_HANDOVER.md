@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R100: ten düzeltmesinden önce/sonra kalan yüz–çevre ten farkı `X-Retake-Tone-Drift` ile raporlanır;
+tam eşleme `RETAKE_TONE_FULL_MATCH=1` varsayılan kapalı. Revizyon r100 (üç hane), kabuk v97.
 R99: gerçekçilik süreci rapor vermeden kapanırsa nedeni çıkış kodu/stderr'den sınıflanır ve çökme
 anındaki RAM doluluğuyla `X-Retake-Realism-Crash` olarak raporlanır; tek çökmeden sonra yeniden deneme
 `RETAKE_REALISM_CRASH_RETRY=1` varsayılan kapalı. Revizyon r99, kabuk v96.

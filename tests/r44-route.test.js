@@ -45,7 +45,7 @@ test("jury errors and the eye-opening step reach the report", () => {
   assert.match(describeJuryError({ "x-retake-nvidia-judge": "abstain", "x-retake-nvidia-judge-transient-retry": "recovered" }), /ikinci deneme/);
   const report = buildDiagnosticReport({ headers: { "x-retake-eye-opening": "applied", "x-retake-ultra-timing": "search=1x1;total=1" } });
   assert.match(report, /Göz açıklığı: yüz değiştirmenin indirdiği/);
-  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r(4[4-9]|[5-9]\d)$/);
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-\d{8}-r(4[4-9]|[5-9]\d|[1-9]\d{2,})$/);
 });
 
 test("a polished redraw is not sent back to the redraw", () => {

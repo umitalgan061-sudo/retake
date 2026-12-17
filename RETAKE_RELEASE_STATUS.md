@@ -97,3 +97,5 @@ R88 aday: motor r88, web kabuğu v90, deneysel gerçek semantik donor piksel ona
 R87 main CI 360 JS + 980 Python başarılı; Hosting 50000312269 kota korumasıyla deploy öncesi durdu. R88 #219 merge 1bd04d3, PR CI 361 JS + 983 Python başarılı. R89 aday: yerel kalibrasyon laboratuvarı, motor r89/kabuk v91; gerçek GPU ve CI/yayın bekliyor.
 
 R90 aday: yerel web başlatıcı ve sabit commit snapshot, web/motor revizyonu R89 ile aynı. CI bekliyor; Firebase yayın değil.
+
+R91 aday: kalibrasyon makbuzları ve gerçek motor PNG çözme, eşli fark raporu. Motor r89 ve web kabuğu v91 değişmez. CI, fiziksel GPU ve Firebase yayın doğrulaması ayrı.

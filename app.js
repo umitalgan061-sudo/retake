@@ -47,7 +47,7 @@ import { readDenseCandidates } from "./src/dense-head-bank.js";
 import { FACE_SHAPE_VERSION, describeShapePlan, mapShapeSample, planShapeWarp, shapeSampleFromMesh, summarizeFaceShape3d } from "./src/face-shape.js";
 import {
   DEFAULT_QUALITY_DEPTH, QUALITY_DEPTHS, QUALITY_DEPTH_STORAGE_KEY,
-  depthLabel, depthMinutes, describeDepthDuration, normalizeDepth, requestedDepth
+  adaptiveProfileAllowed, depthLabel, depthMinutes, describeDepthDuration, normalizeDepth, requestedDepth
 } from "./src/depth.js";
 import {
   chooseGenerativeReferences, referenceCoverage, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
@@ -186,6 +186,8 @@ const elements = {
   askBeforeRunToggle: $("#askBeforeRunToggle"),
   adaptiveRecoveryRow: $("#adaptiveRecoveryRow"),
   adaptiveRecoveryToggle: $("#adaptiveRecoveryToggle"),
+  adaptiveProfileRow: $("#adaptiveProfileRow"),
+  adaptiveProfileToggle: $("#adaptiveProfileToggle"),
   downloadButton: $("#downloadButton"),
   diagnosticsButton: $("#diagnosticsButton"),
   baselineSave: $("#baselineSave"),
@@ -354,6 +356,7 @@ function updateGenerativeAvailability(enabled, hasTarget) {
   elements.generativeRow.hidden = !info;
   if (elements.adaptiveRecoveryRow) elements.adaptiveRecoveryRow.hidden = !info?.providers?.local || state.engine.remote === true;
   if (elements.adaptiveRecoveryToggle) elements.adaptiveRecoveryToggle.disabled = state.isSwapping;
+  updateAdaptiveProfileRow();
   if (elements.editMethodRow && !info?.providers?.local) elements.editMethodRow.hidden = true;
   if (!info) return;
   const providers = PROVIDER_ORDER.filter((name) => Object.hasOwn(info.providers, name));
@@ -503,6 +506,8 @@ async function checkFaceFusionStatus() {
         ultraLearning: health.ultra_learning === true,
         // Selectable quality depth and job-sized pass cache (v23+).
         qualityDepths: health.quality_depths === true,
+        // R114: opt-in adaptive finishing for deep/max.
+        adaptiveProfile: health.adaptive_profile === true,
         // R105: local test catalog (scenario names only).
         benchmarkCatalog: health.benchmark_catalog === true,
         benchmarkCases: Array.isArray(health.benchmark_cases) ? health.benchmark_cases.filter(v => benchmarkCase(v)) : [],
@@ -2216,9 +2221,18 @@ function selectedQualityDepth() {
   return requestedDepth("max", { supported: supportsQualityDepth() });
 }
 
+function updateAdaptiveProfileRow(depth = normalizeDepth(qualityDepthInputs().find((input) => input.checked)?.value)) {
+  if (!elements.adaptiveProfileRow) return;
+  const allowed = adaptiveProfileAllowed({supported: supportsQualityDepth() && state.faceFusionStatus?.adaptiveProfile === true,
+    remote: state.engine.remote === true, depth});
+  elements.adaptiveProfileRow.hidden = !allowed;
+  if (elements.adaptiveProfileToggle) elements.adaptiveProfileToggle.disabled = state.isSwapping || !allowed;
+}
+
 function updateQualityDepthNote() {
   if (!elements.qualityDepthNote) return;
   const depth = normalizeDepth(qualityDepthInputs().find((input) => input.checked)?.value);
+  updateAdaptiveProfileRow(depth);
   elements.qualityDepthNote.textContent = `${depthLabel(depth)}: ${QUALITY_DEPTHS[depth].detail}. ` +
     (depth === "standard" ? "" : "Bu süre boyunca sayfayı açık tut; ekran kilitlenmesin diye uyku engellenir.");
 }
@@ -3369,6 +3383,11 @@ async function runFaceFusionEdit(options = {}) {
       metadata.selfTest = true;
     }
     if (useNvidiaJudge) metadata.nvidiaJudge = true;
+    // R114: separate opt-in; the depth keeps its meaning.
+    if (elements.adaptiveProfileToggle?.checked === true && !direct && !benchmark && !useOpenaiPortrait && !useNvidiaJudge &&
+        options?.chain !== "redraw-polish" && supportsQualityDepth() &&
+        adaptiveProfileAllowed({supported: state.faceFusionStatus?.adaptiveProfile === true, remote: state.engine.remote === true,
+          depth: qualityDepth})) metadata.adaptiveProfile = true;
     if (options?.earlyRecovery === true && elements.adaptiveRecoveryToggle?.checked === true &&
         !state.engine.remote && !direct && !benchmark && !useOpenaiPortrait && !useNvidiaJudge &&
         !askBeforeRun() && ["deep","max"].includes(qualityDepth)) metadata.adaptiveRecovery = true;

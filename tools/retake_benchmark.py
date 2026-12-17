@@ -306,6 +306,8 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
                      + (f", ton {s['tone_now']}→{s['tone_would']} (gölge)" if s.get("tone_now") and s["tone_now"] != s["tone_would"] else ""))
     if s.get("identity_limits"):
         parts.append("kimlik sınırı " + "/".join(s["identity_limits"]) + " (tahmin)")
+    if s.get("adaptive_profile") in ("on", "stopped"):
+        parts.append("adaptif bitirme açık" + (", erken durdu" if s["adaptive_profile"] == "stopped" else ""))
     if s.get("correction_defects"):
         parts.append(f"kalan kusur {s['correction_defects']:.0f}"
                      + (", tekrar denenirdi: " + "/".join(s["correction_retry"]) if s.get("correction_retry") else "")

@@ -76,6 +76,9 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R97: göz kapağı inmesi R44 kontrastına ek olarak fotoğrafın göz çizgisi içinde açık kalan
+satır payıyla da ölçülür (`X-Retake-Eye-Height`); yalnız rapor, karar bayrağı
+`RETAKE_EYE_HEIGHT_TRIGGER=1` varsayılan kapalı. Revizyon r97, kabuk v94.
 R76: teslim edilen adayların bakış yönü, göz beyazının iris çevresindeki dağılımından tahmin
 edilir (`X-Retake-Redraw-Gaze`); yalnız rapor, seçimi değiştirmez. Revizyon r76.
 R69: motor yeniden çizdiği baş kutusunu (`X-Retake-Redraw-Box`) ve kutu dışında değişen

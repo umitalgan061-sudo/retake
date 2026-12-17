@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN
+    from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header
     from .finishing_search import finishing_variants, select_measured_finish
     from .photo_naturalness import face_tone_candidate, grain_match_candidate
     from .native_texture_finish import native_texture_candidate
@@ -64,7 +64,7 @@ try:
         input_matched_identity_met
     )
 except ImportError:
-    from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN
+    from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header
     from finishing_search import finishing_variants, select_measured_finish
     from photo_naturalness import face_tone_candidate, grain_match_candidate
     from native_texture_finish import native_texture_candidate
@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r89"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r97"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3064,12 +3064,21 @@ def process_swap(
         # R44: lids the swap lowered get the photo's own eye opening back,
         # verified like the mouth (identity floor, detail and visual gates).
         eye_status = "not-attempted"
+        eye_height = "v1;status=unmeasured:no-landmarks"
         if centroid and metadata.get("targetLandmarks"):
             try:
                 source = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
                 baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
+                # R97: report-only opening height (row count) beside the R44
+                # contrast check; it decides only with RETAKE_EYE_HEIGHT_TRIGGER=1.
+                try:
+                    eye_height = eye_height_header(
+                        source, baseline, metadata["targetLandmarks"], float(metadata["faceBounds"]["width"]))
+                except Exception as error:
+                    eye_height = f"v1;status=error:{type(error).__name__}"[:60]
                 pixels, eye_status, lowered = open_eye_candidate(
-                    source, baseline, metadata["targetLandmarks"], metadata["faceBounds"]["width"])
+                    source, baseline, metadata["targetLandmarks"], metadata["faceBounds"]["width"],
+                    height_trigger=os.environ.get("RETAKE_EYE_HEIGHT_TRIGGER") == "1")
                 if pixels is not None:
                     eye_before = eye_open_ratio(source, baseline, metadata["targetLandmarks"], lowered)
                     def eye_gain(path, _strength):
@@ -3341,6 +3350,7 @@ def process_swap(
             "X-Retake-PNG-Verification": "lossless-engine-roundtrip",
             "X-Retake-Mouth-Preservation": mouth_status,
             "X-Retake-Eye-Opening": eye_status,
+            "X-Retake-Eye-Height": eye_height[:120],
             "X-Retake-Skin-Tone": tone_status,
             "X-Retake-Grain-Match": grain_status,
             "X-Retake-Grain-Detail": format_grain_detail(grain_report, grain_seen),
@@ -4919,7 +4929,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Eye-Opening, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Skin-Tone, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "

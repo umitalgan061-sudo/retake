@@ -324,6 +324,28 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R97 — göz açıklığı yüksekliği: inmiş kapağı motor da görsün (yalnız rapor; Paket C/N)
+
+**Kanıt (17 Aralık, kullanıcının GPU raporları, motor r89):** scooter fotoğrafında tarayıcı
+nihai PNG'de göz açıklığını 0,32→0,19 ve 0,29→0,17 ölçtü ("iki göz de belirgin daha kapalı"),
+motorun R44 kontrolü ise `X-Retake-Eye-Opening: matched` dedi. Neden: R44 fotoğrafın göz
+çizgisi içindeki ortalama kontrasta bakıyor; inen kapağın koyu kirpik çizgisi bu alanı koyu
+piksellerle doldurunca kontrast %65'in üstünde kalıyor.
+
+**Yapılan:** `tools/fine_features.py` içinde `eye_opening_heights`: fotoğrafın göz çizgisindeki
+her satır, kapak teninden belirgin ayrışan piksel payı ≥%35 ise "açık" sayılır; sonucun bu
+satırlardan koruduğu pay raporlanır. Sentetik testte kapağın üst %60'ı kapandığında kontrast
+oranı 0,76 ("matched") kalırken yükseklik 0,52 ölçüldü; bulanıklık (σ 0,8), gürültü (σ 8),
+%30 karartma ve 2 px kaymada 0,91–1,00 arası kaldı. Motor `X-Retake-Eye-Height` başlığını
+gönderir (`v1;eye_r=0.52;eye_l=0.52;lowered=eye_r,eye_l` veya `status=unmeasured:…`); tanı
+raporu "Göz açıklığı yüksekliği" satırını ve kontrast ile ayrıştığını yazar.
+
+**Karar:** varsayılan değişmedi. `RETAKE_EYE_HEIGHT_TRIGGER=1` ile yalnız mevcut R44 onarımı
+(fotoğrafın göz içi, kimlik tabanı ve görsel kapılar) tetiklenebilir; bayrak varsayılan kapalı.
+
+**Ölçülmedi:** gerçek fotoğrafta motor ölçümü ile tarayıcı geometrisinin uyumu; bayrağın gerçek
+GPU işinde kaliteye etkisi. Revizyon r97, kabuk v94.
+
 ## R76 — bakış yönü: yeniden çizilen gözler fotoğraftaki yöne mi bakıyor? (yalnız rapor; Paket C/N)
 
 - **Kanıt (17 Aralık, gerçek GPU, motor r69):** koltuk fotoğrafında fotoğraftaki kişi yana bakıyor, teslim edilen

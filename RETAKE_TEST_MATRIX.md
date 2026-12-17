@@ -71,3 +71,5 @@ R89: eşleştirilmiş seed planı, model CRC, özel klasör sınırı, sahte HTT
 R90: geçici git snapshot testi (çalışma ağacı, untracked, listelenmemiş referanslar), Host/Origin/URL güvenliği. Gerçek tarayıcı/Windows ayrı açık.
 
 R91: gerçek sentetik PNG çözme, bozuk/kesik PNG, yanlış sahne geometrisi/sağlayıcı/deneme, farklı model/boyut eşleştirme reddi ve motor dış bölge raporu. Fiziksel GPU ve native tarayıcı PNG testi ayrı bekliyor.
+
+R92: native geometri makbuzu, geçersiz boyut/ölçü, motor kopyasının dışlanması, pekiştirme sonrası eski kanıtın taşınmaması (r92-native-geometry.test.js). Fiziksel tarayıcı/ArcFace ve JPEG/strength dönüşümü sonrası ölçüm ayrı açık.

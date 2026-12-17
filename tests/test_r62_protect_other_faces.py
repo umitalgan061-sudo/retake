@@ -140,7 +140,7 @@ class ServerWiringTest(unittest.TestCase):
         source = Path(server.__file__).read_text(encoding="utf-8")
         self.assertIn("X-Retake-Redraw-Protected-Faces", source.split("Access-Control-Expose-Headers")[1][:6000])
         self.assertEqual(server.REDRAW_EVIDENCE_HEADERS["X-Retake-Redraw-Protected-Faces"], "protected_faces")
-        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(6[2-9]|[7-9]\d)$")
+        self.assertRegex(server.QUALITY_PIPELINE_REVISION, r"^portrait-quality-20261216-r(6[2-9]|[7-9]\d|[1-9]\d{2,})$")
 
 
 if __name__ == "__main__":

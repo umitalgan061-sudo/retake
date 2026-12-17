@@ -41,12 +41,12 @@ test("R56 report carries both lines", () => {
 });
 
 test("R56 revision, exposed headers and shell", async () => {
-  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(5[6-9]|[6-9]\d)$/);
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(5[6-9]|[6-9]\d|[1-9]\d{2,})$/);
   const server = await readFile(new URL("../tools/facefusion_local_server.py", import.meta.url), "utf8");
-  assert.match(server, /QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r(5[6-9]|[6-9]\d)"/);
+  assert.match(server, /QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r(5[6-9]|[6-9]\d|[1-9]\d{2,})"/);
   assert.match(server, /X-Retake-Stage-Timing, X-Retake-Resources/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(6[3-9]|[7-9]\d)";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(6[3-9]|[7-9]\d|[1-9]\d{2,})";/);
 });
 
 

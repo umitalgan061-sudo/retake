@@ -19,7 +19,7 @@ test("R66 light line names the photo's light and how the face differs", () => {
 });
 
 test("R66 release pins its revision and shell cache", async () => {
-  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(6[6-9]|[7-9]\d)$/);
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(6[6-9]|[7-9]\d|[1-9]\d{2,})$/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(7[1-9]|[8-9]\d)";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(7[1-9]|[8-9]\d|[1-9]\d{2,})";/);
 });

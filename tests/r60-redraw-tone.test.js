@@ -22,7 +22,7 @@ test("R60 redraw tone line says the drift and whether the flag corrected it", ()
 });
 
 test("R60 release pins its revision and shell cache", async () => {
-  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(6\d|[7-9]\d)$/);
+  assert.match(EXPECTED_QUALITY_REVISION, /^portrait-quality-20261216-r(6\d|[7-9]\d|[1-9]\d{2,})$/);
   const sw = await readFile(new URL("../sw.js", import.meta.url), "utf8");
-  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(6[7-9]|[7-9]\d)";/);
+  assert.match(sw, /const SHELL_CACHE = "retake-shell-v(6[7-9]|[7-9]\d|[1-9]\d{2,})";/);
 });

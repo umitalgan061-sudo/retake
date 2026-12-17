@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r99";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r100";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v96";
+export const WEB_SHELL_VERSION = "retake-shell-v97";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -195,6 +195,8 @@ export function describeStepBudget(headers) {
   if (eyes) lines.push(eyes);
   const eyeHeight = describeEyeHeight(headers["x-retake-eye-height"], headers["x-retake-eye-opening"]);
   if (eyeHeight) lines.push(eyeHeight);
+  const toneDrift = describeToneDrift(headers["x-retake-tone-drift"]);
+  if (toneDrift) lines.push(toneDrift);
   const mouthAlignment = describeMouthAlignment(headers["x-retake-mouth-alignment"], headers["x-retake-mouth-preservation"]);
   if (mouthAlignment) lines.push(mouthAlignment);
   const eyewearRepair = describeEyewearRepair(headers["x-retake-redraw-eyewear-repair"] || headers["browser-redraw-eyewear-repair"]);
@@ -1418,6 +1420,39 @@ export function describePortraitEdit(status, provider, count) {
   const source = provider === "OpenAI" ? "OpenAI" : "Yerel";
   const refs = Number.isInteger(count) && count > 0 && count <= 4 ? ` · ${count} referans` : "";
   return `${source} portre adayı · ${labels[status]}${refs}`;
+}
+
+
+// R100: Lab a/b the face still needs to regain the photo's face-to-skin
+// relation, before and after the R31 tone step, and whether its partial cap
+// (×0.75, ±5) bit. Positive a: the face reads greener; positive b: bluer.
+export function describeToneDrift(value) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;")) return "";
+  if (/status=not-attempted/.test(text)) return "";
+  const status = /status=([a-z-]+)/.exec(text);
+  if (status) return "Ten ilişkisi farkı (motor ölçümü): ölçülemedi.";
+  const pair = key => {
+    const match = new RegExp("(?:^|;)" + key + "=([+-]\\d{1,3}\\.\\d),([+-]\\d{1,3}\\.\\d)(?:;|$)").exec(text);
+    return match ? [Number(match[1]), Number(match[2])] : null;
+  };
+  const before = pair("before");
+  if (!before) return "";
+  const after = pair("after");
+  const fmt = number => Math.abs(number).toFixed(1).replace(".", ",");
+  const axis = (index, positive, negative) => {
+    const value = before[index];
+    if (Math.abs(value) < 0.5 && (!after || Math.abs(after[index]) < 0.5)) return "";
+    const label = value >= 0 ? positive : negative;
+    const flipped = after && Math.abs(after[index]) >= 0.5 && Math.sign(after[index]) !== Math.sign(value);
+    return label + " " + fmt(value) + (after ? " → " + (flipped ? "ters yöne " : "") + fmt(after[index]) : "");
+  };
+  const parts = [axis(0, "yüz daha yeşil", "yüz daha kırmızı"), axis(1, "yüz daha mavi", "yüz daha sarı")].filter(Boolean);
+  if (!parts.length) return "Ten ilişkisi farkı (Lab, düzeltme öncesi → sonrası): belirgin fark yok.";
+  const cap = /(?:^|;)cap=hit(?:;|$)/.test(text) && /(?:^|;)mode=partial(?:;|$)/.test(text)
+    ? " Kısmi düzeltme sınırı (×0,75, en çok 5) farkın tamamını kapatmaya yetmedi."
+    : "";
+  return "Ten ilişkisi farkı (Lab, düzeltme öncesi → sonrası; yalnız ölçüm): " + parts.join("; ") + "." + cap;
 }
 
 

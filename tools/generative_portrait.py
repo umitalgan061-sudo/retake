@@ -1900,7 +1900,8 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
                 chosen = opened.convert("RGB")
             drift = tone_drift(scene_image, chosen, bounds)
             applied, after = False, None
-            if os.environ.get("RETAKE_REDRAW_TONE_MATCH") == "1" and eyewear_status != "accepted":
+            if ((request.get("calibrationVariant") == "tone" if request.get("calibrationVariant") is not None
+                 else os.environ.get("RETAKE_REDRAW_TONE_MATCH") == "1") and eyewear_status != "accepted"):
                 repair_status = "not-needed"
                 if drift is None:
                     repair_status = "unmeasured"

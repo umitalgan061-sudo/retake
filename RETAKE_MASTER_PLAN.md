@@ -160,3 +160,7 @@ Otomatik yayın öncesi GitHub yayın geçmişinden doğrulanmış Hosting stora
 ### R88 — semantik maskeden sınırlı piksel onarımı
 
 Yerel BiSeNet maskesi ters affine ile kırpım koordinatına taşınır. Açık gözlük kaldır tercihi ve `RETAKE_REDRAW_EYEWEAR_REPAIR=1` birlikte varsa, aynı işteki ikinci uygun adaydan ölçülü gözlük maskesine en fazla bir piksel aktarım önerisi. Donör uygun semantik sınıfta olmalı, hedef göz/kaş etiketine dokunulmaz, maskenin dışı ve diğer kişiler korunur. Yeniden tam ve seçili yüz kimliği, baş ölçeği, poz, semantik alan ve koyu çizgi kazanımı aranır; reddedilirse eski aday. Bu inpainting değildir, tüm gözlük sapı/gölge temizliği garantisi yok; gerçek ONNX/GPU A/B gerekli, varsayılan kapalı.
+
+### R89 — tek komutlu yerel kalibrasyon ilk çalışan kapsam
+
+Salt okunur ön kontrol, özel vaka manifesti, eşleştirilmiş ve açıkça etkinleştirilen localhost motoru, aynı seed ile baseline/ton/semantik/gözlük varyantı, gerçek iş API ve sayısal JSONL. Normal kullanıcı varsayılanı değişmez. Kurulu CRC ve yerel FLUX readiness doğrulanır, arşivlenmiş nihai PNG ve diğer deney profilleri henüz yok. Fiziksel A/B bekliyor.

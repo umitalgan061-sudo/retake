@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r88"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r89"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -892,6 +892,14 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
     instruction = metadata.get("instruction", "")
     if not isinstance(instruction, str) or len(instruction) > 2 * generative.MAX_INSTRUCTION:
         raise ValueError("Ek istek metni geçersiz.")
+    calibration_variant = metadata.get("calibrationVariant")
+    if calibration_variant is not None:
+        try:
+            from .calibration_lab import valid_variant
+        except ImportError:
+            from calibration_lab import valid_variant
+        if provider != "local" or not valid_variant(calibration_variant):
+            raise ValueError("Yerel kalibrasyon varyantı geçersiz.")
     eyewear_remove = metadata.get("eyewearRemove", False)
     if type(eyewear_remove) is not bool or (eyewear_remove and provider != "local"):
         raise ValueError("Gözlük onarımı tercihi yalnızca yerel sağlayıcıda true/false olabilir.")
@@ -915,7 +923,7 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
     return {"target": targets[0], "references": references, "generative_references": sources,
             "provider": provider, "candidates": candidates, "imageSize": size,
             "instruction": generative.clean_instruction(instruction), "faceBounds": face, "targetSize": target_size,
-            "attempt": attempt, "eyewearRemove": eyewear_remove,
+            "attempt": attempt, "eyewearRemove": eyewear_remove, "calibrationVariant": calibration_variant,
             # R62: other people's faces (browser detections); invalid entries are dropped, never raised.
             "protectFaces": generative.clean_face_boxes(metadata.get("protectFaces"), target_size["width"],
                                                         target_size["height"])}
@@ -4530,9 +4538,11 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
             return score_identity(facefusion_dir, centroid, paths)
 
         semantic_options = {}
+        variant = request.get("calibrationVariant")
         repair_eyewear = (config.provider == "local" and request.get("eyewearRemove") is True
-                          and os.environ.get("RETAKE_REDRAW_EYEWEAR_REPAIR") == "1")
-        if config.provider == "local" and (repair_eyewear or os.environ.get("RETAKE_REDRAW_SEMANTIC_PARSE") == "1"):
+                          and (variant == "eyewear" if variant is not None else os.environ.get("RETAKE_REDRAW_EYEWEAR_REPAIR") == "1"))
+        semantic_enabled = variant in ("semantic", "eyewear") if variant is not None else os.environ.get("RETAKE_REDRAW_SEMANTIC_PARSE") == "1"
+        if config.provider == "local" and (repair_eyewear or semantic_enabled):
             # Lazy: load only after FLUX releases its worker and face geometry exists.
             try:
                 from .semantic_head_parser import make_parser, coverage
@@ -4552,6 +4562,8 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
                 score=measure, progress=progress, release_gpu=release_identity_scorer,
                 measure_faces=measure_redraw_faces, **semantic_options)
         headers = dict(outcome.headers)
+        if variant is not None:
+            headers["X-Retake-Calibration-Variant"] = variant
         headers["X-Retake-Identity-Sufficient"] = (
             "unknown" if identity_sufficiency(headers) is None else "yes" if is_identity_sufficient(headers) else "no")
         headers["X-Retake-Quality-Revision"] = QUALITY_PIPELINE_REVISION
@@ -4566,7 +4578,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         job["stage"] = "Yeniden üretim · en yakın aday seçildi"
         terminal_status = "done"
         store = getattr(server, "result_store", None)
-        if store is not None and not store.save(job):
+        if variant is None and store is not None and not store.save(job):
             print("[Retake] Yeniden üretim sonucu yerel olarak saklanamadı; bellek sonucu korunuyor.", flush=True)
     except generative.GenerativeError as error:
         remember_redraw_evidence(server, error.kind, getattr(error, "headers", None) or {})
@@ -5057,6 +5069,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "caches": True,
             "background_mode": os.environ.get('RETAKE_BACKGROUND') == '1',
             "busy": INFERENCE_LOCK.locked(),
+            "local_calibration": os.environ.get("RETAKE_LOCAL_CALIBRATION") == "1",
             "cleanup_after_job": True,
             "last_job_cleanup": getattr(self.server, 'last_job_cleanup', None),
             "job_result_ttl_seconds": JOB_RESULT_TTL_SECONDS,
@@ -5200,6 +5213,21 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 self._send_json(415, {"ok": False, "error": "multipart/form-data gerekli."})
                 return
             request = parse_generative_multipart(content_type, self.rfile.read(content_length))
+            variant = request.get("calibrationVariant")
+            if variant is not None:
+                # Explicit local-only lab, not a remotely accessible experimental switch.
+                if (os.environ.get("RETAKE_LOCAL_CALIBRATION") != "1" or not self._is_loopback_host()
+                        or self.headers.get("Origin") not in ("http://127.0.0.1:4173","http://localhost:4173")
+                        or not self.server.pairing_token or self.client_address[0] not in ("127.0.0.1","::1")):
+                    self._send_json(403, {"ok":False,"error":"Yerel kalibrasyon etkin değil."})
+                    return
+                try:
+                    from .calibration_lab import model_integrity
+                except ImportError:
+                    from calibration_lab import model_integrity
+                if not all(v == "verified" for v in model_integrity(self.facefusion_dir,variant in ("semantic","eyewear")).values()):
+                    self._send_json(409, {"ok":False,"error":"Yerel model bütünlüğü doğrulanmadı."})
+                    return
             if generative.provider_config(request["provider"]) is None:
                 self._send_json(503, {"ok": False, "error": (
                     "Bu bilgisayarda yerel FLUX.2 Klein kurulu değil (tools\\setup_retake_flux2.ps1)."

@@ -668,7 +668,99 @@ def eye_open_ratio(target: np.ndarray, image: np.ndarray, landmarks: Any, eyes) 
     return float(np.mean(ratios)) if ratios else None
 
 
-def open_eye_candidate(target, result, landmarks, face_width):
+# R97: eye opening height. The R44 contrast check reads a lowered lid as
+# "matched" when the lashes of the lowered lid fill the photo's opening with
+# dark pixels (17 Dec scooter photo: the browser re-measured lid openness
+# 0.32→0.19 and 0.29→0.17 while the engine reported "matched"). Here every
+# row of the photo's opening outline is counted as open when enough of it
+# differs from the lid skin; the result keeps a share of the photo's open
+# rows. Measured on the photo's mesh, so a shifted eye also reads lower: a
+# shadow signal only unless the operator enables the trigger flag.
+EYE_HEIGHT_LOWERED = 0.70   # result keeps ≤70 % of the photo's open rows
+EYE_HEIGHT_ROW_SHARE = 0.35 # share of a row's pixels that must differ from lid skin
+EYE_HEIGHT_MIN_ROWS = 4
+
+
+def _open_rows(image: np.ndarray, binary: np.ndarray, ring: np.ndarray, box, threshold: float) -> int:
+    luma = _luma(image[:, :, :3].astype(np.float32))
+    skin = float(np.median(luma[ring]))
+    x, y, w, h = box
+    rows = 0
+    for row in range(y, y + h):
+        inside = binary[row, x:x + w]
+        if int(inside.sum()) < 2:
+            continue
+        values = np.abs(luma[row, x:x + w][inside] - skin)
+        if float((values > threshold).mean()) >= EYE_HEIGHT_ROW_SHARE:
+            rows += 1
+    return rows
+
+
+def eye_opening_heights(target: np.ndarray, image: np.ndarray, landmarks: Any) -> dict[str, Any] | None:
+    """{eye: ratio | status}: share of the photo's open rows `image` keeps open."""
+    if (target is None or image is None or target.ndim != 3 or image.ndim != 3
+            or target.shape[:2] != image.shape[:2]):
+        return None
+    points = valid_mesh(landmarks, target.shape[:2])
+    if points is None:
+        return None
+    heights: dict[str, Any] = {}
+    for eye in ("eye_r", "eye_l"):
+        if _eye_openness(points, eye) < MIN_EYE_OPENNESS:
+            heights[eye] = "closed-in-photo"
+            continue
+        masks = _eye_masks(points, eye, target.shape[:2])
+        contrast = eye_contrast(target, points, eye)
+        if masks is None or contrast is None:
+            heights[eye] = "too-small"
+            continue
+        if contrast < EYE_MIN_CONTRAST:
+            heights[eye] = "closed-in-photo"
+            continue
+        _, binary, ring, box = masks
+        threshold = max(8.0, 0.5 * contrast)
+        before = _open_rows(target, binary, ring, box, threshold)
+        if before < EYE_HEIGHT_MIN_ROWS:
+            heights[eye] = "too-small"
+            continue
+        after = _open_rows(image, binary, ring, box, threshold)
+        heights[eye] = round(min(1.5, after / before), 2)
+    return heights
+
+
+def visible_result(target: np.ndarray, result: np.ndarray) -> np.ndarray | None:
+    """The delivered pixels: the swap over the photo through its matte."""
+    if (target is None or result is None or target.ndim != 3 or result.ndim != 3
+            or target.shape[:2] != result.shape[:2]):
+        return None
+    if result.shape[2] != 4:
+        return result[:, :, :3].copy()
+    matte = result[:, :, 3:4] > 0
+    return np.where(matte, result[:, :, :3], target[:, :, :3]).astype(np.uint8)
+
+
+def _height_lowered(target, visible, landmarks, eye) -> bool:
+    heights = eye_opening_heights(target, visible.astype(np.uint8), landmarks) or {}
+    value = heights.get(eye)
+    return isinstance(value, float) and value <= EYE_HEIGHT_LOWERED
+
+
+def eye_height_header(target, result, landmarks, face_width) -> str:
+    """Report-only X-Retake-Eye-Height value (R97)."""
+    if not math.isfinite(face_width) or face_width < 48:
+        return "v1;status=unmeasured:small-face"
+    visible = visible_result(target, result)
+    heights = eye_opening_heights(target, visible, landmarks) if visible is not None else None
+    if heights is None:
+        return "v1;status=unmeasured:no-mesh"
+    parts = [f"{eye}={value:.2f}" if isinstance(value, float) else f"{eye}={value}"
+             for eye, value in heights.items()]
+    lowered = [eye for eye, value in heights.items()
+               if isinstance(value, float) and value <= EYE_HEIGHT_LOWERED]
+    return "v1;" + ";".join(parts) + (";lowered=" + ",".join(lowered) if lowered else "")
+
+
+def open_eye_candidate(target, result, landmarks, face_width, height_trigger=False):
     """(candidate | None, status, eyes): restore lids the swap lowered."""
     if (target is None or result is None or target.ndim != 3 or result.ndim != 3
             or target.shape[:2] != result.shape[:2] or result.shape[2] != 4
@@ -696,7 +788,8 @@ def open_eye_candidate(target, result, landmarks, face_width):
         if before < EYE_MIN_CONTRAST:
             statuses.append("closed-in-photo")
             continue
-        if after >= EYE_CLOSURE_RATIO * before:
+        if after >= EYE_CLOSURE_RATIO * before and not (
+                height_trigger and _height_lowered(target, visible, landmarks, eye)):
             statuses.append("matched")
             continue
         interior, _, _, box = masks

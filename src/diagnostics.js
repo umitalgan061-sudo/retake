@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r89";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r97";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v93";
+export const WEB_SHELL_VERSION = "retake-shell-v94";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -193,6 +193,8 @@ export function describeStepBudget(headers) {
     "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
   }[headers["x-retake-eye-opening"]];
   if (eyes) lines.push(eyes);
+  const eyeHeight = describeEyeHeight(headers["x-retake-eye-height"], headers["x-retake-eye-opening"]);
+  if (eyeHeight) lines.push(eyeHeight);
   const eyewearRepair = describeEyewearRepair(headers["x-retake-redraw-eyewear-repair"] || headers["browser-redraw-eyewear-repair"]);
   if (eyewearRepair) lines.push(eyewearRepair);
   const semantic = describeSemanticCoverage(headers["x-retake-redraw-semantic"] || headers["browser-redraw-semantic"]);
@@ -1412,4 +1414,33 @@ export function describePortraitEdit(status, provider, count) {
   const source = provider === "OpenAI" ? "OpenAI" : "Yerel";
   const refs = Number.isInteger(count) && count > 0 && count <= 4 ? ` · ${count} referans` : "";
   return `${source} portre adayı · ${labels[status]}${refs}`;
+}
+
+
+// R97: opening height inside the photo's own eye outline (row count), shown
+// beside the R44 contrast status. Report only; the engine decides with it
+// only when its operator flag is on.
+export function describeEyeHeight(value, contrastStatus) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;")) return "";
+  const status = /status=([a-z-]+)(?::([a-z-]+))?/.exec(text);
+  if (status) return "Göz açıklığı yüksekliği (motor ölçümü): ölçülemedi" + (status[2] ? " (" + status[2] + ")" : "") + ".";
+  const labels = { eye_r: "sağ göz", eye_l: "sol göz" };
+  const states = { "closed-in-photo": "fotoğrafta kapalı/dar", "too-small": "ölçülemeyecek kadar küçük" };
+  const parts = [];
+  let lowered = 0;
+  for (const [eye, label] of Object.entries(labels)) {
+    const match = new RegExp("(?:^|;)" + eye + "=([a-z-]+|[0-9.]+)(?:;|$)").exec(text);
+    if (!match) continue;
+    const number = Number(match[1]);
+    if (Number.isFinite(number) && /^[0-9.]+$/.test(match[1])) {
+      if (number <= 0.7) lowered += 1;
+      parts.push(label + " %" + Math.round(number * 100) + (number <= 0.7 ? " (kapak inmiş görünüyor)" : ""));
+    } else if (states[match[1]]) parts.push(label + " " + states[match[1]]);
+  }
+  if (!parts.length) return "";
+  const contrast = contrastStatus === "matched" && lowered
+    ? " Kontrast kontrolü \"eşleşti\" dedi; iki ölçüm ayrışıyor, düzeltme bu yüzden denenmedi."
+    : "";
+  return "Göz açıklığı yüksekliği (fotoğrafın göz çizgisi içinde açık kalan satır payı; yalnız rapor, seçimi değiştirmez): " + parts.join(", ") + "." + contrast;
 }

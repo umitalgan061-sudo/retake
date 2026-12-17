@@ -174,3 +174,7 @@ Motor PNG'sini gerçekten doğrula ve çöz; yerel sağlayıcı, model, deneme v
 
 ### R92 — tarayıcı nihai PNG geometrisi
 R79/R81 koruma kapısından geçen gerçek native PNG üzerinde seçili yüz bölgesi tekrar FaceLandmarker ile ölçülür; çözünürlük ve baş ölçeği ayrı aday kanıtı olur. Karar ve kimlik skoru değiştirilmez. Motor ArcFace skoru nihai PNG kimliği değildir; JPEG dönüşümü ve sonraki pekiştirme bu kanıtı taşımaz. Gerçek tarayıcı/GPU ve nihai ArcFace açık.
+
+### R97 — göz açıklığı yüksekliği (yalnız rapor)
+R44 kontrast kontrolü, inmiş kapağın koyu kirpikleri fotoğrafın göz çizgisini doldurduğunda "matched" diyordu (17 Aralık scooter: tarayıcı 0,32→0,19 ve 0,29→0,17 ölçtü, motor "matched"). Fotoğrafın göz çizgisi içinde kapak teninden belirgin ayrışan satır sayısı fotoğraf ile sonuç arasında karşılaştırılır; `X-Retake-Eye-Height` raporlanır. Karar yalnız `RETAKE_EYE_HEIGHT_TRIGGER=1` ile mevcut doğrulanmış R44 onarımını tetikler, varsayılan kapalı. Gerçek fotoğrafta ölçüm ve tarayıcı geometrisiyle uyum açık.
+

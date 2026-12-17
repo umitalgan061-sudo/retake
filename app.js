@@ -2857,7 +2857,8 @@ async function runGenerativeEdit(options = {}) {
     const protectFaces = targetSnapshot.faces.map((face, index) => (index === faceIndex ? null
       : generativeFaceBounds(face, natural.width, natural.height, scene.scale))).filter(Boolean).slice(0, 8);
     form.append("metadata", JSON.stringify({
-      consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt, eyewearRemove: !state.engine.remote && accessories.eyewear === "remove" } : {}),
+      ...(local ? { eyewearRemove: !state.engine.remote && accessories.eyewear === "remove" } : {}),
+      consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt } : {}),
       protectFaces,
       targetSize: { width: scene.width, height: scene.height }
     }));

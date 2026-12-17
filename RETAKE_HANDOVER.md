@@ -121,3 +121,6 @@ geçmiş en yeni ara commit'i kurar ve meşgul motoru 15 dakikaya kadar bekler (
 ### R81 — doğrulanmış native teslim ve aday kanıtı
 
 R78–R80 ana dala alındı (PR #209–211). R81: replace modunda nihai PNG kanıtı başarısız/ölçülemeyen adayın motor kopyası normal sonuç olarak verilmez. Baş kapısından geçen doğrulanmış diğer adaylar değerlendirilir; hiçbiri geçmezse önceki sonuç korunur. Compare modu açıkça motor kopyası ve doğrulanmış native karşılaştırmayı ayırır. Ölçüm, yeniden çözülmüş RGBA ile sınırlıdır; motorun kalite revizyonu r77, web kabuğu v84. Yeni model veya kalibre edilmemiş kalite eşiği yok. Gerçek tarayıcı ve GPU A/B bekliyor.
+
+### R92 devir güncellemesi
+R91 #223 merge 5e1e9e7, PR CI 50022958520 başarılı. R92 aday web v92/motor r89; gerçek native PNG üzerinde geometri ölçümü, motor kimliği ayrı. JPEG ya da sonradan pekiştirilmiş fotoğraf için eski native kanıtı kullanma. Sıradaki P0: gerçek nihai ArcFace, yerel kalibrasyon profilleri ve fiziksel test. Firebase kota engeli, ücretsiz kal; otomatik silme yok.

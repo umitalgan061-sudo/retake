@@ -76,6 +76,9 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R99: gerçekçilik süreci rapor vermeden kapanırsa nedeni çıkış kodu/stderr'den sınıflanır ve çökme
+anındaki RAM doluluğuyla `X-Retake-Realism-Crash` olarak raporlanır; tek çökmeden sonra yeniden deneme
+`RETAKE_REALISM_CRASH_RETRY=1` varsayılan kapalı. Revizyon r99, kabuk v96.
 R98: ağız onarımının "konum doğrulanamadı" kararı ağız kapanmasından kaynaklanabiliyordu;
 üst dudak bandı kayması ve korunan ağız içi kontrastı `X-Retake-Mouth-Alignment` ile
 raporlanır; karar bayrağı `RETAKE_MOUTH_ANCHOR_ALIGN=1` varsayılan kapalı. Revizyon r98, kabuk v95.

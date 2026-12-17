@@ -2830,16 +2830,16 @@ async function runGenerativeEdit(options = {}) {
     const faceBounds = generativeFaceBounds(targetSnapshot.faces[faceIndex], natural.width, natural.height, scene.scale);
     if (!faceBounds) throw new Error("Seçilen yüzün konumu ölçülemedi.");
     const readyReferences = state.references.filter((reference) => reference.status === "ready" && reference.image && reference.blob);
-    const chosen = chooseGenerativeReferences(inputs.poseDistances, inputs.referenceWeights,
+    const chosenReferences = chooseGenerativeReferences(inputs.poseDistances, inputs.referenceWeights,
       local ? MAX_LOCAL_REFERENCES : MAX_GENERATIVE_REFERENCES, inputs.exactReferenceIndex)
       .filter((index) => local ? inputs.referenceBlobs[index] instanceof Blob : readyReferences[index]?.image?.naturalWidth > 0);
-    if (chosen.length < MIN_GENERATIVE_REFERENCES) throw new Error("Yeniden üretim için yeterli referans fotoğrafı yok.");
+    if (chosenReferences.length < MIN_GENERATIVE_REFERENCES) throw new Error("Yeniden üretim için yeterli referans fotoğrafı yok.");
     const form = new FormData();
     form.append("target", await drawToJpeg(targetSnapshot.image, scene.width, scene.height), "retake-scene.jpg");
     inputs.referenceBlobs.forEach((blob, index) => {
       form.append("reference", blob, `retake-reference-${String(index + 1).padStart(2, "0")}.png`);
     });
-    for (const [order, index] of chosen.entries()) {
+    for (const [order, index] of chosenReferences.entries()) {
       if (local) {
         // The aligned head crops of the identity profile: the local model sees faces, not full scenes.
         form.append("generative_reference", inputs.referenceBlobs[index], `retake-source-${order + 1}.png`);

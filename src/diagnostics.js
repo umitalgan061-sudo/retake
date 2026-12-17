@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r97";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r98";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v94";
+export const WEB_SHELL_VERSION = "retake-shell-v95";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -195,6 +195,8 @@ export function describeStepBudget(headers) {
   if (eyes) lines.push(eyes);
   const eyeHeight = describeEyeHeight(headers["x-retake-eye-height"], headers["x-retake-eye-opening"]);
   if (eyeHeight) lines.push(eyeHeight);
+  const mouthAlignment = describeMouthAlignment(headers["x-retake-mouth-alignment"], headers["x-retake-mouth-preservation"]);
+  if (mouthAlignment) lines.push(mouthAlignment);
   const eyewearRepair = describeEyewearRepair(headers["x-retake-redraw-eyewear-repair"] || headers["browser-redraw-eyewear-repair"]);
   if (eyewearRepair) lines.push(eyewearRepair);
   const semantic = describeSemanticCoverage(headers["x-retake-redraw-semantic"] || headers["browser-redraw-semantic"]);
@@ -1414,6 +1416,42 @@ export function describePortraitEdit(status, provider, count) {
   const source = provider === "OpenAI" ? "OpenAI" : "Yerel";
   const refs = Number.isInteger(count) && count > 0 && count <= 4 ? ` · ${count} referans` : "";
   return `${source} portre adayı · ${labels[status]}${refs}`;
+}
+
+
+// R98: the R27 mouth gate correlates the mouth patch, opening included, so a
+// swap that closed the mouth reads as misplaced. The engine also measures the
+// upper lip band (which does not move with the jaw) and the share of the
+// photo's inner-mouth contrast the result keeps. Report only by default.
+export function describeMouthAlignment(value, preservation) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;")) return "";
+  if (text.includes("status=closed-in-photo")) return "";
+  const status = /status=([a-z-]+)(?::([A-Za-z-]+))?/.exec(text);
+  if (status) return "Ağız açıklığı (motor ölçümü): ölçülemedi" + (status[2] ? " (" + status[2] + ")" : "") + ".";
+  const read = (key) => {
+    const match = new RegExp("(?:^|;)" + key + "=([a-z]+|[0-9.]+)(?:;|$)").exec(text);
+    return match ? match[1] : null;
+  };
+  const full = Number(read("full"));
+  const anchorText = read("anchor");
+  const anchor = Number(anchorText);
+  const keepText = read("keep");
+  const keep = Number(keepText);
+  const parts = [];
+  if (keepText && /^[0-9.]+$/.test(keepText)) {
+    parts.push("fotoğraftaki ağız içi kontrastının %" + Math.round(keep * 100) + "'i korundu" + (keep <= 0.6 ? " (ağız kapanmış görünüyor)" : ""));
+  } else parts.push("korunan ağız içi ölçülemedi");
+  const offset = [];
+  if (Number.isFinite(full)) offset.push("ağız bölgesi kayması " + full.toFixed(1) + " px");
+  if (anchorText && /^[0-9.]+$/.test(anchorText)) offset.push("üst dudak bandı kayması " + anchor.toFixed(1) + " px");
+  else if (anchorText === "weak") offset.push("üst dudak bandı zayıf eşleşti");
+  if (offset.length) parts.push(offset.join(", "));
+  let note = "";
+  if (preservation === "alignment-uncertain" && anchorText && /^[0-9.]+$/.test(anchorText) && anchor <= 2.5) {
+    note = " Onarım \"konum doğrulanamadı\" diye atlandı, ama üst dudak bandı hizalı; kayma büyük olasılıkla ağzın kapanmasından geliyor.";
+  }
+  return "Ağız açıklığı (yalnız rapor, seçimi değiştirmez): " + parts.join("; ") + "." + note;
 }
 
 

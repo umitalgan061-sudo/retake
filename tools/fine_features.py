@@ -313,7 +313,103 @@ def correct_sclera(target: np.ndarray, result: np.ndarray, points: np.ndarray, e
     return output, "corrected"
 
 
-def open_mouth_candidate(target, result, landmarks, face_width):
+MOUTH_MAX_SHIFT = 2.5
+
+
+def _phase(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float] | None:
+    if a.shape[0] < 8 or a.shape[1] < 16:
+        return None
+    a = np.ascontiguousarray(a, np.float32)
+    b = np.ascontiguousarray(b, np.float32)
+    window = cv2.createHanningWindow((a.shape[1], a.shape[0]), cv2.CV_32F)
+    try:
+        (dx, dy), response = cv2.phaseCorrelate(a - a.mean(), b - b.mean(), window)
+    except cv2.error:
+        return None
+    if not (math.isfinite(dx) and math.isfinite(dy) and math.isfinite(response)):
+        return None
+    return float(dx), float(dy), float(response)
+
+
+def mouth_anchor_shift(target_luma: np.ndarray, visible_luma: np.ndarray, points: np.ndarray,
+                       face_width: float) -> tuple[float, float, float] | None:
+    """Shift of the upper lip band (nose base down to the inner upper lip).
+
+    The mouth patch the R27 gate correlates contains the opening itself, so a
+    swap that closed the mouth reads as misaligned exactly when the opening
+    changed most. The band between the nose base and the inner upper lip does
+    not move when the jaw closes, so it measures placement on its own.
+    """
+    height, width = target_luma.shape
+    left, right = sorted((float(points[78][0]), float(points[308][0])))
+    pad = max(8.0, .25 * (right - left))
+    x0, x1 = int(max(0, left - pad)), int(min(width, right + pad))
+    y0 = int(max(0, float(points[2][1]) - .04 * face_width))
+    y1 = int(min(height, float(points[13][1]) - 1))
+    if x1 - x0 < 16 or y1 - y0 < 8:
+        return None
+    return _phase(target_luma[y0:y1, x0:x1], visible_luma[y0:y1, x0:x1])
+
+
+def mouth_opening_keep(target: np.ndarray, visible: np.ndarray, points: np.ndarray) -> float | None:
+    """Share (≤1.5) of the photo's inner-mouth contrast the result keeps."""
+    outline = points[list(FEATURES["mouth_inner"])]
+    polygon = np.rint(outline * 16).astype(np.int32)
+    mask = np.zeros(target.shape[:2], np.uint8)
+    cv2.fillPoly(mask, [polygon], 255, lineType=cv2.LINE_8, shift=4)
+    inner = mask > 0
+    if int(inner.sum()) < 12:
+        return None
+    _, _, w, _ = cv2.boundingRect(outline)
+    ring = (cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=max(2, w // 12)) > 0) & ~inner
+    if int(ring.sum()) < 12:
+        return None
+    def contrast(image):
+        luma = _luma(image[:, :, :3].astype(np.float32))
+        return float(np.abs(luma[inner] - np.median(luma[ring])).mean())
+    before = contrast(target)
+    if before < 8:
+        return None
+    return round(min(1.5, contrast(visible) / before), 2)
+
+
+def mouth_alignment_header(target, result, landmarks, face_width) -> str:
+    """R98 report: R27 patch shift, upper-lip anchor shift and opening kept."""
+    try:
+        from .retake_detail import mouth_is_open
+    except ImportError:
+        from retake_detail import mouth_is_open
+    if (target is None or result is None or target.ndim != 3 or result.ndim != 3
+            or target.shape[:2] != result.shape[:2] or result.shape[2] != 4):
+        return "v1;status=unmeasured:size"
+    if not math.isfinite(face_width) or face_width < 48:
+        return "v1;status=unmeasured:small-face"
+    points = valid_mesh(landmarks, target.shape[:2])
+    if points is None:
+        return "v1;status=unmeasured:no-mesh"
+    if not mouth_is_open(points):
+        return "v1;status=closed-in-photo"
+    source = target[:, :, :3].astype(np.float32)
+    visible = visible_result(target, result).astype(np.float32)
+    source_luma, visible_luma = _luma(source), _luma(visible)
+    outline = points[list(FEATURES["mouth_inner"])]
+    x, y, w, h = cv2.boundingRect(outline)
+    parts = []
+    full = estimate_shift(source_luma, visible_luma, (x, y, w, h), .08 * face_width)
+    parts.append(f"full={math.hypot(*full):.1f}")
+    anchor = mouth_anchor_shift(source_luma, visible_luma, points, face_width)
+    if anchor is None:
+        parts.append("anchor=unmeasured")
+    elif anchor[2] < MIN_SHIFT_RESPONSE:
+        parts.append("anchor=weak")
+    else:
+        parts.append(f"anchor={math.hypot(anchor[0], anchor[1]):.1f}")
+    keep = mouth_opening_keep(target, visible.astype(np.uint8), points)
+    parts.append("keep=unmeasured" if keep is None else f"keep={keep:.2f}")
+    return "v1;" + ";".join(parts)
+
+
+def open_mouth_candidate(target, result, landmarks, face_width, anchor_align=False):
     """Preserve the native mouth opening within the existing swap matte."""
     try:
         from .retake_detail import mouth_is_open
@@ -345,8 +441,15 @@ def open_mouth_candidate(target, result, landmarks, face_width):
     matte = patch[:, :, 3].astype(np.float32) / 255
     visible = np.where(matte[:, :, None] > 0, colour, source)
     dx, dy = estimate_shift(_luma(source), _luma(visible), (x-x0, y-y0, w, h), .08*face_width)
-    if math.hypot(dx, dy) > 2.5:
-        return None, "alignment-uncertain"
+    if math.hypot(dx, dy) > MOUTH_MAX_SHIFT:
+        anchor = None
+        if anchor_align:
+            full_visible = visible_result(target, result).astype(np.float32)
+            anchor = mouth_anchor_shift(_luma(target[:, :, :3].astype(np.float32)),
+                                        _luma(full_visible), points, face_width)
+        if anchor is None or anchor[2] < MIN_SHIFT_RESPONSE \
+                or math.hypot(anchor[0], anchor[1]) > MOUTH_MAX_SHIFT:
+            return None, "alignment-uncertain"
 
     polygon = np.rint((outline - (x0, y0)) * 16).astype(np.int32)
     mask = np.zeros(matte.shape, np.uint8)

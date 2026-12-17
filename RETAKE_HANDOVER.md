@@ -76,6 +76,9 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R98: ağız onarımının "konum doğrulanamadı" kararı ağız kapanmasından kaynaklanabiliyordu;
+üst dudak bandı kayması ve korunan ağız içi kontrastı `X-Retake-Mouth-Alignment` ile
+raporlanır; karar bayrağı `RETAKE_MOUTH_ANCHOR_ALIGN=1` varsayılan kapalı. Revizyon r98, kabuk v95.
 R97: göz kapağı inmesi R44 kontrastına ek olarak fotoğrafın göz çizgisi içinde açık kalan
 satır payıyla da ölçülür (`X-Retake-Eye-Height`); yalnız rapor, karar bayrağı
 `RETAKE_EYE_HEIGHT_TRIGGER=1` varsayılan kapalı. Revizyon r97, kabuk v94.

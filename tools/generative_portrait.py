@@ -1012,6 +1012,77 @@ def checked_tone_repair(scene, candidate, bounds, drift, head_box, others, *,
     return (full_path.read_bytes(), measured[0], answer[0][0], answer[1][0], points, after, scales[0]), "accepted"
 
 
+# R88: bounded, transactional repair using an already generated donor.
+def checked_eyewear_repair(candidate, donor, bounds, head_box, others, *,
+                           centroid, old_score, old_crop_score, source_box, crop,
+                           target_points, target_box, donor_points, donor_box,
+                           score, measure_faces, parser, temp_dir):
+    import numpy as np
+    from PIL import ImageChops
+    try:
+        from .semantic_head_parser import donor_glasses_patch, coverage
+    except ImportError:
+        from semantic_head_parser import donor_glasses_patch, coverage
+    def valid_score(v):
+        return type(v) in (int,float) and math.isfinite(v) and -1<=v<=1
+    if not valid_score(old_score) or not valid_score(old_crop_score):
+        return None,"unmeasured"
+    old_pose=pose_features(target_points,target_box)
+    donor_pose=pose_features(donor_points,donor_box)
+    limits={"yaw":.035,"roll":3.0,"mouth":.035,"height":.035}
+    if old_pose is None or donor_pose is None or any(abs(old_pose[k]-donor_pose[k])>v for k,v in limits.items()):
+        return None,"pose"
+    before_crop=candidate.crop(crop)
+    donor_crop=donor.crop(crop)
+    before=parser(before_crop,target_points)
+    other=parser(donor_crop,donor_points)
+    if before is None or other is None:
+        return None,"unmeasured"
+    proposal=donor_glasses_patch(before_crop,donor_crop,before,other)
+    if proposal is None:
+        return None,"mask"
+    patched,mask=proposal
+    fixed=candidate.copy()
+    fixed.paste(patched,crop[:2])
+    if outside_change(candidate,fixed,head_box)!=(0,0):
+        return None,"protected"
+    for person in others:
+        x,y,w,h=(person[k] for k in ("x","y","width","height"))
+        box=(max(0,math.floor(x)),max(0,math.floor(y)),min(candidate.width,math.ceil(x+w)),min(candidate.height,math.ceil(y+h)))
+        if ImageChops.difference(candidate.crop(box),fixed.crop(box)).getbbox() is not None:
+            return None,"protected"
+    full_path=temp_dir/"eyewear-repair-proposal.png"
+    crop_path=temp_dir/"eyewear-repair-face.png"
+    fixed.save(full_path,"PNG")
+    patched.save(crop_path,"PNG")
+    measured=list(score(centroid,[full_path]))
+    answer=measure_faces(centroid,[crop_path])
+    if (len(measured)!=1 or not valid_score(measured[0]) or not answer or len(answer)!=3 or
+            any(len(row)!=1 for row in answer) or not valid_score(answer[0][0]) or answer[2][0] is None):
+        return None,"unmeasured"
+    status,scales=head_scales(source_box,list(answer[1]),bounds,crop)
+    allowed,_=head_gate(status,scales)
+    if status!="measured" or not allowed:
+        return None,"geometry"
+    if measured[0]<old_score or answer[0][0]<old_crop_score:
+        return None,"identity"
+    new_pose=pose_features(answer[2][0],answer[1][0])
+    if new_pose is None or any(abs(old_pose[k]-new_pose[k])>v for k,v in limits.items()):
+        return None,"pose"
+    after=parser(patched,answer[2][0])
+    b,a=coverage(before),coverage(after)
+    if b is None or a is None or b[1]<=0 or not (.9<=a[0]/b[0]<=1.1):
+        return None,"unmeasured"
+    # Two independent signals, neither is proof of absence. Require both.
+    if a[1]/a[0] >= .8*b[1]/b[0]:
+        return None,"semantic"
+    old_dark=periocular_dark_lines(candidate,target_points,target_box,crop[:2])
+    new_dark=periocular_dark_lines(fixed,answer[2][0],answer[1][0],crop[:2])
+    if old_dark is None or new_dark is None or sum(new_dark)>=sum(old_dark):
+        return None,"dark-lines"
+    return (full_path.read_bytes(),measured[0],answer[0][0],answer[1][0],answer[2][0],scales[0]),"accepted"
+
+
 # --- R68: face proportions against the photo (report only) ------------------
 
 PROPORTION_NOTE = 0.08   # aspect change worth naming (8%)
@@ -1633,7 +1704,8 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
                         release_gpu: Callable[[], None] = lambda: None,
                         workers: int = 3,
                         measure_faces: Callable[[list[float], list[Path]], Any] | None = None,
-                        semantic_parser: Callable | None = None) -> GenerativeResult:
+                        semantic_parser: Callable | None = None,
+                        repair_parser: Callable | None = None) -> GenerativeResult:
     from concurrent.futures import ThreadPoolExecutor
 
     count = int(request["candidates"])
@@ -1787,6 +1859,35 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
             raise GenerativeError("head-size", "Yeniden çizilen adayların hiçbirinde baş fotoğraf ölçeğinde değildi; "
                                   "ekrandaki sonuç korunuyor.", headers=gate_headers)
         order = [order[index] for index in keep]
+        # R88: at most one donor proposal, only after explicit remove request
+        # and local experimental enablement. A rejection never changes bytes.
+        eyewear_status = "off"
+        if repair_parser is not None and request.get("eyewearRemove") is True:
+            eyewear_status = "unmeasured"
+            if gate_status=="measured" and face_points is not None and len(order)>=2:
+                try:
+                    first,second=order[:2]
+                    with Image.open(io.BytesIO(images[first])) as opened:
+                        incumbent=opened.convert("RGB")
+                    with Image.open(io.BytesIO(images[second])) as opened:
+                        donor=opened.convert("RGB")
+                    proposed,eyewear_status=checked_eyewear_repair(
+                        incumbent,donor,bounds,redraw_boxes(scene_w,scene_h,bounds)[0],others,
+                        centroid=centroid,old_score=scores[first],old_crop_score=crop_scores[keep[0]],
+                        source_box=boxes[0],crop=crop,target_points=face_points[keep[0]+1],
+                        target_box=boxes[keep[0]+1],donor_points=face_points[keep[1]+1],
+                        donor_box=boxes[keep[1]+1],score=score,measure_faces=measure_faces,
+                        parser=repair_parser,temp_dir=temp_dir)
+                    if proposed is not None:
+                        png,full_score,crop_score,box,points,new_scale=proposed
+                        images[first],scores[first]=png,full_score
+                        crop_scores[keep[0]],boxes[keep[0]+1]=crop_score,box
+                        face_points[keep[0]+1]=points
+                        ranked_scales[keep[0]]=new_scale
+                        gate_headers["X-Retake-Redraw-Engine-Scales"]=format_head_scales(ranked_scales)
+                except Exception:
+                    eyewear_status="error"
+        gate_headers["X-Retake-Redraw-Eyewear-Repair"]="v1;status="+eyewear_status
         # R84: verify the experimental repair before committing bytes and
         # before computing final candidate pose, gaze, proportion and tone evidence.
         tone_text = ""
@@ -1799,7 +1900,7 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
                 chosen = opened.convert("RGB")
             drift = tone_drift(scene_image, chosen, bounds)
             applied, after = False, None
-            if os.environ.get("RETAKE_REDRAW_TONE_MATCH") == "1":
+            if os.environ.get("RETAKE_REDRAW_TONE_MATCH") == "1" and eyewear_status != "accepted":
                 repair_status = "not-needed"
                 if drift is None:
                     repair_status = "unmeasured"

@@ -91,3 +91,5 @@ R85 aday: motor r85, kabuk v88, açık izinli deneysel erken grid durdurma. CI/H
 R86 aday: motor r86, kabuk v89, yerel BiSeNet semantik segmentasyon adaptörü; CI/Hosting ve gerçek model doğrulaması bekliyor. Onarım yok, deneysel kapalı.
 
 R86 #217 merge 378e54b; PR CI 359 JS + 976 Python başarılı. R85 Hosting 49993457248 HTTP 429; son doğrulanmış canlı R83. R87 aday: geçmiş kota engeli, salt okunur yayın boyutu ve prune güvenlik kontrolü. CI bekliyor; gerçek Firebase kota verisi alınmadı, hiçbir yayın silinmedi.
+
+R88 aday: motor r88, web kabuğu v90, deneysel gerçek semantik donor piksel onarımı. CI bekliyor, fiziksel doğrulama açık; Hosting kota engeli sürüyor.

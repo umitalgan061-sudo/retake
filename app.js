@@ -2857,7 +2857,7 @@ async function runGenerativeEdit(options = {}) {
     const protectFaces = targetSnapshot.faces.map((face, index) => (index === faceIndex ? null
       : generativeFaceBounds(face, natural.width, natural.height, scene.scale))).filter(Boolean).slice(0, 8);
     form.append("metadata", JSON.stringify({
-      consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt } : {}),
+      consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt, eyewearRemove: !state.engine.remote && accessories.eyewear === "remove" } : {}),
       protectFaces,
       targetSize: { width: scene.width, height: scene.height }
     }));
@@ -2962,6 +2962,7 @@ async function runGenerativeEdit(options = {}) {
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
       ...(diagnostics["x-retake-redraw-semantic"] ? {"browser-redraw-semantic": diagnostics["x-retake-redraw-semantic"]} : {}),
+      ...(candidate.rank === 1 && diagnostics["x-retake-redraw-eyewear-repair"] ? {"browser-redraw-eyewear-repair": diagnostics["x-retake-redraw-eyewear-repair"]} : {}),
       ...(diagnostics["x-retake-redraw-worker-timing"] ? {"browser-redraw-worker-timing": diagnostics["x-retake-redraw-worker-timing"]} : {}),
       ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": candidate.nativeValue || nativeValue } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)

@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r86";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r88";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v89";
+export const WEB_SHELL_VERSION = "retake-shell-v90";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -192,6 +192,8 @@ export function describeStepBudget(headers) {
     "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
   }[headers["x-retake-eye-opening"]];
   if (eyes) lines.push(eyes);
+  const eyewearRepair = describeEyewearRepair(headers["x-retake-redraw-eyewear-repair"] || headers["browser-redraw-eyewear-repair"]);
+  if (eyewearRepair) lines.push(eyewearRepair);
   const semantic = describeSemanticCoverage(headers["x-retake-redraw-semantic"] || headers["browser-redraw-semantic"]);
   if (semantic) lines.push(semantic);
   const shadow = describeEyewearShadow(headers["x-retake-redraw-eyewear-shadow"] || headers["browser-redraw-eyewear-shadow"]);
@@ -305,6 +307,13 @@ export function describeRedrawWorkerTiming(value) {
   return "Yerel FLUX işçisi (başarılı çalıştırma, duvar saati): girdi "+n(m[1])+" sn · model yükleme "+n(m[2])+" sn · üretim "+n(m[3])+" sn · kodlama "+n(m[4])+" sn. Üretim süresi GPU-CPU aktarımını da içerebilir; başarısız deneme ve işçi başlangıcı dahil değil.";
 }
 
+export function describeEyewearRepair(value) {
+  const m=/^v1;status=(off|accepted|unmeasured|pose|mask|protected|geometry|identity|semantic|dark-lines|error)$/.exec(String(value||""));
+  if(!m||m[1]==="off")return "";
+  return m[1]==="accepted"
+    ? "Deneysel gözlük onarımı: aynı işteki ikinci adaydan sınırlı semantik piksel aktarımı kabul edildi; yeni kimlik, baş ölçeği ve iki kalıntı göstergesi ölçüldü. Tam temizlenme garantisi değildir."
+    : "Deneysel gözlük onarımı kabul edilmedi ("+m[1]+"); önceki aday korundu.";
+}
 export function describeSemanticCoverage(value) {
   if (value==="v1;status=unmeasured") return "Yerel BiSeNet segmentasyonu ölçülemedi.";
   const m=/^v1;photo=(na|\d{1,6},\d{1,6},\d{1,6},\d{1,6})((?:;[1-6]:(?:na|\d{1,6},\d{1,6},\d{1,6},\d{1,6})){0,6})$/.exec(String(value||""));
@@ -813,7 +822,7 @@ const CHECK_NAMES = { tone: "ten rengi", transitions: "baş kenarı", pose: "ba�
 export function redrawCandidateEvidence(headers, rank) {
   const out = {...headers};
   if (rank !== 1) {
-    for (const key of ["tone","tone-repair","transitions","light"]) delete out["x-retake-redraw-"+key];
+    for (const key of ["tone","tone-repair","eyewear-repair","transitions","light"]) delete out["x-retake-redraw-"+key];
   }
   return out;
 }

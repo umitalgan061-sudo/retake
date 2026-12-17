@@ -694,7 +694,7 @@ export function describeRedrawOutside(headers = {}) {
   const plan = /^(replace|compare|error);factor=(\d\.\d{3});faces=(\d)$/.exec(native);
   const off = /^off:([a-z-]{1,20})$/.exec(native);
   if (plan?.[1] === "replace") {
-    parts.push("sonuç fotoğrafın kendi çözünürlüğünde; yalnız yeniden çizilen baş yerleştirildi, dışı birebir fotoğrafın kendi pikselleri");
+    parts.push("sonuç fotoğrafın kendi çözünürlüğünde; yalnız yeniden çizilen baş yerleştirildi");
   } else if (plan?.[1] === "compare") {
     parts.push(`fotoğraf motora ${plan[2]} kat küçültülerek gönderildi; varsayılan sonuç bu küçük kopya (dışı yeniden kodlandı), tam çözünürlüklü karşılaştırma görünümü eklendi, varsayılan olması karşılaştırmanı bekliyor`);
   } else if (plan?.[1] === "error") {
@@ -703,6 +703,12 @@ export function describeRedrawOutside(headers = {}) {
     parts.push(off[1] === "no-box" ? "tam çözünürlüklü yerleştirme yapılmadı (motor baş kutusunu bildirmedi)"
       : `tam çözünürlüklü yerleştirme yapılmadı (${off[1]}); sonuç motorun kopyası`);
   }
+  const proof = /^v1;checked=(\d{1,9});changed=(\d{1,9});max=(\d{1,3})$/.exec(String(headers["browser-redraw-native-proof"]||""));
+  if (proof && Number(proof[1])>0 && Number(proof[2])<=Number(proof[1]) && Number(proof[3])<=255) {
+    parts.push(proof[2]==="0" && proof[3]==="0"
+      ? `nihai PNG'nin ${proof[1]} korunan pikseli çözümlenerek doğrulandı; fark 0`
+      : `nihai PNG koruma kontrolü başarısız (${proof[2]} piksel); bu yerleştirme teslim edilmedi`);
+  } else if (headers["browser-redraw-native-proof"] || plan?.[1]==="replace") parts.push("nihai PNG piksel eşitliği doğrulanmadı");
   return `Maske dışı koruma: ${parts.join("; ")}.`;
 }
 

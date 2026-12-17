@@ -134,6 +134,136 @@ def system_memory() -> tuple[float, float] | None:
     return total / 1048576, (total - available) / 1048576
 
 
+def system_commit() -> tuple[float, float] | None:
+    """R101: Windows commit charge (limit MB, used MB), or None elsewhere.
+
+    The commit limit is RAM plus the page file; running out of it is what makes
+    Windows refuse allocations even while some RAM still looks free."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                        ("total", ctypes.c_ulonglong), ("available", ctypes.c_ulonglong),
+                        ("page_total", ctypes.c_ulonglong), ("page_available", ctypes.c_ulonglong),
+                        ("virtual_total", ctypes.c_ulonglong), ("virtual_available", ctypes.c_ulonglong),
+                        ("extended", ctypes.c_ulonglong)]
+        status = Status()
+        status.length = ctypes.sizeof(Status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        total, available = status.page_total, status.page_available
+    except Exception:
+        return None
+    if total <= 0 or not 0 <= available <= total:
+        return None
+    return total / 1048576, (total - available) / 1048576
+
+
+def descendants(parents: dict[int, int], root: int) -> set[int]:
+    """``root`` and every process whose parent chain reaches it (cycle safe)."""
+    children: dict[int, list[int]] = {}
+    for pid, parent in parents.items():
+        if pid != parent:
+            children.setdefault(parent, []).append(pid)
+    found, stack = {root}, [root]
+    while stack and len(found) < 4096:
+        for child in children.get(stack.pop(), ()):
+            if child not in found:
+                found.add(child)
+                stack.append(child)
+    return found
+
+
+def _linux_process_tree(root: int) -> tuple[float, int] | None:
+    parents: dict[int, int] = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", encoding="ascii", errors="replace") as handle:
+                stat = handle.read()
+            parents[int(name)] = int(stat[stat.rindex(")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+    page = os.sysconf("SC_PAGE_SIZE")
+    total, count = 0, 0
+    for pid in descendants(parents, root):
+        try:
+            with open(f"/proc/{pid}/statm", encoding="ascii") as handle:
+                total += int(handle.read().split()[1]) * page
+            count += 1
+        except (OSError, ValueError, IndexError):
+            continue
+    return (total / 1048576, count) if count else None
+
+
+def _windows_process_tree(root: int) -> tuple[float, int] | None:
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("priority", ctypes.c_long), ("flags", wintypes.DWORD),
+                    ("exe", wintypes.WCHAR * 260)]
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("faults", wintypes.DWORD),
+                    ("peak_working_set", ctypes.c_size_t), ("working_set", ctypes.c_size_t),
+                    ("quota_peak_paged", ctypes.c_size_t), ("quota_paged", ctypes.c_size_t),
+                    ("quota_peak_nonpaged", ctypes.c_size_t), ("quota_nonpaged", ctypes.c_size_t),
+                    ("pagefile", ctypes.c_size_t), ("peak_pagefile", ctypes.c_size_t)]
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+        return None
+    parents: dict[int, int] = {}
+    try:
+        entry = Entry()
+        entry.size = ctypes.sizeof(Entry)
+        ok = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while ok and len(parents) < 65536:
+            parents[int(entry.pid)] = int(entry.parent)
+            ok = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    total, count = 0, 0
+    for pid in descendants(parents, root):
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue
+        try:
+            counters = Counters()
+            counters.size = ctypes.sizeof(Counters)
+            if kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.size):
+                total += counters.working_set
+                count += 1
+        finally:
+            kernel32.CloseHandle(handle)
+    return (total / 1048576, count) if count else None
+
+
+def retake_memory(root: int | None = None) -> tuple[float, int] | None:
+    """R101: resident RAM (MB) of this engine process and all its children
+    (realism worker, FLUX, FaceFusion runs), and how many processes that was.
+    None when it cannot be read; never raises."""
+    try:
+        root = os.getpid() if root is None else root
+        if sys.platform == "win32":
+            return _windows_process_tree(root)
+        if os.path.isdir("/proc"):
+            return _linux_process_tree(root)
+    except Exception:
+        return None
+    return None
+
+
 def parse_linux_cpu_times(line: str) -> tuple[int, int] | None:
     """Cumulative device CPU (total, busy) ticks. Do not double-count guests."""
     fields = line.split()
@@ -211,9 +341,19 @@ class ResourceSampler:
     def __init__(self, interval: float = SAMPLE_INTERVAL_SECONDS,
                  gpu: Callable[[], dict[str, Any] | None] = query_gpu,
                  memory: Callable[[], tuple[float, float] | None] = system_memory,
-                 cpu: Callable[[], tuple[int, int] | None] = system_cpu_times) -> None:
+                 cpu: Callable[[], tuple[int, int] | None] = system_cpu_times,
+                 process: Callable[[], tuple[float, int] | None] = retake_memory,
+                 commit: Callable[[], tuple[float, float] | None] = system_commit) -> None:
         self.interval = max(0.05, float(interval))
         self._gpu, self._memory, self._cpu = gpu, memory, cpu
+        self._process, self._commit = process, commit
+        # R101: Retake's own process tree beside the system figure, so a full
+        # RAM can be told apart: this engine's processes or other programs.
+        self.retake: list[float] = []
+        self.retake_procs = 0
+        self.retake_at_ram_peak: float | None = None
+        self.commit_total = 0.0
+        self.commit: list[float] = []
         self._attempts = 0
         self._previous_cpu: tuple[int, int] | None = None
         self.cpu: list[float] = []
@@ -259,6 +399,22 @@ class ResourceSampler:
         if memory is not None:
             self.ram_total = memory[0]
             self.ram.append(memory[1])
+        try:
+            tree = self._process()
+        except Exception:
+            tree = None
+        if tree is not None and tree[0] >= 0:
+            self.retake.append(tree[0])
+            self.retake_procs = max(self.retake_procs, int(tree[1]))
+            if memory is not None and memory[1] >= max(self.ram):
+                self.retake_at_ram_peak = tree[0]
+        try:
+            charge = self._commit()
+        except Exception:
+            charge = None
+        if charge is not None:
+            self.commit_total = charge[0]
+            self.commit.append(charge[1])
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -283,8 +439,11 @@ class ResourceSampler:
             self._thread.join(timeout=NVIDIA_TIMEOUT_SECONDS + 1)
 
     def header(self) -> str:
-        """``v1;gpu=…;vram_total=…;vram_peak=…;vram_mean=…;util_mean=…;ram_total=…;ram_peak=…;samples=n``.
-        Missing parts say ``unmeasured``; VRAM is device-wide, RAM system-wide."""
+        """``v1;gpu=…;vram_total=…;vram_peak=…;vram_mean=…;util_mean=…;ram_total=…;ram_peak=…;
+        ram_mean=…;ram_high=…;retake_peak=…;retake_mean=…;retake_procs=…;retake_at_ram_peak=…;samples=n``.
+        Missing parts say ``unmeasured``; VRAM is device-wide, RAM system-wide;
+        ``ram_high`` is the share of samples at or above 95 % of RAM; the
+        ``retake_*`` fields are this engine's process tree (resident memory)."""
         parts = ["v1"]
         if self.vram:
             parts += [f"gpu={self.gpu_name.replace(';', ' ')}", f"vram_total={self.vram_total:.0f}",
@@ -293,9 +452,21 @@ class ResourceSampler:
         else:
             parts.append("vram=unmeasured:" + (self.gpu_error or "no-sample"))
         if self.ram:
-            parts += [f"ram_total={self.ram_total:.0f}", f"ram_peak={max(self.ram):.0f}"]
+            high = sum(1 for used in self.ram if used >= .95 * self.ram_total)
+            parts += [f"ram_total={self.ram_total:.0f}", f"ram_peak={max(self.ram):.0f}",
+                      f"ram_mean={sum(self.ram) / len(self.ram):.0f}",
+                      f"ram_high={round(100 * high / len(self.ram))}"]
         else:
             parts.append("ram=unmeasured")
+        if self.retake:
+            parts += [f"retake_peak={max(self.retake):.0f}", f"retake_mean={sum(self.retake) / len(self.retake):.0f}",
+                      f"retake_procs={self.retake_procs}"]
+            if self.retake_at_ram_peak is not None and self.ram:
+                parts.append(f"retake_at_ram_peak={min(self.retake_at_ram_peak, max(self.ram)):.0f}")
+        else:
+            parts.append("retake=unmeasured")
+        if self.commit:
+            parts += [f"commit_total={self.commit_total:.0f}", f"commit_peak={max(self.commit):.0f}"]
         if self.cpu:
             parts += [f"cpu_mean={sum(self.cpu) / len(self.cpu):.0f}", f"cpu_peak={max(self.cpu):.0f}",
                       f"cpu_samples={len(self.cpu)}"]

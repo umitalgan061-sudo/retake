@@ -324,6 +324,27 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R101 — RAM baskısı: Retake süreçleri mi, diğer programlar mı (yalnız rapor; Paket B)
+
+**Kanıt (17 Aralık, kullanıcının GPU raporu, kar fotoğrafı, sonuç r97):** 50 dakikalık max işte
+sistem RAM tepesi 32305/32458 MB (%99,5), GPU kullanımı ortalama %15, VRAM ortalaması 2941 MB.
+R99'daki gerçekçilik süreci çökmeleri de bellek baskısına işaret ediyordu. Ama R56 kaynak ölçümü
+yalnız sistem genelini veriyordu: RAM'i Retake'in mi yoksa tarayıcı ve diğer programların mı
+doldurduğu ayırt edilemiyordu.
+
+**Yapılan:** `tools/job_telemetry.py` içinde `retake_memory` motor sürecini ve bütün alt
+süreçlerini (gerçekçilik işçisi, FaceFusion çalıştırmaları, ArcFace) bulur ve yerleşik belleklerini
+toplar (Windows'ta Toolhelp + `K32GetProcessMemoryInfo`, Linux'ta `/proc`). Windows'ta
+`system_commit` bellek taahhüdünü (RAM + sayfa dosyası) okur. `X-Retake-Resources` şimdi
+`ram_mean`, `ram_high` (örneklerin %95 ve üstü dolu olduğu payı), `retake_peak/mean/procs`,
+`retake_at_ram_peak` ve Windows'ta `commit_total/peak` taşır. Tanı raporu sistem RAM tepesindeyken
+Retake'in ve diğer programların payını ayrı yazar. Ölçülemeyen kısım "ölçülmedi" olarak yazılır;
+okuma hatası işi bozmaz, eski raporlar aynı kalır.
+
+**Karar:** hiçbir seçim değişmedi. Gerçek GPU işinde ölçülmedi; bir sonraki raporla RAM'i kimin
+doldurduğu görülecek ve ancak ondan sonra bellek bütçesi veya süreç düzeni önerilecek.
+Revizyon r101, kabuk v98.
+
 ## R100 — ten ilişkisi farkı: düzeltme sonrası kalan yeşil kayma (yalnız rapor; Paket D/N)
 
 **Kanıt (17 Aralık, kullanıcının GPU raporu, motor r85):** gece fotoğrafında (renk sıcaklığı

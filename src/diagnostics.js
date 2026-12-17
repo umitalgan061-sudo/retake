@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r100";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r101";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v97";
+export const WEB_SHELL_VERSION = "retake-shell-v98";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -1084,7 +1084,7 @@ export function describeStageTiming(value) {
 /** R56: device-wide VRAM and system RAM while the job ran; "ölçülmedi" when absent. */
 export function describeResources(value) {
   const text = String(value || "");
-  if (!/^v1;[A-Za-z0-9 ._:=;-]{1,380}$/.test(text)) return "";
+  if (!/^v1;[A-Za-z0-9 ._:=;-]{1,560}$/.test(text)) return "";
   const fields = Object.fromEntries(text.split(";").slice(1).map(part => {
     const at = part.indexOf("=");
     return at > 0 ? [part.slice(0, at), part.slice(at + 1)] : [part, ""];
@@ -1100,7 +1100,35 @@ export function describeResources(value) {
     parts.push("VRAM ölçülmedi");
   }
   const ramPeak = number("ram_peak"), ramTotal = number("ram_total");
-  parts.push(ramPeak !== null && ramTotal !== null && ramPeak <= ramTotal ? `sistem RAM tepe ${ramPeak}/${ramTotal} MB` : "sistem RAM ölçülmedi");
+  const ramValid = ramPeak !== null && ramTotal !== null && ramPeak <= ramTotal;
+  if (ramValid) {
+    const ramMean = number("ram_mean"), ramHigh = number("ram_high");
+    parts.push(`sistem RAM tepe ${ramPeak}/${ramTotal} MB`
+      + (ramMean !== null && ramMean <= ramPeak ? `, ortalama ${ramMean} MB` : "")
+      + (ramHigh !== null && ramHigh <= 100 ? `, örneklerin %${ramHigh}'inde %95 ve üstü dolu` : ""));
+  } else {
+    parts.push("sistem RAM ölçülmedi");
+  }
+  // R101: this engine's own processes (engine, realism worker, FaceFusion runs) beside the system figure.
+  if (fields.retake !== undefined || fields.retake_peak !== undefined) {
+    const own = number("retake_peak"), ownMean = number("retake_mean"), procs = number("retake_procs");
+    const atPeak = number("retake_at_ram_peak");
+    if (own !== null && (ramTotal === null || own <= ramTotal)) {
+      let line = `Retake süreçleri RAM tepe ${own} MB`
+        + (ownMean !== null && ownMean <= own ? `, ortalama ${ownMean} MB` : "")
+        + (procs !== null && procs > 0 ? ` (${procs} süreç)` : "");
+      if (atPeak !== null && ramValid && atPeak <= ramPeak) {
+        line += `; sistem RAM tepesindeyken Retake ${atPeak} MB, diğer programlar ${ramPeak - atPeak} MB`;
+      }
+      parts.push(line);
+    } else {
+      parts.push("Retake süreçlerinin RAM'i ölçülmedi");
+    }
+  }
+  const commitPeak = number("commit_peak"), commitTotal = number("commit_total");
+  if (commitPeak !== null && commitTotal !== null && commitPeak <= commitTotal) {
+    parts.push(`Windows bellek taahhüdü (RAM + sayfa dosyası) tepe ${commitPeak}/${commitTotal} MB`);
+  }
   // R72: device CPU, not the Retake process alone. Old reports stay compatible.
   if (fields.cpu || fields.cpu_mean || fields.cpu_peak || fields.cpu_samples) {
     const cpuMean = number("cpu_mean"), cpuPeak = number("cpu_peak"), cpuSamples = number("cpu_samples");

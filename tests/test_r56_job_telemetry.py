@@ -77,16 +77,19 @@ class ResourceSamplerTest(unittest.TestCase):
         readings = iter([1000, 5000, 3000])
         sampler = telemetry.ResourceSampler(
             gpu=lambda: {"name": "RTX 4070", "total": 12282.0, "used": float(next(readings)), "util": 50.0},
-            memory=lambda: (32000.0, 16000.0), cpu=lambda: None)
+            memory=lambda: (32000.0, 16000.0), cpu=lambda: None, process=lambda: None, commit=lambda: None)
         for _ in range(3):
             sampler.sample()
         self.assertEqual(sampler.header(), "v1;gpu=RTX 4070;vram_total=12282;vram_peak=5000;vram_mean=3000;"
-                                           "util_mean=50;ram_total=32000;ram_peak=16000;cpu=unmeasured;samples=3;interval=2")
+                                           "util_mean=50;ram_total=32000;ram_peak=16000;ram_mean=16000;ram_high=0;"
+                                           "retake=unmeasured;cpu=unmeasured;samples=3;interval=2")
 
     def test_nothing_measured_says_unmeasured(self):
-        sampler = telemetry.ResourceSampler(gpu=lambda: None, memory=lambda: None)
+        sampler = telemetry.ResourceSampler(gpu=lambda: None, memory=lambda: None, process=lambda: None,
+                                            commit=lambda: None)
         sampler.sample()
-        self.assertEqual(sampler.header(), "v1;vram=unmeasured:no-reading;ram=unmeasured;cpu=unmeasured;samples=0;interval=2")
+        self.assertEqual(sampler.header(),
+                         "v1;vram=unmeasured:no-reading;ram=unmeasured;retake=unmeasured;cpu=unmeasured;samples=0;interval=2")
 
     def test_a_hanging_nvidia_smi_stops_gpu_queries_but_keeps_ram(self):
         calls = []

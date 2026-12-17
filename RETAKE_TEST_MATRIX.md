@@ -57,3 +57,5 @@ R82: web kabuğu sözleşmesi, ara çıktı PNG kanıtı, eksik aday sırası ve
 R83: referans bütçesinden önce uygunluk filtresi, hedef dışlama, eksik poz/kalite, gölge sıralama ve sayısal kapsam (`tests/r83-reference-coverage.test.js`, `tests/test_r83_reference_benchmark.py`).
 
 R84: ton onarımında yeni tam görüntü skoru, kırpım skoru gerilemesi, ölçülmeyen skor, ölçek hatası ve byte geri alma (`test_r60_redraw_tone.py`). Fiziksel GPU açık.
+
+R85: durgunluk yeni kazançla kesildiğinde durmama, minimum tur, açık izin, derinlik, yerel model ve çelişen metadata (`test_r85_early_recovery.py`, `r85-early-recovery.test.js`). Gerçek GPU süre ve kalite ayrı açık.

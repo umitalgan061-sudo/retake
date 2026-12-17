@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r84";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r85";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v87";
+export const WEB_SHELL_VERSION = "retake-shell-v88";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -419,6 +419,7 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (searchStop === "verified-convergence") lines.push("Arama: kimlik ve görsel eşikler sağlandı; yakınsama ile durduruldu.");
   else if (searchStop === "input-already-matching") lines.push("Arama: giriş yüzü zaten referans düzeyindeydi ve hiçbir aday kimliği anlamlı değiştirmedi; kalan turlar atlandı.");
   else if (searchStop === "identity-level-reached") lines.push("Arama: kimlik kişinin kendi fotoğraflarının düzeyine ulaştı ve 4 turdur değişmedi; kalan turlar atlandı.");
+  else if (searchStop === "experimental-low-plateau") lines.push("Arama: açık deneysel yerel alternatif tercihiyle en az 12 doğrulanmış turdan sonra düşük kimlikte kalan grid atlandı. İnce ayar ve finalist kontrolleri korunur; alternatif üretim ayrı değerlendirilir.");
   else if (searchStop === "grid-complete") lines.push("Arama: planlanan varyasyonlar tamamlandı.");
   else if (searchStop === "search-budget") lines.push("Arama: yeni tur başlatma süresi doldu.");
   else if (searchStop === "grid-or-budget") lines.push("Arama: varyasyon listesi veya süre bütçesi tamamlandı.");

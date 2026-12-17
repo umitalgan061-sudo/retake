@@ -144,3 +144,7 @@ Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanıl
 ### R84 — işlemsel ten rengi onarımı
 
 R60 deneysel düzeltmesi artık yeni PNG'nin tam görüntü ve seçili yüz kırpımı kimliğini tekrar ölçer; baş ölçeği ve korunan pikselleri kontrol eder. Ton iyileşmez, kimlik geriler veya kanıt eksikse eski bayt ve skor korunur. Onaylanan adayda sonraki ölçümler yeni pikselleri kullanır; önceki rescale gölge deneyi ara aşamadır. Varsayılan kapalı. Tarayıcı nihai PNG kimliği, diğer onarımlar ve gerçek GPU A/B ayrı açık.
+
+### R85 — izinli düşük kimlikte erken grid durdurma
+
+Mevcut deneysel yerel alternatif açıkken, Derin/Maksimum modda en az 12 doğrulanmış tur + 4 durgun seçim turu + son 6 turda tepe kazanımı en çok .004 ve hedefe en az .08 uzaklık varsa kalan grid durabilir. Yerel FLUX yapılandırması gerekli; harici, manuel, öz-test ve pekiştirme hariç. İnce ayar/finalist aşamaları değişmez; R75 en çok iki karşılaştırma adayı koşullu çalışır. Varsayılan kapalı, gerçek GPU süre/kalite A/B bekliyor.

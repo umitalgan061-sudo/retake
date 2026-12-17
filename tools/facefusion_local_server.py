@@ -55,7 +55,7 @@ try:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, low_identity_plateau_header, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, low_identity_plateau_header, experimental_low_identity_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
@@ -98,7 +98,7 @@ except ImportError:
         ULTRA_VARIATIONS, ULTRA_MIN_SECONDS, ULTRA_SEARCH_BUDGET_SECONDS, ULTRA_REALISM_TIE_LOSS,
         prefer_ultra_candidate, score_from_headers, should_continue_ultra, with_variation,
         identity_acceptable, jury_identity_acceptable, max_peak_acceptable, MAX_PEAK_LOSS, identity_sufficiency, is_identity_sufficient, realism_order, sufficiency_from_level, finishing_identity_floor, advance_finishing_floor,
-        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, low_identity_plateau_header, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
+        identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, low_identity_plateau_header, experimental_low_identity_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
         REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r84"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r85"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -506,12 +506,18 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
     redraw_polish = metadata.get("redrawPolish", False)
     if type(redraw_polish) is not bool or (redraw_polish and (self_test or direct)):
         raise ValueError("Yeniden çizim pekiştirmesi true/false olmalı; öz-test ve doğrudan portreyle birlikte istenemez.")
+    # R85: optional shortening only for an explicitly selected local alternative.
+    adaptive_recovery = metadata.get("adaptiveRecovery", False)
+    if type(adaptive_recovery) is not bool:
+        raise ValueError("Deneysel alternatif üretim onayı true/false olmalı.")
+    adaptive_recovery = adaptive_recovery and not (self_test or direct or redraw_polish or nvidia_judge or openai_portrait)
     # How long Ultra may search. Old browsers send none: seven minutes.
     quality_depth = metadata.get('qualityDepth', ULTRA_DEFAULT_DEPTH)
     if not isinstance(quality_depth, str) or quality_depth not in ULTRA_DEPTHS:
         raise ValueError('Kalite derinliği standard, deep veya max olmalı.')
     return {
         'qualityDepth': quality_depth,
+        'adaptiveRecovery': adaptive_recovery,
         'selfTest': self_test,
         'neckHarmonize': neck_harmonize,
         "redrawPolish": redraw_polish,
@@ -3838,6 +3844,14 @@ def run_ultra_search(
         if collect_finalists:
             finalists = retain_judge_finalists(finalists, (image, headers, round_number), peak_identity)
         stale_rounds = stale_rounds + 1 if best_spec == previous_spec and peak_identity <= previous_peak + .001 else 0
+        if best_headers is not None and experimental_low_identity_stop(
+                round_scores.values(), best_headers, depth.name, stale_rounds,
+                consent=metadata.get("adaptiveRecovery") is True and not any(metadata.get(k) for k in
+                    ("selfTest", "directPortrait", "redrawPolish", "nvidiaJudge", "openaiPortrait")),
+                local_available=MANAGED_FLUX in configured_nim and not flux_job_blocked(flux_job)):
+            search_stop = "experimental-low-plateau"
+            print("[Ultra] Deneysel yerel alternatif seçili: düşük kimlikte güncel durgunluk; kalan grid turları atlandı.", flush=True)
+            break
         if best_headers is not None and adaptive_search_stop(best_headers, depth.name, completed, stale_rounds):
             search_stop = 'verified-convergence'
             print('[Ultra] Kimlik ve tüm görsel ölçümler yeterli; ek grid turu durduruldu.', flush=True)

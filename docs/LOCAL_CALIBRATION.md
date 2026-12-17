@@ -14,3 +14,13 @@ List every other detected face in protectFaces (same coordinate structure as fac
 Profiles: quick = 1 matched tone pair, standard = 3 tone pairs, eyewear = 3 repair pairs, semantic = 3 parser pairs. Fixed seeds derived from attempt, alternated order; does not guarantee deterministic GPU output. Actual results are motor scope, not browser final PNG. No automatic threshold activation. Full head, adaptive grid, final delivery and other profiles still need real experiment implementations. Preflight checks CRC against local FaceFusion sidecars (not publisher authenticity); FLUX readiness comes from existing managed proof, not a new SHA-256 audit. Existing local engine identity workers use FaceFusion prechecks; no installation or downloader is invoked by the lab itself. Do not run if model assets are missing. No automatic retries on ambiguous job failure. Ctrl+C stops polling, not the engine's active job.
 
 Physical RTX A4000 and real model validation pending. CI fake HTTP tests exercise transport and provenance, not actual photo quality.
+
+To explicitly arm a manually started paired engine, only while no other
+engine is running:
+    $env:RETAKE_LOCAL_CALIBRATION="1"
+    .\tools\start_facefusion_retake.ps1 -EnablePairing
+
+Stop that engine and remove the environment variable after calibration;
+do not interrupt an active job. JSONL includes a private input fingerprint
+(not printed to console) and measured semantic fraction when available.
+An unavailable identity score is not a successful measured run.

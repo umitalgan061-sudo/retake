@@ -7,7 +7,7 @@ reports, without changing the choice:
 * whether the chosen candidate is *dominated*: another candidate is at least as
   good on every shared measured objective and clearly better on one;
 * which of the chosen candidate's measurements are *vetoes* (lowered eyelids,
-  a moved or diverging gaze (R107),
+  a moved or diverging gaze (R107), a lip or tooth tone change (R108),
   a lost mouth opening, a strong tone drift, a weak photographic region);
 * the *balanced* pick: among candidates without vetoes whose identity is within
   a small band of the best identity, the one whose weakest quality objective is
@@ -31,7 +31,8 @@ MOUTH_LOST = 0.60          # an open mouth keeping < 60 % of its opening
 TONE_STRONG = 6.0          # residual chroma drift (a*, b* units) after the tone step
 REGION_WEAK = 45.0         # a naturalness region below this (0..100)
 GAZE_SHIFTED = 0.12        # same line as fine_features.GAZE_SHIFTED (eye widths)
-QUALITY_KEYS = ("naturalness", "regions", "eyes", "gaze", "mouth", "tone")
+LIP_FLAGS = ("lips-pale", "lips-flushed", "lips-lighter", "lips-darker", "teeth-brighter", "teeth-duller")
+QUALITY_KEYS = ("naturalness", "regions", "eyes", "gaze", "mouth", "lips", "tone")
 MAX_CANDIDATES = 120
 
 
@@ -92,6 +93,12 @@ def objectives(headers: dict[str, str]) -> tuple[dict[str, float], list[str]]:
         out["mouth"] = min(1.0, keep)
         if keep < MOUTH_LOST:
             vetoes.append("mouth-opening")
+    lip = _fields(h.get("x-retake-lip-tone"))
+    lip_values = re.fullmatch(r"([+-]\d{1,3}\.\d),([+-]\d{1,3}\.\d),([+-]\d{1,3}\.\d)", lip.get("lips", ""))
+    if lip_values:
+        light, red = abs(float(lip_values.group(1))), abs(float(lip_values.group(2)))
+        out["lips"] = max(0.0, 1 - max(red / 9.0, light / 40.0))
+        vetoes.extend(flag for flag in str(lip.get("flags") or "").split(",") if flag in LIP_FLAGS)
     tone = _fields(h.get("x-retake-tone-drift"))
     after = re.fullmatch(r"([+-]?\d{1,3}(?:\.\d+)?),([+-]?\d{1,3}(?:\.\d+)?)", tone.get("after", ""))
     if after:

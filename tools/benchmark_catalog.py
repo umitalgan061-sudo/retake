@@ -55,6 +55,7 @@ FEATURES = (
     ("R104 bellek bütçesi", "x-retake-memory-budget"),
     ("R106 çok ölçütlü kalite", "x-retake-multi-objective"),
     ("R107 bakış yönü", "x-retake-gaze-shift"),
+    ("R108 dudak ve diş tonu", "x-retake-lip-tone"),
     ("Aşama süreleri", "x-retake-stage-timing"),
 )
 BOUNDS = ("gpu", "cpu", "memory", "wait", "mixed", "few")
@@ -244,6 +245,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
     budget = _fields(h.get("x-retake-memory-budget"))
     objective = _fields(h.get("x-retake-multi-objective"))
     gaze = _fields(h.get("x-retake-gaze-shift"))
+    lip = _fields(h.get("x-retake-lip-tone"))
     revision = h.get("x-retake-quality-revision")
     total = timing.get("total")
     return {
@@ -270,6 +272,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "gaze_max": _number(gaze.get("max"), 0, 5),
         "gaze_flags": [flag for flag, on in (("shifted", bool(gaze.get("shifted"))),
                                              ("diverged", gaze.get("diverged") == "1")) if on],
+        "lip_flags": [f for f in str(lip.get("flags") or "").split(",") if re.fullmatch(r"(lips|teeth)-[a-z]{3,10}", f)],
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},

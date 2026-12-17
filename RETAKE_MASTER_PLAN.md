@@ -205,8 +205,11 @@ Her aday kimlikle birlikte doğallık, en zayıf bölge, göz, ağız ve ton üz
 ### R107 — göz ve bakış (yalnız rapor)
 Teslim edilen fotoğrafta her gözün koyu iris/göz bebeği merkezi fotoğrafa göre ölçülür (`X-Retake-Gaze-Shift`, göz genişliği cinsinden). Kayma ve iki gözün ters yöne gitmesi R106 gölgesinde uyarıdır. Düzeltme adımı yok; ölçüm gerçek laboratuvar verisiyle güvenilir çıkarsa düzeltme önce gölgede denenir.
 
+### R108 — ağız ve dudak (yalnız rapor)
+Dudak rengi ve parlaklığı ile görünen dişlerin parlaklığı, ağız çevresindeki cilde göre fotoğraf ve sonuçta karşılaştırılır (`X-Retake-Lip-Tone`). Solmuş/kızarmış dudak ve matlaşmış/fazla parlak diş R106 gölgesinde uyarıdır. Düzeltme yok; önce gerçek laboratuvar verisi.
+
 ### R105 — yerel test laboratuvarı (öne alındı)
 Kullanıcının seçtiği senaryonun isteği yalnız kendi bilgisayarında kataloglanır; laboratuvar senaryoları sırayla, kaynak bekleyerek yeniden oynatır, dört sürümü ayırır, Türkçe toplu rapor ve karşılaştırma üretir, sonuçları R55 kayıt dosyasına ekler. Sıradaki: `/api/generate` yeniden çizim isteğini de kataloglamak; motor tarafında iş iptali; kayıtlı aday PNG'leri üzerinde yeniden üretimsiz çevrimdışı ölçüm.
 
 ### Gerçek GPU/Windows doğrulaması bekleyenler (tek laboratuvar çalışmasında toplanacak)
-R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R103 aşama darboğazı, R104 bellek bütçesi eşikleri, R106 çok ölçütlü eşikler, R107 bakış eşikleri, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.
+R97 göz yüksekliği tetikleyicisi, R98 ağız hizalama, R99 çökme yeniden denemesi, R100 ten farkı, R101 RAM kaynağı (Windows süreç ağacı ve sayfa dosyası yolu), R102 uyarlamalı tur bütçesi `loss` değerleri, R103 aşama darboğazı, R104 bellek bütçesi eşikleri, R106 çok ölçütlü eşikler, R107 bakış eşikleri, R108 dudak/diş eşikleri, R105 laboratuvarın kendisi. Bayraklar varsayılan kapalı kalır.

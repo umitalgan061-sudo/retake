@@ -2961,6 +2961,7 @@ async function runGenerativeEdit(options = {}) {
       ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
+      ...(diagnostics["x-retake-redraw-semantic"] ? {"browser-redraw-semantic": diagnostics["x-retake-redraw-semantic"]} : {}),
       ...(diagnostics["x-retake-redraw-worker-timing"] ? {"browser-redraw-worker-timing": diagnostics["x-retake-redraw-worker-timing"]} : {}),
       ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": candidate.nativeValue || nativeValue } : {}),
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)

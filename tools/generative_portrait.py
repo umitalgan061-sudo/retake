@@ -1632,7 +1632,8 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
                         local_call: Callable[..., list[bytes]] | None = None,
                         release_gpu: Callable[[], None] = lambda: None,
                         workers: int = 3,
-                        measure_faces: Callable[[list[float], list[Path]], Any] | None = None) -> GenerativeResult:
+                        measure_faces: Callable[[list[float], list[Path]], Any] | None = None,
+                        semantic_parser: Callable | None = None) -> GenerativeResult:
     from concurrent.futures import ThreadPoolExecutor
 
     count = int(request["candidates"])
@@ -1917,6 +1918,23 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
             gate_headers["X-Retake-Redraw-Eyewear-Shadow"] = eyewear_shadow_header(original, values)
         except Exception:
             gate_headers["X-Retake-Redraw-Eyewear-Shadow"] = "v1;mode=shadow;photo=na"
+        # R86: actual semantic model masks, optional and local. Report only
+        # counts in the aligned face; absence of a glasses label proves nothing.
+        if semantic_parser is not None:
+            try:
+                try:
+                    from .semantic_head_parser import semantic_header
+                except ImportError:
+                    from semantic_head_parser import semantic_header
+                photo_semantic, candidate_semantics = None, [None]*len(order)
+                if gate_status == "measured" and face_points is not None:
+                    photo_semantic = semantic_parser(scene_image.crop(crop), face_points[0])
+                    for slot, (index, rank) in enumerate(zip(order, keep)):
+                        with Image.open(io.BytesIO(images[index])) as opened:
+                            candidate_semantics[slot] = semantic_parser(opened.convert("RGB").crop(crop), face_points[rank+1])
+                gate_headers["X-Retake-Redraw-Semantic"] = semantic_header(photo_semantic,candidate_semantics)
+            except Exception:
+                gate_headers["X-Retake-Redraw-Semantic"] = "v1;status=unmeasured"
         # R69 (report only): the redrawn box for the browser's full-resolution paste,
         # and proof that nothing outside it changed in any delivered candidate.
         try:

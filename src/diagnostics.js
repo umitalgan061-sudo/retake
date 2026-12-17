@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r85";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r86";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v88";
+export const WEB_SHELL_VERSION = "retake-shell-v89";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -192,6 +192,8 @@ export function describeStepBudget(headers) {
     "alignment-uncertain": "Göz açıklığı: göz konumu doğrulanamadığı için düzeltme denenmedi."
   }[headers["x-retake-eye-opening"]];
   if (eyes) lines.push(eyes);
+  const semantic = describeSemanticCoverage(headers["x-retake-redraw-semantic"] || headers["browser-redraw-semantic"]);
+  if (semantic) lines.push(semantic);
   const shadow = describeEyewearShadow(headers["x-retake-redraw-eyewear-shadow"] || headers["browser-redraw-eyewear-shadow"]);
   if (shadow) lines.push(shadow);
   const accessory = describeAccessoryEvidence(headers["browser-redraw-accessories"]);
@@ -301,6 +303,20 @@ export function describeRedrawWorkerTiming(value) {
   if (!m || m.slice(1).some(v=>Number(v)>86400)) return "";
   const n = v=>Number(v).toFixed(1);
   return "Yerel FLUX işçisi (başarılı çalıştırma, duvar saati): girdi "+n(m[1])+" sn · model yükleme "+n(m[2])+" sn · üretim "+n(m[3])+" sn · kodlama "+n(m[4])+" sn. Üretim süresi GPU-CPU aktarımını da içerebilir; başarısız deneme ve işçi başlangıcı dahil değil.";
+}
+
+export function describeSemanticCoverage(value) {
+  if (value==="v1;status=unmeasured") return "Yerel BiSeNet segmentasyonu ölçülemedi.";
+  const m=/^v1;photo=(na|\d{1,6},\d{1,6},\d{1,6},\d{1,6})((?:;[1-6]:(?:na|\d{1,6},\d{1,6},\d{1,6},\d{1,6})){0,6})$/.exec(String(value||""));
+  if (!m) return "";
+  const rows=m[2].split(";").filter(Boolean).map(s=>s.split(":"));
+  const valid=s=>{if(s==="na")return true; const [n,g,k,e]=s.split(",").map(Number);
+    return n>0&&n<=262144&&g+k+e<=n;};
+  if (!valid(m[1])||rows.some(([_,s])=>!valid(s))) return "";
+  const fmt=s=>{if(s==="na")return "ölçülmedi";const [n,g]=s.split(",");return g+"/"+n+" gözlük etiketli piksel";};
+  return "BiSeNet (yerel, hizalı yüz, deneysel): fotoğraf "+fmt(m[1])+
+    (rows.length?" · adaylar "+rows.map(([i,s])=>i+": "+fmt(s)).join(" · "):"")+
+    ". Sıfır gözlük etiketi kalıntı yokluğu kanıtı değildir; onarım yapılmadı.";
 }
 
 export function describeEyewearShadow(value) {

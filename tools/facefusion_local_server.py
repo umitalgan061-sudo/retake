@@ -185,7 +185,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r85"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r86"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4526,11 +4526,24 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         def measure(centroid: list[float], paths: list[Path]) -> list[float | None]:
             return score_identity(facefusion_dir, centroid, paths)
 
+        semantic_options = {}
+        if config.provider == "local" and os.environ.get("RETAKE_REDRAW_SEMANTIC_PARSE") == "1":
+            # Lazy: load only after FLUX releases its worker and face geometry exists.
+            try:
+                from .semantic_head_parser import make_parser
+            except ImportError:
+                from semantic_head_parser import make_parser
+            parser_state = []
+            def parse_semantic(image, points):
+                if not parser_state:
+                    parser_state.append(make_parser(facefusion_dir))
+                return parser_state[0](image,points) if parser_state[0] is not None else None
+            semantic_options["semantic_parser"] = parse_semantic
         with tempfile.TemporaryDirectory(prefix="retake-generative-") as temp_name:
             outcome = generative.generate_and_verify(
                 request, config=config, temp_dir=Path(temp_name), verify_references=verify,
                 score=measure, progress=progress, release_gpu=release_identity_scorer,
-                measure_faces=measure_redraw_faces)
+                measure_faces=measure_redraw_faces, **semantic_options)
         headers = dict(outcome.headers)
         headers["X-Retake-Identity-Sufficient"] = (
             "unknown" if identity_sufficiency(headers) is None else "yes" if is_identity_sufficient(headers) else "no")
@@ -4894,7 +4907,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Worker-Timing"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

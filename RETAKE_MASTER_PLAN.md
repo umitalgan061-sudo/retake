@@ -148,3 +148,7 @@ R60 deneysel düzeltmesi artık yeni PNG'nin tam görüntü ve seçili yüz kır
 ### R85 — izinli düşük kimlikte erken grid durdurma
 
 Mevcut deneysel yerel alternatif açıkken, Derin/Maksimum modda en az 12 doğrulanmış tur + 4 durgun seçim turu + son 6 turda tepe kazanımı en çok .004 ve hedefe en az .08 uzaklık varsa kalan grid durabilir. Yerel FLUX yapılandırması gerekli; harici, manuel, öz-test ve pekiştirme hariç. İnce ayar/finalist aşamaları değişmez; R75 en çok iki karşılaştırma adayı koşullu çalışır. Varsayılan kapalı, gerçek GPU süre/kalite A/B bekliyor.
+
+### R86 — gerçek yerel semantik yüz maskesi adaptörü
+
+Kurulu FaceFusion BiSeNet dosyası ve yerel hash doğrulanır; 5 nokta ile FFHQ hizalama, CPU ONNX çıkarımı, belgelenmiş sınıflardan ayrı piksel maskeleri üretilir. `RETAKE_REDRAW_SEMANTIC_PARSE=1` deneysel; varsayılan kapalı, dosya indirme yok. Fotoğraf/aday başına gözlük etiketli piksel sayısı raporlanır, kalıntı yokluğu/onarıldı kanıtı değildir. Saç/sakal/şapka sözleşmesi ve bölgesel üretim açık. Gerçek ağırlıkla GPU/CPU PC doğrulaması bekliyor.

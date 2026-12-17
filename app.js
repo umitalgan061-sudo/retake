@@ -54,7 +54,7 @@ import {
   EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, historyEvictionIndex, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
-  parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic
+  parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile
 } from "./src/generative.js";
 import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
@@ -2926,13 +2926,14 @@ async function runGenerativeEdit(options = {}) {
         for (const index of deliveryOrder) {
           const candidate = ranked[index];
           const native = await composeNativeRedraw(candidate.blob, plan, targetSnapshot.image).catch(() => null);
-          if (native) candidate.blob = native;
+          if (native?.blob) candidate.blob = native.blob;
           else done = false;
-          candidate.nativeValue = nativeCompositeDiagnostic(plan, Boolean(native));
+          candidate.nativeValue = nativeCompositeDiagnostic(plan, Boolean(native?.blob));
+          candidate.nativeProof = native?.proof || "v1;status=unmeasured";
         }
       } else if (plan.mode === "compare" && decision.index !== null) {
         nativeCompare = await composeNativeRedraw(ranked[decision.index].blob, plan, targetSnapshot.image).catch(() => null);
-        done = Boolean(nativeCompare);
+        done = Boolean(nativeCompare?.blob);
       }
       nativeValue = nativeCompositeDiagnostic(plan, done);
     }
@@ -2943,6 +2944,7 @@ async function runGenerativeEdit(options = {}) {
       "browser-redraw-choice": decision.status,
       "browser-redraw-rank": String(candidate.rank),
       "browser-redraw-measurement-scope": "engine-before-browser",
+      ...(candidate.nativeProof ? {"browser-redraw-native-proof":candidate.nativeProof} : {}),
       ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
@@ -2969,9 +2971,9 @@ async function runGenerativeEdit(options = {}) {
       diagnostics: { ...redrawCandidateEvidence(diagnostics, candidate.rank), ...scaleDiagnostics(candidate),
         "x-retake-similarity": candidate.similarity === null ? "" : candidate.similarity.toFixed(4) }
     });
-    if (nativeCompare) {
-      addResult(nativeCompare, label(chosen, `Yeniden üretim · ${chosen.rank}. aday · tam çözünürlük karşılaştırması`),
-        candidateScores(chosen), saveOptions);
+    if (nativeCompare?.blob) {
+      addResult(nativeCompare.blob, label(chosen, `Yeniden üretim · ${chosen.rank}. aday · tam çözünürlük karşılaştırması`),
+        candidateScores({...chosen,nativeProof:nativeCompare.proof}), saveOptions);
     }
     for (const index of deliveryOrder) {
       const candidate = ranked[index];
@@ -3085,7 +3087,41 @@ async function planNativeRedraw(blob, boxHeader, protectFaces, original) {
 // R69: the photo itself, with only the redrawn head box pasted through the
 // engine's own soft ellipse (head_mask: full inside 0.9, fading to 0 at the edge),
 // and other people's faces put back from the photo.
+async function verifyNativeRedraw(blob, original, plan) {
+  // Decode the actual delivered PNG, then compare bounded tiles. No original
+  // or candidate is transmitted. Memory overhead is two small tile canvases.
+  const width=original.naturalWidth,height=original.naturalHeight;
+  if (!(width>0&&height>0) || width*height>64_000_000) return "v1;status=unmeasured";
+  let loaded=null;
+  try {
+    loaded=await loadImage(blob);
+    if (loaded.image.naturalWidth!==width||loaded.image.naturalHeight!==height) return "v1;status=size-mismatch";
+    const tiles=[document.createElement("canvas"),document.createElement("canvas")];
+    const contexts=tiles.map(c=>c.getContext("2d",{willReadFrequently:true}));
+    if(contexts.some(c=>!c)) return "v1;status=unmeasured";
+    let checked=0,changed=0,max=0;
+    const step=256;
+    for(let y=0;y<height;y+=step) for(let x=0;x<width;x+=step){
+      const w=Math.min(step,width-x),h=Math.min(step,height-y);
+      for(let i=0;i<2;i++){
+        tiles[i].width=w;tiles[i].height=h;
+        contexts[i].drawImage(i===0?original:loaded.image,x,y,w,h,0,0,w,h);
+      }
+      const proof=compareProtectedTile(contexts[0].getImageData(0,0,w,h).data,
+        contexts[1].getImageData(0,0,w,h).data,w,h,x,y,plan);
+      if(!proof) return "v1;status=unmeasured";
+      checked+=proof.checked;changed+=proof.changed;max=Math.max(max,proof.max);
+    }
+    return checked>0 ? `v1;checked=${checked};changed=${changed};max=${max}` : "v1;status=unmeasured";
+  } catch {
+    return "v1;status=unmeasured";
+  } finally {
+    if(loaded) URL.revokeObjectURL(loaded.url);
+  }
+}
+
 async function composeNativeRedraw(blob, plan, original) {
+  if (original.naturalWidth*original.naturalHeight>64_000_000) return {blob:null,proof:"v1;status=unmeasured"};
   const loaded = await loadImage(blob);
   try {
     const canvas = document.createElement("canvas");
@@ -3114,7 +3150,11 @@ async function composeNativeRedraw(blob, plan, original) {
     for (const face of plan.protect) {
       context.drawImage(original, face.x, face.y, face.width, face.height, face.x, face.y, face.width, face.height);
     }
-    return await canvasToBlob(canvas);
+    const output=await canvasToBlob(canvas);
+    const proof=await verifyNativeRedraw(output,original,plan);
+    // No verified native result if the final decoded pixels violate the
+    // protected-region contract or the measurement itself fails.
+    return {blob:/^v1;checked=[1-9]\d*;changed=0;max=0$/.test(proof)?output:null,proof};
   } finally {
     URL.revokeObjectURL(loaded.url);
   }

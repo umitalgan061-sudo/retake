@@ -117,3 +117,7 @@ R76 main'e bağımsız girdi; R74 ve R75 başarılı eski CI'larına rağmen R76
 ### R78 — teslim güvenliği
 
 Baş kapısından geçmeyen aday artık normal sonuç geçmişine girmez. En yüksek kimlikli ilk aday geçmiyorsa seçilen uygun aday gösterilir; tümü reddedilirse önceki sonuç korunur, yeni başarılı sonuç oluşturulmaz. R75 karşılaştırması önceki seçimi korur. Adaya özel kalite özeti doğru sıra numarasına bağlanır, rank-1 ton/kenar/ışık ölçümü başka adaya kopyalanmaz. Motor ölçümü nihai tarayıcı piksel ölçümü olarak sunulmaz. Yeni model/kalite eşiği yok.
+
+### R79 — nihai PNG piksel bütünlüğü
+
+Tarayıcı tam çözünürlükte birleştirdiği PNG'yi yeniden çözer; baş kutusu dışı ve korunan yüz piksellerini 256×256 parçalarla karşılaştırır. Ölçülemeyen veya fark bulunan native çıktı teslim edilmez; mevcut motor kopyası karşılaştırma olarak kalır. 64 MP üstünde native birleştirme yapılmaz. Ölçüm RGBA canvas pikselidir, EXIF/renk profili veya nihai ArcFace garantisi değildir.

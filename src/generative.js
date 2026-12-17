@@ -350,6 +350,25 @@ export function nativeCompositePlan(box, candidateSize, naturalSize, protectFace
   };
 }
 
+// R79: compare decoded RGBA, not encoded bytes. Every pixel outside the
+// authorized rectangle and every protected face pixel must be equal.
+export function compareProtectedTile(before, after, width, height, x0, y0, plan) {
+  if (!Number.isInteger(width)||!Number.isInteger(height)||width<=0||height<=0||
+      before?.length!==width*height*4||after?.length!==before.length||!plan?.patch) return null;
+  const inside=(x,y,b)=>x>=b.x&&y>=b.y&&x<b.x+b.width&&y<b.y+b.height;
+  let checked=0,changed=0,max=0;
+  for(let y=0;y<height;y++) for(let x=0;x<width;x++){
+    const gx=x+x0, gy=y+y0;
+    if(inside(gx,gy,plan.patch)&&!(plan.protect||[]).some(b=>inside(gx,gy,b))) continue;
+    checked++;
+    const i=(y*width+x)*4;
+    const d=Math.max(Math.abs(before[i]-after[i]),Math.abs(before[i+1]-after[i+1]),
+      Math.abs(before[i+2]-after[i+2]),Math.abs(before[i+3]-after[i+3]));
+    if(d){changed++;max=Math.max(max,d)}
+  }
+  return {checked,changed,max};
+}
+
 /** Report value: `replace;factor=1.000;faces=0` or `off:size-mismatch`. */
 export function nativeCompositeDiagnostic(plan, done = true) {
   if (!plan || plan.mode === "off") return `off:${plan?.reason || "no-plan"}`;

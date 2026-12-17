@@ -48,7 +48,7 @@ test("R69 report says whether the outside stayed the photo's own", () => {
   const base = { "x-retake-edit-mode": "generative", "x-retake-generative-provider": "local" };
   assert.equal(describeRedrawOutside({ ...base, "x-retake-redraw-outside": "v1;candidates=6;changed=0;max=0", "browser-redraw-native": "replace;factor=1.000;faces=0" }),
     "Maske dışı koruma: motorun kopyasında baş kutusu dışında hiçbir piksel değişmedi (6 aday); "
-    + "sonuç fotoğrafın kendi çözünürlüğünde; yalnız yeniden çizilen baş yerleştirildi, dışı birebir fotoğrafın kendi pikselleri.");
+    + "sonuç fotoğrafın kendi çözünürlüğünde; yalnız yeniden çizilen baş yerleştirildi; nihai PNG piksel eşitliği doğrulanmadı.");
   assert.match(describeRedrawOutside({ ...base, "x-retake-redraw-outside": "v1;candidates=2;changed=14;max=60", "browser-redraw-native": "compare;factor=1.969;faces=1" }),
     /14 piksel değişti \(en büyük fark 60\/255\); bu kural ihlali; fotoğraf motora 1\.969 kat küçültülerek gönderildi; .*karşılaştırmanı bekliyor\.$/);
   assert.match(describeRedrawOutside({ ...base, "browser-redraw-native": "off:no-box" }), /motor r69'dan eski olabilir.*baş kutusunu bildirmedi/);

@@ -22,7 +22,7 @@ from typing import Any
 
 try:
     from .identity_limits import identity_limit_header
-    from .self_correction import correction_header
+    from .self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
     from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header
     from .finishing_search import finishing_variants, select_measured_finish
     from .photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header
@@ -74,7 +74,7 @@ try:
     )
 except ImportError:
     from identity_limits import identity_limit_header
-    from self_correction import correction_header
+    from self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
     from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header
     from finishing_search import finishing_variants, select_measured_finish
     from photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header
@@ -203,7 +203,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r119"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r120"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3239,6 +3239,49 @@ def process_swap(
                 eye_status = "error"
                 print(f"[Retake] Göz açıklığı adayı atlandı: {type(error).__name__}", flush=True)
 
+        # R119 (opt-in, RETAKE_SELF_CORRECTION=1): one extra pass for a defect a
+        # newer measurement still sees but the step's own trigger missed. Only
+        # the eye (R97 height trigger) and mouth (R98 alignment) steps can run;
+        # same tournament, gates and identity floor. At most one pass.
+        self_correction_run = "off"
+        if centroid and metadata.get("targetLandmarks") and self_correction_enabled():
+            try:
+                retry = executable_retry({
+                    "X-Retake-Eye-Height": eye_height, "X-Retake-Eye-Opening": eye_status,
+                    "X-Retake-Mouth-Alignment": mouth_alignment, "X-Retake-Mouth-Preservation": mouth_status})
+                step = retry[0] if retry else None
+                result = "no-candidate"
+                if step is not None:
+                    source = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
+                    baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
+                    marks, width = metadata["targetLandmarks"], metadata["faceBounds"]["width"]
+                    winner = None
+                    if step == "eyes":
+                        pixels, _status, lowered = open_eye_candidate(source, baseline, marks, width, height_trigger=True)
+                        if pixels is not None:
+                            before = eye_open_ratio(source, baseline, marks, lowered)
+
+                            def retry_gain(path, _strength):
+                                after = eye_open_ratio(source, cv2.imread(str(path), cv2.IMREAD_UNCHANGED), marks, lowered)
+                                return None if after is None or before is None else after - before
+                            winner, result = measured_finish(baseline, pixels, "sc-eyes", retry_gain, EYE_MIN_GAIN)
+                    else:
+                        pixels, _status = open_mouth_candidate(source, baseline, marks, width, anchor_align=True)
+                        if pixels is not None:
+                            winner, result = measured_finish(baseline, pixels, "sc-mouth",
+                                                             lambda _path, strength: strength, .35)
+                    if winner:
+                        path, strength, _, value = winner
+                        shutil.copyfile(path, final_output)
+                        advance_visual(path)
+                        result_similarity = value
+                        verified_probe = visible_probes.get(path)
+                        finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
+                        print(f"[Retake] Öz düzeltme ek turu ({step}) doğrulandı: güç {strength:.2f}", flush=True)
+                self_correction_run = self_correction_run_header(step, result)
+            except Exception as error:
+                self_correction_run = f"v1;status=error:{type(error).__name__}"[:60]
+
         # Finest features (v24): eyes and lashes, brows, lips, nose tip and
         # teeth are measured one by one on the target mesh against the photo.
         # A soft feature gets its own detail back, a ringing one is softened
@@ -3640,6 +3683,7 @@ def process_swap(
             headers["X-Retake-Self-Correction"] = correction_header(headers)[:300]
         except Exception as error:
             headers["X-Retake-Self-Correction"] = f"v1;status=error:{type(error).__name__}"[:60]
+        headers["X-Retake-Self-Correction-Run"] = self_correction_run[:80]
         print(
             "İşlem tamamlandı: AlphaFace kimlik geçişi + UniFace yüksek frekanslı alt yüz detay "
             f"katmanı; dikişsiz ton/çok bantlı birleştirme; "
@@ -5232,7 +5276,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
             "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
-            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
+            "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-Self-Correction-Run, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
             "X-Retake-Generative-Provider, X-Retake-Generative-Model, X-Retake-Generative-Requested, X-Retake-Generative-Delivered, "
             "X-Retake-Generative-Scores, X-Retake-Generative-Errors, X-Retake-Generative-References, X-Retake-Generative-Size, "
@@ -5392,6 +5436,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "early_finish": True,
             # R118: opt-in persistent realism worker (RETAKE_PERSISTENT_REALISM=1), default off.
             "persistent_realism": persistent_realism_enabled(),
+            # R119: opt-in self-correction executor (RETAKE_SELF_CORRECTION=1), default off.
+            "self_correction_executor": self_correction_enabled(),
             # R115: local FLUX redraw requests can be captured and replayed too.
             "benchmark_redraw": True,
             "benchmark_redraw_cases": [row["slug"] for row in benchmark_cases(kind="redraw")],

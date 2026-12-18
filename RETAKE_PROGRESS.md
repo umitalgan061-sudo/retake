@@ -324,6 +324,26 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R119 — öz düzeltme 3.0 yürütücüsü (isteğe bağlı)
+
+**Neden:** R115 programı §6 ve §19.5: plan değil, bütçeli ve döngüsüz gerçek bir ek onarım turu.
+
+**Denetim:** R113 kusurları ve önerilen ek turu yalnız raporluyordu. Onarım adımlarının
+ikisinin (göz, ağız) ölçülmüş alternatif tetikleyicisi zaten var (R97, R98) ama yalnız ortam
+bayrağıyla, her işte açılıp kapanıyordu. Ten, gren ve doku için ikinci bir tetikleyici yok.
+
+**Yapılan:**
+- `tools/self_correction.py`: `executor_enabled`, `executable_retry` (yalnız göz/ağız, yalnız
+  tetikleyicisi kaçırmış veya hiç denenmemiş, en çok bir), `run_header`.
+- Motor: göz adımından sonra, ince ayrıntılardan önce; bayrak açıksa ve yüz noktaları varsa plan
+  kurulur, seçilen adım güçlü tetikleyiciyle yeniden önerilir ve `measured_finish` ile aynı
+  kapılardan geçer. Yalnız kazanan uygulanır; kimlik tabanı ve görsel ilerleme ilk turdaki gibi
+  güncellenir. Yeni başlık `X-Retake-Self-Correction-Run`, sağlıkta `self_correction_executor`.
+- Varsayılan kapalı; bayrak yokken davranış birebir aynı. Revizyon r120, kabuk v115.
+
+**Ölçülmedi:** gerçek fotoğraflarda kabul oranı, ek süre, kapıların yakalamadığı yeni kusur.
+Laboratuvarda bayrak açık/kapalı A/B ile karşılaştırılmalı.
+
 ## R118 — kalıcı gerçekçilik işçisi ve model yaşam döngüsü (isteğe bağlı)
 
 **Neden:** R115 programı §3: modeli bir kez yükle, oturumu yeniden kullan, VRAM bütçesi,

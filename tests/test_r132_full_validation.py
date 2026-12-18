@@ -39,6 +39,7 @@ class FullValidationTest(unittest.TestCase):
         routes = healthy_routes(REV)
         routes[doctor.ENGINE_URL + "/health"][1].update({"scene_tone": False, "anatomy_first": False, "gaze_repair": True})
         routes[doctor.SITE_URL + "/sw.js"] = (200, b'const SHELL_CACHE = "retake-shell-v120";')
+        routes[doctor.SITE_URL + "/retake-release.json"] = (200, {"version": 1, "files": 158, "publishSet": "a" * 64})
         self.net = FakeNet(routes)
 
     def context(self, **extra):
@@ -55,13 +56,34 @@ class FullValidationTest(unittest.TestCase):
             (self.models / f"{name}.hash").write_text(hash_value, encoding="utf-8")
 
     def test_versions_are_read_per_layer_and_compared(self):
-        report = validation.build(self.context())
+        from unittest import mock
+        with mock.patch.object(validation, "publish_set", return_value="a" * 64):
+            report = validation.build(self.context())
         versions = report["versions"]
         self.assertEqual(versions["repo_commit"], RELEASE)
         self.assertEqual(versions["github_main_commit"], RELEASE)
         self.assertEqual(versions["engine_revision"], REV)
-        self.assertEqual(versions["site_commit"], RELEASE)
-        self.assertTrue(versions["repo_matches_github"] and versions["engine_matches_repo"] and versions["site_shell_matches_repo"])
+        self.assertEqual(versions["site_publish_set"], "a" * 12)
+        self.assertTrue(versions["repo_matches_github"] and versions["engine_matches_repo"]
+                        and versions["site_shell_matches_repo"] and versions["site_matches_repo"])
+
+    def test_site_publish_set_differs_and_auto_update_line(self):
+        from unittest import mock
+        (self.home / ".retake" / "auto-update.json").write_text(json.dumps(
+            {"enabled": True, "last_result": "ci-pending", "checked_at": 2000.0 - 600}), encoding="utf-8")
+        routes = self.net.routes
+        routes[doctor.ENGINE_URL + "/health"][1]["quality_revision"] = "portrait-quality-20261218-r124"
+        with mock.patch.object(validation, "publish_set", return_value="b" * 64):
+            report = validation.build(self.context())
+        self.assertFalse(report["versions"]["site_matches_repo"])
+        self.assertEqual(report["auto_update"], {"enabled": True, "result": "ci-pending", "minutes_ago": 10})
+        text = validation.render_text(report)
+        self.assertIn("yayınlanan dosyalar depoyla aynı mı: HAYIR", text)
+        self.assertIn("Otomatik güncelleme: son kontrol 10 dk önce · Yeni sürüm var", text)
+        self.assertIn("bir sonraki kontrolde", text)
+
+    def test_real_checkout_has_a_publish_fingerprint(self):
+        self.assertRegex(validation.publish_set(ROOT) or "", r"^[0-9a-f]{64}$")
 
     def test_unreadable_layers_are_unmeasured_not_equal(self):
         self.net.routes.clear()
@@ -76,7 +98,7 @@ class FullValidationTest(unittest.TestCase):
     def test_offline_reads_no_github_or_site(self):
         report = validation.build(self.context(offline=True))
         self.assertIsNone(report["versions"]["github_main_commit"])
-        self.assertIsNone(report["versions"]["site_commit"])
+        self.assertIsNone(report["versions"]["site_publish_set"])
         self.assertFalse(any(call["url"].startswith(doctor.SITE_URL) for call in self.net.calls))
 
     def test_model_crc32_against_facefusion_hash_files(self):

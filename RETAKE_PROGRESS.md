@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R125 — fotoğrafa göre referans kalitesi
+
+- Yeni `tools/reference_quality.py`: netlik, parlaklık, kırpılma, hedefle ışık farkı; `dynamic_weights` ve `reference_quality_header`.
+- Motor: ölçüm havuz planından önce, hata işi bozmaz; `RETAKE_REFERENCE_WEIGHTS` bayrağı (kapalı), `/health` `reference_weights`.
+- Web: `describeReferenceQuality` Türkçe satır. Doğrulama aracı bayrağı listeler.
+- Testler: `tests/test_r125_reference_quality.py` (10) + JS testi. Gerçek GPU ölçümü yok.
+
 ## R132 (ön adım) — tek komutluk tam doğrulama
 
 - Yeni: `tools/retake_full_validation.py` + `.ps1` (doktor kontrolleri yeniden kullanılır; sürüm katmanları, GPU, model CRC32, katalog, bayraklar, isteğe bağlı senaryo çalıştırma, önceki raporla karşılaştırma).

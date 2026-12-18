@@ -22,6 +22,7 @@ from typing import Any
 
 try:
     from .identity_limits import identity_limit_header
+    from .reference_quality import reference_weights_enabled, measure_paths, measure_face_luma, dynamic_weights, reference_quality_header
     from .self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
     from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header, gaze_restore_candidate, gaze_shift_amount, GAZE_MIN_GAIN, lip_tone_candidate, lip_tone_deviation, LIP_MIN_GAIN
     from .finishing_search import finishing_variants, select_measured_finish
@@ -75,6 +76,7 @@ try:
     )
 except ImportError:
     from identity_limits import identity_limit_header
+    from reference_quality import reference_weights_enabled, measure_paths, measure_face_luma, dynamic_weights, reference_quality_header
     from self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
     from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header, gaze_restore_candidate, gaze_shift_amount, GAZE_MIN_GAIN, lip_tone_candidate, lip_tone_deviation, LIP_MIN_GAIN
     from finishing_search import finishing_variants, select_measured_finish
@@ -205,7 +207,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r126"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r127"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -1971,6 +1973,24 @@ def process_swap(
             "Aykırı referanslar çıkarılmadı; kimlik ağırlıkları 1 oya indirildi.",
             flush=True
         )
+        # R125: per-target reference quality (sharpness, exposure, light).
+        # Report-only unless RETAKE_REFERENCE_WEIGHTS=1; pools stay judged by
+        # the measured ArcFace score of the generated results either way.
+        reference_quality = "v1;status=unmeasured;measured=0"
+        try:
+            ref_quality = measure_paths(reference_paths)
+            target_luma = measure_face_luma(cv2.imread(str(target_path), cv2.IMREAD_COLOR), metadata["faceBounds"])
+            weights_enabled = reference_weights_enabled()
+            proposed, ref_labels = dynamic_weights(
+                weights, ref_quality, outliers=outlier_indices,
+                medians=identity_report.get("reference_median_similarities"),
+                pose_distances=metadata.get("poseDistances"), target_luma=target_luma)
+            reference_quality = reference_quality_header(
+                ref_quality, ref_labels, weights, proposed, enabled=weights_enabled, target_luma=target_luma)
+            if weights_enabled and len(proposed) == len(weights):
+                weights = proposed
+        except Exception as error:  # a measurement failure never blocks the job
+            print(f"Referans kalite ölçümü atlandı: {type(error).__name__}", flush=True)
         # All 25 photographs must be checked, but averaging all of their
         # embeddings can wash out distinctive facial traits. Create bounded
         # alternative pools: full / most self-consistent / closest target pose.
@@ -3792,6 +3812,7 @@ def process_swap(
                 sufficiency_from_level(identity_report.get("photo_level_similarity")),
                 identity_pool_scores, metadata.get("poseDistances"), outlier_indices,
                 metadata["faceBounds"]["width"])[:200],
+            "X-Retake-Reference-Quality": reference_quality[:160],
             "X-Retake-Identity-Model": identity_model,
             "X-Retake-Texture-Source": chosen_texture,
             "X-Retake-Compositing": "preblended",
@@ -5415,7 +5436,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Anatomy-First, X-Retake-Identity-Method, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Anatomy-First, X-Retake-Identity-Method, X-Retake-Reference-Quality, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-Self-Correction-Run, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -5587,6 +5608,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "beard_repair": os.environ.get("RETAKE_BEARD_REPAIR") == "1",
             "scene_tone": os.environ.get("RETAKE_SCENE_TONE") == "1",
             "anatomy_first": os.environ.get("RETAKE_ANATOMY_FIRST") == "1",
+            "reference_weights": os.environ.get("RETAKE_REFERENCE_WEIGHTS") == "1",
             # R115: local FLUX redraw requests can be captured and replayed too.
             "benchmark_redraw": True,
             "benchmark_redraw_cases": [row["slug"] for row in benchmark_cases(kind="redraw")],

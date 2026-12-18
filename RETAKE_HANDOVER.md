@@ -76,6 +76,7 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R125: `RETAKE_REFERENCE_WEIGHTS=1` (varsayılan kapalı) bulanık/kötü pozlanmış/farklı ışıktaki referansların ağırlığını düşürür, net ve poza yakın olanları bir adım yükseltir; `X-Retake-Reference-Quality` her işte gölge rapor.
 R132 ön adım: `.\tools\retake_full_validation.ps1` tek komutla sürüm katmanlarını, CUDA/VRAM, model CRC32, 21 senaryolu kataloğu ve bayrakları raporlar; `-Calistir hizli` gerçek GPU çalıştırmasıdır. Rapor `~/.retake/validation` altında kalır.
 R124: `RETAKE_ANATOMY_FIRST=1` (varsayılan kapalı) anatomi kusuru ekleyen adayın kimlik puanıyla seçilmesini engeller;
 `X-Retake-Anatomy-First`, yalnız rapor `X-Retake-Identity-Method`. Revizyon r125, kabuk v120.

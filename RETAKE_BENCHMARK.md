@@ -43,4 +43,4 @@ Senaryo başına: motor revizyonu, mod (hızlı/tam), tohum ve parametreler moto
 
 | Tarih | Motor | Senaryo sayısı | Kaynak |
 | --- | --- | --- | --- |
-| — | — | — | Henüz `retake_full_validation.ps1 -Calistir` raporu gelmedi |
+| 18 Ara 16:11 | r125 | 0 (katalog boş) | İlk doğrulama raporu: yalnız sürüm/donanım/model bütünlüğü; GPU senaryo çalıştırması yok |

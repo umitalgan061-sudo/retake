@@ -7,7 +7,7 @@ güncellendiği anlamına gelmez.
 | --- | --- | --- |
 | Web (Hosting) | **Canlıda R124** (`15ff610`, `retake-shell-v120`); R132 doğrulama aracı PR'ı birleşince v121 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified: true`, 158/158 dosya, 0 uyuşmazlık (run 50297910090). Canlı sunucuya bu oturumdan doğrudan erişim vekil sunucu tarafından engelli. |
 | Kalite hattı (motor, main) | `portrait-quality-20261216-r125` (R124); R132 ile `r126` | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
-| Yerel motor (PC) | **Bu oturumdan ölçülemez** | Tek kaynak: `.\tools\retake_full_validation.ps1` raporundaki "Motor" satırı ve "depoyla aynı mı" alanı. Otomatik güncelleme açık ama kurulduğu kanıtlanmadan güncellendi denmez. |
+| Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R124) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
 | Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
 | Test kataloğu | 21 senaryo tanımlı (R132 ile 13 yeni) | Hangi senaryoların kayıtlı olduğu yalnız PC'de görülebilir; doğrulama raporu "Hazır/Eksik" listesini verir. |

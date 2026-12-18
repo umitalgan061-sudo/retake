@@ -58,3 +58,15 @@ test("R124 anatomy-first and identity method lines", async () => {
   assert.match(line, /AlphaFace 2 aday \(2 anatomisi temiz\)/);
   assert.match(line, /en iyi kimlik AlphaFace ile geldi/);
 });
+
+test("R125 reference quality is described in Turkish, shadow vs on", async () => {
+  const { describeReferenceQuality } = await import("../src/diagnostics.js");
+  assert.equal(describeReferenceQuality(""), "");
+  assert.equal(describeReferenceQuality("v1;status=unmeasured;measured=2"), "Referans fotoğraf kalitesi: ölçülmedi.");
+  const shadow = describeReferenceQuality("v1;mode=shadow;n=25;measured=25;blurry=2;dark=0;bright=0;clipped=0;light_far=3;close_sharp=4;changed=7;weight=50>47");
+  assert.match(shadow, /25 ölçüldü/);
+  assert.match(shadow, /2 bulanık, 3 bu fotoğraftan çok farklı ışıkta/);
+  assert.match(shadow, /7 referansı değiştirirdi \(yalnız rapor\)/);
+  const on = describeReferenceQuality("v1;mode=on;n=25;measured=25;blurry=0;dark=0;bright=0;clipped=0;light_far=na;close_sharp=0;changed=0;weight=50>50");
+  assert.match(on, /belirgin sorun yok\.$/);
+});

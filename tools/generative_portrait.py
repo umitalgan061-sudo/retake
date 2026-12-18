@@ -442,6 +442,31 @@ def generate_openai(config: ProviderConfig, scene_jpeg: bytes, reference_jpegs: 
     return openai_image(payload)
 
 
+# R128: "Natural expression" let the redraw close an open mouth, draw teeth
+# the photo does not show, or move the gaze. With the flag the prompt names
+# the photo's own measured mouth state and asks for its gaze.
+EXPRESSION_CLAUSES = {
+    "closed": "Keep the lips closed exactly as in Image 1; do not show teeth.",
+    "open": "Keep the mouth open exactly as much as in Image 1; show teeth only where Image 1 shows them.",
+    "unknown": "Keep the mouth as open or closed as in Image 1; do not add teeth that Image 1 does not show.",
+}
+GAZE_CLAUSE = "Keep the gaze direction and eyelid opening of Image 1."
+
+
+def expression_lock_enabled(env=None) -> bool:
+    return (env if env is not None else os.environ).get("RETAKE_REDRAW_EXPRESSION_LOCK") == "1"
+
+
+def expression_clause(mouth_state) -> str:
+    state = mouth_state if mouth_state in EXPRESSION_CLAUSES else "unknown"
+    return EXPRESSION_CLAUSES[state] + " " + GAZE_CLAUSE
+
+
+def expression_lock_header(enabled: bool, mouth_state) -> str:
+    state = mouth_state if mouth_state in ("open", "closed") else "unknown"
+    return f"v1;mode={'on' if enabled else 'shadow'};mouth={state}"
+
+
 LOCAL_PROMPT = (
     "Image 1 is a crop of a real photograph. The other images show one real person. Redraw the head of the "
     "person in Image 1 as exactly this person: face shape, eyes, eyebrows, nose, lips, cheeks, jaw, chin, "
@@ -1744,9 +1769,14 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
     before = score(centroid, [probe])[0] if probe is not None else None
 
     prompt = build_prompt(request.get("instruction", ""))
+    expression_lock = "off"
     if config.provider == "local":
         extra = clean_instruction(request.get("instruction", ""))
-        prompt = LOCAL_PROMPT + (f" Also: {extra}" if extra else "")
+        # R128: keep the photo's measured mouth state and gaze (flag, default off).
+        clause = expression_clause(request.get("mouthState"))
+        locked = expression_lock_enabled()
+        expression_lock = expression_lock_header(locked, request.get("mouthState"))
+        prompt = LOCAL_PROMPT + (" " + clause if locked else "") + (f" Also: {extra}" if extra else "")
     aspect = nearest_aspect(scene_w, scene_h)
     if call is None:
         def call(scene: bytes, refs: list[bytes], text: str, ratio: str, image_size: str) -> bytes:
@@ -2065,6 +2095,7 @@ def generate_and_verify(request: Mapping[str, Any], *, config: ProviderConfig, t
         "X-Retake-Generative-Aspect": aspect if config.provider == "gemini" else "",
         "X-Retake-Generative-Region": "head-in-body" if config.provider == "local" else "full",
         "X-Retake-Generative-Instruction": "on" if clean_instruction(request.get("instruction", "")) else "off",
+        "X-Retake-Redraw-Expression-Lock": expression_lock,
         "X-Retake-Generative-Attempt": str(int(request.get("attempt") or 0)) if config.provider == "local" else "",
         "X-Retake-Generative-Cost": "" if not price else f"{price * len(images):.3f}",
         "X-Retake-Similarity": "" if scores[best] is None else f"{scores[best]:.4f}",

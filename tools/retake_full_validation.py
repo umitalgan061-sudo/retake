@@ -56,6 +56,7 @@ FLAGS = (
     ("scene_tone", "R123 sahneye uyarlanmış ten tonu"),
     ("anatomy_first", "R124 önce anatomi seçimi"),
     ("reference_weights", "R125 fotoğrafa göre referans ağırlıkları"),
+    ("expression_lock", "R128 yeniden çizimde ifade kilidi"),
     ("local_calibration", "Yerel kalibrasyon"),
 )
 STATUS_TR = {"ok": "TAMAM", "warn": "UYARI", "fail": "SORUN", "info": "BİLGİ", "unmeasured": "ÖLÇÜLMEDİ"}

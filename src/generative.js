@@ -489,3 +489,16 @@ export function eyewearResidueDiagnostic(verdict) {
   return "v1;status=" + verdict.status + (verdict.photo ? ";photo=" + verdict.photo.join(",") : "") +
     (verdict.candidate ? ";candidate=" + verdict.candidate.join(",") : "") + (verdict.reason ? ";reason=" + verdict.reason : "");
 }
+
+// R128: the photo's own mouth state for the local redraw prompt. The ratio is
+// the inner-lip gap over the mouth width on the browser's 478-point mesh
+// (quality.portraitGeometry). Between the two limits the state is unknown and
+// nothing is asked of the model. The engine uses it only with its
+// expression-lock flag; otherwise it reports what it would have asked.
+export const MOUTH_STATE_LIMITS = Object.freeze({ closed: .06, open: .18 });
+export function mouthStateFromRatio(ratio, limits = MOUTH_STATE_LIMITS) {
+  if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1.5) return "unknown";
+  if (ratio < limits.closed) return "closed";
+  if (ratio > limits.open) return "open";
+  return "unknown";
+}

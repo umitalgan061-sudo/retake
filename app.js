@@ -52,7 +52,7 @@ import {
 import {
   chooseGenerativeReferences, referenceCoverage, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
-  eyewearResidue, describeEyewearResidue, eyewearResidueDiagnostic,
+  eyewearResidue, describeEyewearResidue, eyewearResidueDiagnostic, mouthStateFromRatio,
   EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery, allowEarlyRecovery,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, historyEvictionIndex, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
@@ -2925,6 +2925,8 @@ async function runGenerativeEdit(options = {}) {
     const scene = fitWithin(natural.width, natural.height, SCENE_MAX_EDGE);
     const faceBounds = generativeFaceBounds(targetSnapshot.faces[faceIndex], natural.width, natural.height, scene.scale);
     if (!faceBounds) throw new Error("Seçilen yüzün konumu ölçülemedi.");
+    // R128: measured mouth state of the photo (closed/open/unknown) for the local redraw.
+    const mouthState = mouthStateFromRatio(portraitGeometry(targetSnapshot.faces[faceIndex]?.mesh, natural.width, natural.height)?.values?.mouthOpen);
     const readyReferences = state.references.filter((reference) => reference.status === "ready" && reference.image && reference.blob);
     const eligibleReferences = Array.from({length: local ? inputs.referenceBlobs.length : readyReferences.length}, (_,index)=>index)
       .filter(index => local ? inputs.referenceBlobs[index] instanceof Blob : readyReferences[index]?.image?.naturalWidth > 0);
@@ -2955,7 +2957,7 @@ async function runGenerativeEdit(options = {}) {
     const redrawScenario = redrawBenchmarkCase({ provider, redrawSupported: state.faceFusionStatus?.benchmarkRedraw, value: benchmarkSelect?.value });
     if (redrawScenario) benchmarkSelect.value = "";
     form.append("metadata", JSON.stringify({
-      ...(local ? { eyewearRemove: !state.engine.remote && accessories.eyewear === "remove" } : {}),
+      ...(local ? { eyewearRemove: !state.engine.remote && accessories.eyewear === "remove", mouthState } : {}),
       ...(redrawScenario ? { benchmarkCase: redrawScenario } : {}),
       consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt } : {}),
       protectFaces,
@@ -3075,6 +3077,7 @@ async function runGenerativeEdit(options = {}) {
       ...(residueOf(candidate) ? { "browser-redraw-eyewear-residue": eyewearResidueDiagnostic(residueOf(candidate)) } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
       ...(diagnostics["x-retake-redraw-semantic"] ? {"browser-redraw-semantic": diagnostics["x-retake-redraw-semantic"]} : {}),
+      ...(diagnostics["x-retake-redraw-expression-lock"] ? {"browser-redraw-expression-lock": diagnostics["x-retake-redraw-expression-lock"]} : {}),
       ...(candidate.rank === 1 && diagnostics["x-retake-redraw-eyewear-repair"] ? {"browser-redraw-eyewear-repair": diagnostics["x-retake-redraw-eyewear-repair"]} : {}),
       ...(diagnostics["x-retake-redraw-worker-timing"] ? {"browser-redraw-worker-timing": diagnostics["x-retake-redraw-worker-timing"]} : {}),
       ...(local ? { "browser-redraw-attempt": String(attempt), "browser-redraw-native": candidate.nativeValue || nativeValue } : {}),

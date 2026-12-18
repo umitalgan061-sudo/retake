@@ -85,7 +85,7 @@ export function compareChoices(items, current) {
   const list = Array.isArray(items) ? items : [];
   const choices = [{ value: "original", label: "Orijinal" }];
   list.forEach((item, index) => {
-    if (item && item !== current) choices.push({ value: String(index), label: `Görünüm ${index + 1}${item.favorite ? " ★" : ""}` });
+    if (item && item !== current) choices.push({ value: String(index), label: `Görünüm ${index + 1}${item.favorite ? " ♥" : ""}` });
   });
   return choices;
 }

@@ -8,7 +8,7 @@ test("R135 compare choices list the original and every other result", () => {
   assert.deepEqual(compareChoices([a, b, c], c), [
     { value: "original", label: "Orijinal" },
     { value: "0", label: "Görünüm 1" },
-    { value: "1", label: "Görünüm 2 ★" }
+    { value: "1", label: "Görünüm 2 ♥" }
   ]);
   assert.deepEqual(compareChoices(null, a), [{ value: "original", label: "Orijinal" }]);
 });

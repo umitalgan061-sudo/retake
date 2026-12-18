@@ -324,6 +324,14 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R136 — isteğe bağlı kalıcı görünüm geçmişi
+
+- `src/result-history.js` (yeni): `historyRecord`, `fitsHistoryBudget`, `isHistoryRecord`, `describeSavedHistory`, `saveHistory`/`loadHistory`/`clearHistory` (IndexedDB, tek kayıt).
+- `index.html`: "Görünüm geçmişini bu cihazda sakla" bölümü (varsayılan kapalı seçenek, geri yükle, kaydı sil).
+- `app.js`: `initializeHistoryKeeper`, gecikmeli kayıt (`scheduleHistorySave`), onaylı geri yükleme (`restoreShownResults` mesaj alır), onaylı silme; favori simgesi ♥.
+- `sw.js`: modül önbellekte, kabuk v131.
+- Testler: `tests/r136-saved-history.test.js` (4); R135 testi ♥ simgesine göre güncellendi. Motor değişmedi (r132).
+
 ## R135 — adayları yan yana karşılaştırma
 
 - `src/studio.js`: `compareChoices`, `resolveCompareBase`, `inspectorStrength`, L kısayolu.

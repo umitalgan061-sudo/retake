@@ -138,7 +138,7 @@
               <div id="historyStrip" class="history-strip" role="group" aria-label="Oluşturulan görünümler"></div>
               <div class="tool-actions">
                 <button id="inspectButton" class="download-button" type="button" title="Sonucu büyük görünümde yakınlaştırarak incele">İncele</button>
-                <button id="favoriteButton" class="download-button" type="button" aria-pressed="false" title="Favori görünüm, geçmiş dolduğunda silinmez (bu oturum boyunca)">☆ Favori</button>
+                <button id="favoriteButton" class="download-button" type="button" aria-pressed="false" title="Favori görünüm, geçmiş dolduğunda silinmez (geçmiş saklama kapalıysa bu sekme açık kaldıkça)">♡ Favori</button>
               </div>
               <button id="useResultAsTargetButton" class="download-button" type="button" hidden>Bu görünümü hedef fotoğraf yap</button>
             </div>
@@ -236,6 +236,19 @@
                 <button id="baselineClear" class="download-button" type="button" disabled>Ölçütü sil</button>
               </div>
               <p class="disabled-note">Tek ölçüt saklanır; görsel, dosya adı veya yüz gömme vektörü kaydedilmez. Aynı fotoğraf, referanslar ve ayarlarla tekrar dene. Ölçümler cihazda kalır; tanı raporunu kopyalarsan yalnız sayısal kıyas paylaşılır.</p>
+            </details>
+            <details id="historyKeepDetails" class="profile-details">
+              <summary><span>Görünüm geçmişini bu cihazda sakla</span></summary>
+              <label class="real-face-toggle" for="historyKeepToggle">
+                <input id="historyKeepToggle" type="checkbox">
+                <span><strong>Son oturumu bu tarayıcıda sakla</strong><small>Fotoğraf ve en fazla 6 görünüm (favoriler dahil) sayfa yenilense de geri yüklenebilir</small></span>
+              </label>
+              <p id="historyKeepStatus" class="disabled-note" aria-live="polite">Kapalı: görünümler yalnız bu sekmenin belleğinde.</p>
+              <div class="export-row">
+                <button id="historyRestoreButton" class="download-button" type="button" disabled>Son oturumu geri yükle</button>
+                <button id="historyDeleteButton" class="download-button" type="button" disabled>Kaydı sil</button>
+              </div>
+              <p class="disabled-note">Kayıt yalnız bu tarayıcının yerel deposunda durur; motora, buluta veya başka bir yere gönderilmez. En yeni oturum öncekinin yerine geçer. Paylaşılan bir bilgisayarda açma.</p>
             </details>
             <p id="disabledNote" class="disabled-note">Ultra Mod her seferinde birden fazla adayı karşılaştırır ve en iyi tek sonucu gösterir.</p>
           </section>
@@ -356,7 +369,7 @@
         </label>
         <button id="inspectorLayout" type="button" aria-pressed="false">Yan yana</button>
         <button id="inspectorBefore" type="button" aria-pressed="false">Önce</button>
-        <button id="inspectorFavorite" type="button" aria-pressed="false">☆ Favori</button>
+        <button id="inspectorFavorite" type="button" aria-pressed="false">♡ Favori</button>
         <button id="inspectorFullscreen" type="button">Tam ekran</button>
         <button id="inspectorClose" type="button">Kapat</button>
       </div>

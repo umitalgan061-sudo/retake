@@ -61,6 +61,7 @@ Kazanan seçimi `prefer_ultra_candidate` (kimlik önce, `IDENTITY_BAND` 0.010) i
 | R120 bakış, R121 dudak/diş tonu, R122 sakal onarımı | `tools/retake_appearance.py` ve ilgili modüller | Bayrak, kapalı |
 | R123 sahneye uyarlanmış ten tonu | `photo_naturalness.scene_tone_settings` | `RETAKE_SCENE_TONE=1`, kapalı |
 | R124 önce anatomi (ölçülmüş anatomi vetosu az olan aday, kimlik bandı içindeyse kazanır) | `tools/identity_method.py` | `RETAKE_ANATOMY_FIRST=1`, kapalı; `X-Retake-Identity-Method` her zaman gölge rapor |
+| R136 isteğe bağlı kalıcı görünüm geçmişi | `src/result-history.js` / `app.js` `initializeHistoryKeeper` | `retake-keep-history-v1` (varsayılan kapalı), IndexedDB `retake-private-result-history`, web v131 |
 | R135 aday karşılaştırma ve yan yana düzen | `src/studio.js` `compareChoices`/`inspectorStrength` / `app.js` `bindInspectorSurface` | Bayrak yok (yalnız görünüm), web v130 |
 | R134 sonuç inceleme penceresi ve favoriler | `src/studio.js` / `app.js` `initializeInspector` | Bayrak yok (yalnız görünüm; piksel değişmez), web v129 |
 | R133 kalibrasyon bağımsız testi ve yedekli sıfırlama | `ultra_calibration.holdout_status` / `CalibrationStore.reset` | Bayrak yok (gölge); `X-Retake-Calibration-Holdout`, `POST /api/calibration/reset` |

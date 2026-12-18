@@ -25,6 +25,9 @@ import {
   clampView, zoomAt, panBy, resetView, zoomLabel, stepIndex, inspectorAction, evictionIndex, ZOOM_STEP,
   compareChoices, resolveCompareBase, inspectorStrength
 } from "./src/studio.js";
+import {
+  HISTORY_PREFERENCE_KEY, historyRecord, fitsHistoryBudget, describeSavedHistory, saveHistory, loadHistory, clearHistory
+} from "./src/result-history.js";
 import { alphaMaskFromRGBA, binaryExtentFromRGBA, compositeMaskedRGBA, compositePreblendedRGBA, inspectOutsideMaskIntegrity } from "./src/face-only.js";
 import { calculateReferenceWeight, getSimilarityTransform, weightedAverageRGBA, summarizeReferenceCoverage, describeReferenceBankCoverage } from "./src/identity-profile.js";
 import {
@@ -187,6 +190,11 @@ const elements = {
   inspectorSideBaseLabel: $("#inspectorSideBaseLabel"),
   inspectorSideResultLabel: $("#inspectorSideResultLabel"),
   inspectorNote: $("#inspectorNote"),
+  historyKeepDetails: $("#historyKeepDetails"),
+  historyKeepToggle: $("#historyKeepToggle"),
+  historyKeepStatus: $("#historyKeepStatus"),
+  historyRestoreButton: $("#historyRestoreButton"),
+  historyDeleteButton: $("#historyDeleteButton"),
   inspectorPosition: $("#inspectorPosition"),
   inspectorZoom: $("#inspectorZoom"),
   inspectorPrev: $("#inspectorPrev"),
@@ -885,7 +893,7 @@ function showFavoriteState(item) {
   for (const button of [elements.favoriteButton, elements.inspectorFavorite]) {
     if (!button) continue;
     button.setAttribute("aria-pressed", String(item?.favorite === true));
-    button.textContent = item?.favorite ? "★ Favoride" : "☆ Favori";
+    button.textContent = item?.favorite ? "♥ Favoride" : "♡ Favori";
   }
 }
 
@@ -895,7 +903,98 @@ function toggleFavorite() {
   item.favorite = !item.favorite;
   showFavoriteState(item);
   renderResultHistory();
-  showToast(item.favorite ? "Favorilere eklendi; geçmiş dolduğunda bu görünüm silinmez (bu oturum boyunca)." : "Favorilerden çıkarıldı.");
+  scheduleHistorySave();
+  showToast(item.favorite
+    ? (elements.historyKeepToggle?.checked ? "Favorilere eklendi; geçmiş dolduğunda bu görünüm silinmez." : "Favorilere eklendi; geçmiş dolduğunda bu görünüm silinmez (bu sekme açık kaldıkça).")
+    : "Favorilerden çıkarıldı.");
+}
+
+// R136: the last session, kept in this browser only when the person turns it on.
+const historyKeeper = { timer: null, record: null };
+
+function showHistoryKeepState(note = "") {
+  if (!elements.historyKeepToggle) return;
+  const on = elements.historyKeepToggle.checked;
+  elements.historyRestoreButton.disabled = !historyKeeper.record;
+  elements.historyDeleteButton.disabled = !historyKeeper.record;
+  const mode = on ? "Açık: yeni görünümler bu tarayıcıya kaydedilir." : "Kapalı: yeni görünümler kaydedilmez.";
+  elements.historyKeepStatus.textContent = [note, mode, describeSavedHistory(historyKeeper.record)].filter(Boolean).join(" ");
+}
+
+function scheduleHistorySave() {
+  if (!elements.historyKeepToggle?.checked) return;
+  clearTimeout(historyKeeper.timer);
+  historyKeeper.timer = setTimeout(saveHistoryNow, 800);
+}
+
+async function saveHistoryNow() {
+  if (!elements.historyKeepToggle?.checked) return;
+  const record = historyRecord({ results: state.results, shown: state.result, target: state.target, faceIndex: state.selectedFaceIndex });
+  if (!record) return;
+  if (!fitsHistoryBudget(record)) {
+    showHistoryKeepState("Bu oturum yerel saklama sınırını (200 MB) aşıyor; kaydedilmedi, önceki kayıt duruyor.");
+    return;
+  }
+  try {
+    await saveHistory(record);
+    historyKeeper.record = record;
+    showHistoryKeepState();
+  } catch {
+    showHistoryKeepState("Geçmiş bu tarayıcıya kaydedilemedi; önceki kayıt değişmedi.");
+  }
+}
+
+async function restoreSavedHistory() {
+  const record = historyKeeper.record;
+  if (!record || state.isSwapping || state.targetLoading) return;
+  if (state.results.length) {
+    const confirmed = await showAppDialog({
+      title: "Son oturum geri yüklensin mi?",
+      message: "Ekrandaki fotoğraf ve görünümlerin yerine kayıtlı oturum açılır. Ekrandakiler kaydedilmediyse kaybolur.",
+      confirmLabel: "Geri yükle"
+    });
+    if (!confirmed) return;
+  }
+  const file = new File([record.file], record.fileName, { type: record.file.type || "image/png" });
+  await restoreShownResults({ file, faceIndex: record.faceIndex, items: record.items, shownIndex: record.shownIndex },
+    `Son oturum geri yüklendi: ${record.items.length} görünüm.`);
+}
+
+async function deleteSavedHistory() {
+  const confirmed = await showAppDialog({
+    title: "Kayıtlı oturum silinsin mi?",
+    message: "Bu tarayıcıdaki kayıtlı fotoğraf ve görünümler silinir. Ekrandakiler ve indirdiğin dosyalar etkilenmez.",
+    confirmLabel: "Kaydı sil",
+    danger: true
+  });
+  if (!confirmed) return;
+  try {
+    await clearHistory();
+    historyKeeper.record = null;
+    showHistoryKeepState("Kayıt silindi.");
+  } catch {
+    showHistoryKeepState("Kayıt silinemedi; tekrar dene.");
+  }
+}
+
+async function initializeHistoryKeeper() {
+  if (!elements.historyKeepToggle) return;
+  try { elements.historyKeepToggle.checked = window.localStorage.getItem(HISTORY_PREFERENCE_KEY) === "on"; } catch { /* optional storage */ }
+  elements.historyKeepToggle.addEventListener("change", () => {
+    const on = elements.historyKeepToggle.checked;
+    try { window.localStorage.setItem(HISTORY_PREFERENCE_KEY, on ? "on" : "off"); } catch { /* optional storage */ }
+    showHistoryKeepState(on ? "" : "Kayıt silinmedi; istersen Kaydı sil ile kaldırabilirsin.");
+    if (on) scheduleHistorySave();
+  });
+  elements.historyRestoreButton.addEventListener("click", () => restoreSavedHistory());
+  elements.historyDeleteButton.addEventListener("click", () => deleteSavedHistory());
+  try {
+    historyKeeper.record = await loadHistory();
+  } catch {
+    historyKeeper.record = null;
+  }
+  if (historyKeeper.record) elements.historyKeepDetails.open = true;
+  showHistoryKeepState();
 }
 
 const inspector = { view: resetView(), base: null, side: false };
@@ -1148,7 +1247,7 @@ function renderResultHistory() {
     }
     if (item.favorite) {
       button.classList.add("is-favorite");
-      caption.textContent = "★ " + caption.textContent;
+      caption.textContent = "♥ " + caption.textContent;
       button.title += " · favori";
     }
     if (index === best && state.results.length > 1) {
@@ -1181,6 +1280,7 @@ function selectResult(index) {
   elements.useResultAsTargetButton.hidden = item.generative !== true;
   showFavoriteState(item);
   if (elements.inspectorDialog?.open) showInspectorItem();
+  scheduleHistorySave();
   const quality = [
     describeSimilarity(item.similarity, item.before, item.referenceMedian),
     redrawIdentityScope(item.diagnostics || {}),
@@ -3441,7 +3541,7 @@ async function polishRegenerated(blob, redrawDiagnostics = null) {
 }
 
 // R55: a failed identity pass must not cost the person the photo and results on screen.
-async function restoreShownResults(saved) {
+async function restoreShownResults(saved, message = "Kimlik pekiştirme tamamlanamadı; önceki fotoğraf ve sonuçlar geri yüklendi.") {
   state.chainPending = true;
   try {
     await setTargetPhoto(saved.file);
@@ -3455,7 +3555,7 @@ async function restoreShownResults(saved) {
     state.results = saved.items.map((item) => ({ ...item, url: createObjectURL(item.blob) }));
     selectResult(saved.shownIndex);
     updateSwapAvailability();
-    showToast("Kimlik pekiştirme tamamlanamadı; önceki fotoğraf ve sonuçlar geri yüklendi.");
+    showToast(message);
   } finally {
     state.chainPending = false;
   }
@@ -4441,6 +4541,7 @@ async function initializeApp() {
   initializeEngineSettings();
   initializeHoldToCompare();
   initializeInspector();
+  initializeHistoryKeeper();
 
   // The sculpture's opening animation gets the first seconds to itself; the
   // heavy work (face model, 25 reference photos) starts once the page is

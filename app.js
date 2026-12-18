@@ -123,7 +123,7 @@ import {
   saveCachedProfile
 } from "./src/profile-storage.js";
 
-import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult, earlyFinishState } from "./src/job-delivery.js";
+import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult, earlyFinishState, cancelState } from "./src/job-delivery.js";
 
 const MAX_PREVIEW_EDGE = 2048;
 const MAX_REFERENCE_EDGE = 2048;
@@ -262,6 +262,7 @@ const elements = {
   waitTitle: $("#waitTitle"),
   waitTimer: $("#waitTimer"),
   earlyFinishButton: $("#earlyFinishButton"),
+  cancelJobButton: $("#cancelJobButton"),
   outputSymbol: $(".output-symbol"),
   outputTitle: $("#outputTitle"),
   outputStatus: $("#outputStatus"),
@@ -3004,6 +3005,11 @@ function hideWaitStage() {
     elements.earlyFinishButton.hidden = true;
     elements.earlyFinishButton.onclick = null;
   }
+  if (elements.cancelJobButton) {
+    elements.cancelJobButton.hidden = true;
+    elements.cancelJobButton.onclick = null;
+    elements.cancelJobButton.disabled = false;
+  }
   elements.outputStage.classList.remove("is-waiting");
   stones.wait?.setAutopilot(false);
 }
@@ -3028,6 +3034,7 @@ async function waitForEngineJob(jobId, total, readEngine = engineFetch) {
       `${Math.min(job.step + 1, job.total || total)} / ${job.total || total} · ${job.stage}` + (remaining ? ` · ${remaining}` : "") + (minimumRemaining ? ` · Ultra min. kalan ${minimumRemaining}` : "")
     );
     showEarlyFinish(jobId, job, readEngine);
+    showCancelJob(jobId, job, readEngine);
     if (job.status === "done") return;
   }
 }
@@ -3064,6 +3071,53 @@ function showEarlyFinish(jobId, job, readEngine) {
     } catch {
       button.disabled = false;
       showToast("Erken bitirme isteği motora ulaşmadı; işlem kendi süresinde devam ediyor.");
+    }
+  };
+}
+
+// R137: "İptal et" stops the job at its next safe point and delivers nothing.
+// It only appears on engines that report the field, and says "requested" only
+// once the engine accepted it; the job's own thread frees the GPU.
+function showCancelJob(jobId, job, readEngine) {
+  const button = elements.cancelJobButton;
+  if (!button) return;
+  const view = cancelState(job);
+  button.hidden = view === "hidden";
+  if (view === "requested") {
+    button.disabled = true;
+    button.textContent = "İptal istendi";
+    button.onclick = null;
+    return;
+  }
+  if (view !== "available" || button.onclick) return;
+  button.disabled = false;
+  button.textContent = "İptal et";
+  button.onclick = async () => {
+    button.disabled = true;
+    const confirmed = await showAppDialog({
+      title: "İş iptal edilsin mi?",
+      message: "İş bir sonraki güvenli noktada durur ve sonuç üretilmez. Çalışan GPU adımı önce biter. Ekrandaki önceki sonuçlar korunur.",
+      confirmLabel: "İptal et",
+      cancelLabel: "Devam etsin",
+      danger: true
+    });
+    if (!confirmed) {
+      button.disabled = false;
+      return;
+    }
+    try {
+      const response = await readEngine("/api/jobs/" + encodeURIComponent(jobId) + "/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: "{}"
+      });
+      if (response.status !== 202) throw new Error("not accepted");
+      button.textContent = "İptal istendi";
+      button.onclick = null;
+      showToast("İptal istendi; çalışan adım bitince iş durdurulacak.");
+    } catch {
+      button.disabled = false;
+      showToast("İptal isteği motora ulaşmadı; işlem devam ediyor.");
     }
   };
 }
@@ -3482,20 +3536,21 @@ async function runGenerativeEdit(options = {}) {
           (otherClear ? "; geçmişte kalıntı çizgisi ölçülmeyen bir aday var, karşılaştırabilirsin." : "; yeniden denemek yeni tohumlar dener.") : ""));
     setRuntimeStatus(accessoryEvidence ? "Aday hazır · aksesuar kontrolü bekliyor" : "Yeniden üretim tamamlandı · sonuç hazır");
   } catch (error) {
-    console.error("Yeniden üretim başarısız:", error);
+    const cancelled = error?.cancelled === true;
+    if (!cancelled) console.error("Yeniden üretim başarısız:", error);
     failed = true;
     if (state.result) {
       elements.outputTitle.textContent = "Önceki sonuç korunuyor";
-      elements.outputStatus.textContent = "Yeniden denenebilir";
+      elements.outputStatus.textContent = cancelled ? "İptal edildi" : "Yeniden denenebilir";
     } else {
-      elements.outputTitle.textContent = "Yeniden üretim tamamlanamadı";
-      elements.outputStatus.textContent = "Hata";
+      elements.outputTitle.textContent = cancelled ? "Yeniden üretim iptal edildi" : "Yeniden üretim tamamlanamadı";
+      elements.outputStatus.textContent = cancelled ? "İptal edildi" : "Hata";
       elements.outputPlaceholder.hidden = false;
-      elements.outputPlaceholder.querySelector("strong").textContent = "Yeniden üretim başarısız";
+      elements.outputPlaceholder.querySelector("strong").textContent = cancelled ? "Yeniden üretim iptal edildi" : "Yeniden üretim başarısız";
       elements.outputMessage.textContent = error.message || "Yeniden üretim isteği başarısız oldu.";
     }
     showToast(error.message || "Yeniden üretim başarısız.");
-    setRuntimeStatus("Yeniden üretim · hata");
+    setRuntimeStatus(cancelled ? "Yeniden üretim · iptal edildi" : "Yeniden üretim · hata");
   } finally {
     endLongJob();
     hideWaitStage();
@@ -4021,7 +4076,8 @@ async function runFaceFusionEdit(options = {}) {
     // The benchmark records the failure in its table and moves on.
     if (benchmark) throw error;
     state.profileIsBuilding = false;
-    if (!state.identityProfile?.validCount) {
+    const cancelled = error?.cancelled === true;
+    if (!cancelled && !state.identityProfile?.validCount) {
       updateProfileIndicator({
         title: "Profil hazırlanamadı",
         detail: error?.message || "Yerel profil oluşturma adımı başarısız.",
@@ -4029,21 +4085,21 @@ async function runFaceFusionEdit(options = {}) {
         status: "error"
       });
     }
-    console.error("Yerel FaceFusion işlemi başarısız:", error);
+    if (!cancelled) console.error("Yerel FaceFusion işlemi başarısız:", error);
     if (state.result) {
       elements.outputTitle.textContent = "Önceki sonuç korunuyor";
-      elements.outputStatus.textContent = "Yeniden denenebilir";
+      elements.outputStatus.textContent = cancelled ? "İptal edildi" : "Yeniden denenebilir";
     } else {
-      elements.outputTitle.textContent = "İşlem tamamlanamadı";
-      elements.outputStatus.textContent = "Hata";
+      elements.outputTitle.textContent = cancelled ? "İş iptal edildi" : "İşlem tamamlanamadı";
+      elements.outputStatus.textContent = cancelled ? "İptal edildi" : "Hata";
       elements.outputPlaceholder.hidden = false;
-      elements.outputPlaceholder.querySelector("strong").textContent = "Yüz düzenleme başarısız";
+      elements.outputPlaceholder.querySelector("strong").textContent = cancelled ? "İş iptal edildi" : "Yüz düzenleme başarısız";
       elements.outputMessage.textContent = error.message || "FaceFusion isteği başarısız oldu.";
       elements.outputStage.classList.remove("has-result");
       elements.outputSymbol.hidden = false;
     }
     showToast(error.message || "FaceFusion yüz değiştirme başarısız.");
-    setRuntimeStatus("FaceFusion · hata");
+    setRuntimeStatus(cancelled ? "FaceFusion · iptal edildi" : "FaceFusion · hata");
   } finally {
     if (generatedUrl) URL.revokeObjectURL(generatedUrl);
     endLongJob();

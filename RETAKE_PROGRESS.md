@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R137 — iş iptali
+
+- Motor: `JobCancelled` (BaseException), `raise_if_cancelled`, `mark_cancelled`; `run_job` ve `run_generative_job` geri çağrılarında güvenli nokta kontrolü; `POST /api/jobs/<id>/cancel` (`_cancel_job`, eşleştirme arkasında); iş durumunda `cancel_requested`/`cancelled`; `/health` → `job_cancel: true`. Kalite hattı r133.
+- Web: `cancelState`, `readJobStatus` iptali ayırır; bekleme ekranında "İptal et" (onaylı); hata başlıkları iptali sakin gösterir. Kabuk v132.
+- Testler: `tests/test_r137_job_cancel.py` (7), `tests/r137-job-cancel.test.js` (3).
+
 ## R136 — isteğe bağlı kalıcı görünüm geçmişi
 
 - `src/result-history.js` (yeni): `historyRecord`, `fitsHistoryBudget`, `isHistoryRecord`, `describeSavedHistory`, `saveHistory`/`loadHistory`/`clearHistory` (IndexedDB, tek kayıt).

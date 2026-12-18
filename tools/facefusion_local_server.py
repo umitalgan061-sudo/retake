@@ -211,7 +211,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r132"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r133"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -5100,6 +5100,7 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
     activate_memory_budget(budget)
 
     def progress(step: int, text: str) -> None:
+        raise_if_cancelled(job)
         job["step"] = min(step, job["total"] - 1)
         job["stage"] = "Yeniden üretim · " + text
         job["stage_started"] = None
@@ -5170,6 +5171,9 @@ def run_generative_job(job: dict[str, Any], server: Any, request: dict[str, Any]
         store = getattr(server, "result_store", None)
         if variant is None and store is not None and not store.save(job):
             print("[Retake] Yeniden üretim sonucu yerel olarak saklanamadı; bellek sonucu korunuyor.", flush=True)
+    except JobCancelled:
+        remember_redraw_evidence(server, "cancelled", {})
+        mark_cancelled(job)
     except generative.GenerativeError as error:
         remember_redraw_evidence(server, error.kind, getattr(error, "headers", None) or {})
         text = (LOCAL_GENERATIVE_ERROR_TEXT.get(error.kind) if request and request.get("provider") == "local" else None)
@@ -5220,6 +5224,27 @@ def remember_redraw_evidence(server: Any, outcome: str, headers: dict[str, str])
         server.last_redraw_evidence = evidence
 
 
+class JobCancelled(BaseException):
+    """R137: the person cancelled the job. A BaseException on purpose: the
+    pipeline's per-candidate `except Exception` handlers must never swallow it.
+    It is raised only at safe points (stage callbacks between steps), never in
+    the middle of a running GPU step, so every `finally` cleanup still runs."""
+
+
+JOB_CANCELLED_TEXT = "İş isteğinle iptal edildi; sonuç üretilmedi. Aynı ayarlarla yeniden başlatabilirsin."
+
+
+def raise_if_cancelled(job: dict[str, Any]) -> None:
+    if job.get("cancel_requested") is True:
+        raise JobCancelled()
+
+
+def mark_cancelled(job: dict[str, Any]) -> None:
+    job["cancelled"] = True
+    job["http_status"], job["error"] = 409, JOB_CANCELLED_TEXT
+    print("[Retake] İş kullanıcı isteğiyle iptal edildi; kaynaklar temizleniyor.", flush=True)
+
+
 def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     """Worker thread: long swaps must not depend on one open HTTP response
     (HTTPS tunnels cut responses that take longer than ~100 seconds)."""
@@ -5233,6 +5258,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     done_stage = "Referans portresi · işlem tamamlandı" if direct else "Ultra · en iyi sonuç seçildi"
 
     def hold(remaining: float) -> None:
+        raise_if_cancelled(job)
         job["stage"] = with_note("Ultra · kalite taraması tamamlandı, 7 dakika süresi doluyor")
         job["minimum_remaining_seconds"] = round(remaining, 1)
         clock.phase("hold")
@@ -5243,12 +5269,14 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     def finalist() -> None:
         # No false ETA: the diffusion worker's duration is GPU-dependent
         # and not covered by the bounded 420-second candidate search.
+        raise_if_cancelled(job)
         job["stage"] = with_note("Ultra · en iyi yüz için son fotogerçekçilik geçişi")
         clock.phase("realism")
         job["step"] = job["total"] - 1
         job["stage_started"] = None
 
     def judging() -> None:
+        raise_if_cancelled(job)
         route = "doğrudan NVIDIA" if judge_transport()[0] == "direct" else "Hafize"
         job["stage"] = with_note(f"Ultra · NVIDIA görsel jürisi finalistleri karşılaştırıyor ({route})")
         clock.phase("judge")
@@ -5259,6 +5287,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         return f"{text} · {job['note']}" if job.get("note") else text
 
     def phase(kind: str, index: int, total: int) -> None:
+        raise_if_cancelled(job)
         if kind == "input-matched":
             # R40: a fact about the input, not a step: keep the current stage
             # and add the note to every later progress line.
@@ -5283,6 +5312,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
             timings.record(JOB_STAGES[current % len(JOB_STAGES)], now - job["stage_started"])
 
     def progress(step: int, cached: bool = False) -> None:
+        raise_if_cancelled(job)
         now = time.time()
         if step != job.get("step") and job.get("stage_started"):
             close_stage(now)
@@ -5321,6 +5351,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         photo_headers = {"X-Retake-Photo-Profile": f"v1;status=error:{type(error).__name__}"[:80]}
     try:
         job["status"] = "running"
+        raise_if_cancelled(job)
         result, headers = run_ultra_search(
             server.facefusion_dir, server.face_swapper_pixel_boost,
             server.face_enhancer_enabled, parsed, progress,
@@ -5350,6 +5381,8 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         store = getattr(server, "result_store", None)
         if store is not None and not store.save(job):
             print("[Retake] Yerel sonuç saklama başarısız; bellek sonucu korunuyor.", flush=True)
+    except JobCancelled:
+        mark_cancelled(job)
     except Exception as error:  # reported to the client through the job
         job["http_status"], job["error"] = _swap_error(error)
     finally:
@@ -5672,6 +5705,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "benchmark_cases": [row["slug"] for row in benchmark_cases()],
             # R117: a running Ultra search can be finished early with its best verified candidate.
             "early_finish": True,
+            "job_cancel": True,
             # R118: opt-in persistent realism worker (RETAKE_PERSISTENT_REALISM=1), default off.
             "persistent_realism": persistent_realism_enabled(),
             # R119: opt-in self-correction executor (RETAKE_SELF_CORRECTION=1), default off.
@@ -5761,6 +5795,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 "depth": job.get("depth", ULTRA_DEFAULT_DEPTH),
                 "phase": job.get("phase", "search"),
                 "finish_requested": job.get("finish_requested") is True,
+                # R137: a job can be cancelled at its next safe point.
+                "cancel_requested": job.get("cancel_requested") is True,
+                "cancelled": job.get("cancelled") is True,
                 "minimum_remaining_seconds": (
                     max(0.0, round(ULTRA_MIN_SECONDS - (time.time() - job["created"]), 1))
                     if not job.get("direct_portrait") and job["status"] in {"running", "queued"}
@@ -5843,6 +5880,25 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             job["finish_requested"] = True
         print("Erken bitirme istendi: arama en iyi doğrulanmış adayla sonlanacak.", flush=True)
         self._send_json(202, {"ok": True, "finish": "requested"})
+
+    def _cancel_job(self, job_id: str) -> None:
+        """R137: ask a running job to stop at its next safe point and deliver
+        nothing. Only sets a flag; the job's own thread cleans up and releases
+        the GPU. Results already delivered and saved results are untouched."""
+        length = self.headers.get("Content-Length")
+        if length and length.isdigit() and 0 < int(length) <= 4096:
+            self.rfile.read(int(length))
+        with JOBS_LOCK:
+            job = JOBS.get(job_id)
+            if job is None:
+                self._send_json(404, {"ok": False, "error": "İş bulunamadı veya süresi doldu."})
+                return
+            if job.get("status") not in ("queued", "running"):
+                self._send_json(409, {"ok": False, "error": "İş zaten tamamlandı."})
+                return
+            job["cancel_requested"] = True
+        print("İptal istendi: iş bir sonraki güvenli noktada durdurulacak.", flush=True)
+        self._send_json(202, {"ok": True, "cancel": "requested"})
 
     def _generate(self) -> None:
         """R41: start a regeneration job (same origin, host and pairing checks as face-swap)."""
@@ -5958,6 +6014,10 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         finish = re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{8,128})/finish", self.path)
         if finish is not None:
             self._finish_job(finish.group(1))
+            return
+        cancel = re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{8,128})/cancel", self.path)
+        if cancel is not None:
+            self._cancel_job(cancel.group(1))
             return
         if self.path == "/api/calibration/reset":
             self._reset_calibration()

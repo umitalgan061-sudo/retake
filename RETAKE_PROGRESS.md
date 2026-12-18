@@ -324,6 +324,14 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R126 — saç uyumu ölçümü
+
+- Yeni `tools/hair_match.py`: saç çizgisi bandı + şakaklar; tenden göreli açıklık, renk ve yoğunluk; referans yayılımına göre karar, en az 5 referans.
+- ArcFace işçisi referans yüz kutularını rapora ekler (`reference_boxes`); önbellekteki eski rapor "ölçülmedi" verir, hata vermez.
+- Motor: `X-Retake-Hair-Match` (CORS açık), ölçüm hatası işi bozmaz. Yöntem seçimi değişmedi.
+- Web: `describeHairMatch` tanı satırı, yüz değiştirme sonrası `hairRedrawAdvice` önerisi; yöntem açıklamaları üç kapsamı adlandırır.
+- Testler: `tests/test_r126_hair_match.py` (11) + `tests/r126-hair-match.test.js` (4). Gerçek GPU ölçümü yok.
+
 ## R125 — fotoğrafa göre referans kalitesi
 
 - Yeni `tools/reference_quality.py`: netlik, parlaklık, kırpılma, hedefle ışık farkı; `dynamic_weights` ve `reference_quality_header`.

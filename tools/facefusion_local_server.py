@@ -23,6 +23,7 @@ from typing import Any
 try:
     from .identity_limits import identity_limit_header
     from .reference_quality import reference_weights_enabled, measure_paths, measure_face_luma, dynamic_weights, reference_quality_header
+    from .hair_match import measure_hair_match
     from .self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
     from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header, gaze_restore_candidate, gaze_shift_amount, GAZE_MIN_GAIN, lip_tone_candidate, lip_tone_deviation, LIP_MIN_GAIN
     from .finishing_search import finishing_variants, select_measured_finish
@@ -77,6 +78,7 @@ try:
 except ImportError:
     from identity_limits import identity_limit_header
     from reference_quality import reference_weights_enabled, measure_paths, measure_face_luma, dynamic_weights, reference_quality_header
+    from hair_match import measure_hair_match
     from self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
     from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header, gaze_restore_candidate, gaze_shift_amount, GAZE_MIN_GAIN, lip_tone_candidate, lip_tone_deviation, LIP_MIN_GAIN
     from finishing_search import finishing_variants, select_measured_finish
@@ -207,7 +209,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r127"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r128"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -1991,6 +1993,16 @@ def process_swap(
                 weights = proposed
         except Exception as error:  # a measurement failure never blocks the job
             print(f"Referans kalite ölçümü atlandı: {type(error).__name__}", flush=True)
+        # R126: the swap keeps the input's hair. Measure whether that hair looks
+        # like the person's own (report-only; the browser may recommend a redraw).
+        hair_match = "v1;status=unmeasured;refs=0"
+        try:
+            hair_match = measure_hair_match(
+                cv2.imread(str(target_path), cv2.IMREAD_COLOR), metadata["faceBounds"],
+                reference_paths, identity_report.get("reference_boxes"))
+            print(f"Saç uyumu (rapor): {hair_match}", flush=True)
+        except Exception as error:  # a measurement failure never blocks the job
+            print(f"Saç uyumu ölçümü atlandı: {type(error).__name__}", flush=True)
         # All 25 photographs must be checked, but averaging all of their
         # embeddings can wash out distinctive facial traits. Create bounded
         # alternative pools: full / most self-consistent / closest target pose.
@@ -3813,6 +3825,7 @@ def process_swap(
                 identity_pool_scores, metadata.get("poseDistances"), outlier_indices,
                 metadata["faceBounds"]["width"])[:200],
             "X-Retake-Reference-Quality": reference_quality[:160],
+            "X-Retake-Hair-Match": hair_match[:160],
             "X-Retake-Identity-Model": identity_model,
             "X-Retake-Texture-Source": chosen_texture,
             "X-Retake-Compositing": "preblended",
@@ -5436,7 +5449,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Anatomy-First, X-Retake-Identity-Method, X-Retake-Reference-Quality, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Anatomy-First, X-Retake-Identity-Method, X-Retake-Reference-Quality, X-Retake-Hair-Match, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-Self-Correction-Run, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "

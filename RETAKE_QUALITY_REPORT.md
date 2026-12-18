@@ -17,7 +17,7 @@ Son güncelleme: 18 Aralık 2026 (R132). Bu belge yalnız **gerçekten ölçülm
 
 ## Deneysel özellikler (hepsi kapalı, GPU A/B yok)
 
-R118 kalıcı gerçekçilik işçisi, R119 öz düzeltme yürütücüsü, R120 bakış onarımı, R121 dudak/diş tonu, R122 sakal onarımı, R123 sahneye uyarlanmış ten tonu, R124 önce anatomi seçimi, R125 fotoğrafa göre referans ağırlıkları.
+R118 kalıcı gerçekçilik işçisi, R119 öz düzeltme yürütücüsü, R120 bakış onarımı, R121 dudak/diş tonu, R122 sakal onarımı, R123 sahneye uyarlanmış ten tonu, R124 önce anatomi seçimi, R125 fotoğrafa göre referans ağırlıkları. R126 saç uyumu yalnız rapor/öneridir (karar değiştirmez); eşikleri gerçek fotoğrafta doğrulanmadı.
 
 ## Ölçüm girişi
 

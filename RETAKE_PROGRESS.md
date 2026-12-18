@@ -324,6 +324,24 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R124 — önce anatomi seçimi ve kimlik yöntemi raporu (isteğe bağlı)
+
+**Neden:** R115 programı §10 ve §19.10: kimlik yöntemini fotoğrafa göre seçme; kimlik puanı
+uğruna anatomiyi feda etmeme.
+
+**Denetim:** Ultra seçici (`prefer_ultra_candidate`) kimlik öncelikli; R106 anatomi kusurlarını
+ve "dengeli" seçimi yalnız raporluyor. Takas modeli varyanta göre sırayla HyperSwap/AlphaFace.
+
+**Yapılan:**
+- `tools/identity_method.py`: `anatomy_preference`, seçici sarmalayıcı `AnatomyFirst` (değişen
+  kararları sayar), rapor `identity_method_header`.
+- Motor: `run_ultra_search` içinde beş seçim noktası `prefer_candidate`; bayrak kapalıyken aynı
+  fonksiyon. Başlıklar `X-Retake-Anatomy-First`, `X-Retake-Identity-Method`; sağlıkta
+  `anatomy_first`; web tanısı.
+- Varsayılan kapalı; bayrak yokken seçim birebir aynı. Revizyon r125, kabuk v120.
+
+**Ölçülmedi:** gerçek işlerde seçim değişikliği sıklığı ve kimlik maliyeti. Laboratuvarda A/B gerekli.
+
 ## R123 — sahneye uyarlanmış ten tonu (isteğe bağlı)
 
 **Neden:** R115 programı §12 ve §19.9: sahneye göre bölgesel renk uyarlaması; bütün fotoğrafı

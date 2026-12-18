@@ -47,3 +47,14 @@ test("R123 scene tone is described only when the opt-in step ran", async () => {
   assert.match(describeSceneTone("v1;mode=partial;reason=low-light;status=gain-insufficient"), /küçük adım seçildi; yeterli iyileşme/);
   assert.equal(describeSceneTone("v1;mode=partial;reason=normal;status=not-attempted"), "");
 });
+
+test("R124 anatomy-first and identity method lines", async () => {
+  const { describeAnatomyFirst, describeIdentityMethod } = await import("../src/diagnostics.js");
+  assert.equal(describeAnatomyFirst("off"), "");
+  assert.match(describeAnatomyFirst("v1;on;switched=0;kept_clean=0"), /seçimi değiştirmedi/);
+  assert.match(describeAnatomyFirst("v1;on;switched=0;kept_clean=2"), /2 kez kimlik puanı daha yüksek ama anatomisi bozuk aday reddedildi/);
+  assert.equal(describeIdentityMethod("v1;status=unmeasured"), "");
+  const line = describeIdentityMethod("v1;winner=hyperswap_1b_256;alphaface_256=2/0.812/2;hyperswap_1b_256=2/0.820/1;anatomy_first_would=alphaface_256");
+  assert.match(line, /AlphaFace 2 aday \(2 anatomisi temiz\)/);
+  assert.match(line, /en iyi kimlik AlphaFace ile geldi/);
+});

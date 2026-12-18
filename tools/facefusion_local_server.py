@@ -54,6 +54,7 @@ try:
     from .realism_crash import record_crash, crash_header, record_launch, reload_header
     from .job_telemetry import system_memory
     from .quality_objectives import evaluate as objectives_evaluate, header as objectives_header, candidate_label as objectives_label
+    from .identity_method import with_anatomy_first, anatomy_first_header, identity_method_header
     from .adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
     from .benchmark_catalog import valid_case as benchmark_case, save_case as save_benchmark_case, list_cases as benchmark_cases, REPLAY_HEADER as BENCHMARK_REPLAY_HEADER
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
@@ -106,6 +107,7 @@ except ImportError:
     from realism_crash import record_crash, crash_header, record_launch, reload_header
     from job_telemetry import system_memory
     from quality_objectives import evaluate as objectives_evaluate, header as objectives_header, candidate_label as objectives_label
+    from identity_method import with_anatomy_first, anatomy_first_header, identity_method_header
     from adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
     from benchmark_catalog import valid_case as benchmark_case, save_case as save_benchmark_case, list_cases as benchmark_cases, REPLAY_HEADER as BENCHMARK_REPLAY_HEADER
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
@@ -203,7 +205,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r124"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r125"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3969,6 +3971,14 @@ def summarize_realism_attempts(winner, configured, reports):
     }
 
 
+def identity_method_shadow(records: list, best_headers: dict[str, str]) -> str:
+    """R124 (report only): per identity swap model, its candidates and anatomy-clean count."""
+    try:
+        return identity_method_header(records, best_headers)[:200]
+    except Exception as error:
+        return f"v1;status=error:{type(error).__name__}"[:80]
+
+
 def multi_objective_shadow(records: list, best_spec: Any, best_headers: dict[str, str]) -> str:
     """R106 (report only): the chosen candidate against every measured one on several
     objectives at once. Never changes the choice and never fails the job."""
@@ -3997,6 +4007,9 @@ def run_ultra_search(
     """
     clock = clock or time.monotonic
     sleeper = sleeper or time.sleep
+    # R124 (opt-in, RETAKE_ANATOMY_FIRST=1): a candidate that adds an anatomy
+    # defect never replaces one without it; flag off, the selector is unchanged.
+    prefer_candidate = with_anatomy_first(prefer_ultra_candidate)
     # R117: the user (or the benchmark lab) asked to finish now. The search
     # stages (grid, refinement, extra finalists) stop at the next safe point;
     # the best verified candidate is kept and the normal finishing and delivery
@@ -4279,7 +4292,7 @@ def run_ultra_search(
             strongest = (image, headers, round_number, (variation, None))
         # Keep a global identity anchor. Retain only two full images in memory.
         keep_identity_anchor()
-        if candidate_allowed(headers) and prefer_ultra_candidate(headers, best_headers):
+        if candidate_allowed(headers) and prefer_candidate(headers, best_headers):
             best_result, best_headers, best_round, best_spec = image, headers, round_number, (variation, None)
             print(
                 f"[Ultra] En iyi aday güncellendi: tur {round_number}, "
@@ -4395,7 +4408,7 @@ def run_ultra_search(
                 peak_identity = identity
                 strongest = (image, headers, round_of(spec), spec)
             keep_identity_anchor()
-            if candidate_allowed(headers) and prefer_ultra_candidate(headers, best_headers):
+            if candidate_allowed(headers) and prefer_candidate(headers, best_headers):
                 best_result, best_headers, best_round, best_spec = image, headers, round_of(spec), spec
             # A step wins when it is now the selected result (also via the
             # identity anchor when it clearly raised the peak).
@@ -4468,7 +4481,7 @@ def run_ultra_search(
                     finalists = retain_judge_finalists(finalists, (upgraded_image, upgraded_headers, round_of(spec)), max(peak_identity, upgraded_identity))
                 if (upgraded_identity is not None
                         and candidate_allowed(upgraded_headers)
-                        and prefer_ultra_candidate(upgraded_headers, best_headers)):
+                        and prefer_candidate(upgraded_headers, best_headers)):
                     best_result, best_headers, best_round, best_spec = upgraded_image, upgraded_headers, round_of(spec), spec
                     peak_identity = max(peak_identity, upgraded_identity)
                     flux_outcome, flux_diagnostics = outcome, diagnostics
@@ -4590,7 +4603,7 @@ def run_ultra_search(
                 if candidate_score > peak_identity:
                     peak_identity = candidate_score
                     strongest = (candidate_image, candidate_headers, round_of(spec), spec)
-                if candidate_allowed(candidate_headers) and prefer_ultra_candidate(candidate_headers, best_headers):
+                if candidate_allowed(candidate_headers) and prefer_candidate(candidate_headers, best_headers):
                     best_result, best_headers = candidate_image, candidate_headers
                     best_round = ULTRA_VARIATIONS.index(variation) + 1
                     best_spec = spec
@@ -4666,7 +4679,7 @@ def run_ultra_search(
                 if retry_score > peak_identity:
                     peak_identity = retry_score
                     strongest = (retry_image, retry_headers, round_of(spec), spec)
-                if candidate_allowed(retry_headers) and prefer_ultra_candidate(retry_headers, best_headers):
+                if candidate_allowed(retry_headers) and prefer_candidate(retry_headers, best_headers):
                     best_result, best_headers, best_round, best_spec = retry_image, retry_headers, round_of(spec), spec
                 keep_identity_anchor()
                 finalists = retain_judge_finalists(finalists, (retry_image, retry_headers, round_of(spec)), peak_identity)
@@ -4819,6 +4832,8 @@ def run_ultra_search(
         "X-Retake-Adaptive-Rounds": adaptive_decision_header(round_trace, depth.name,
                                                              active=search_stop == "adaptive-plateau")[:240],
         "X-Retake-Multi-Objective": multi_objective_shadow(records, best_spec, best_headers),
+        "X-Retake-Anatomy-First": anatomy_first_header(prefer_candidate),
+        "X-Retake-Identity-Method": identity_method_shadow(records, best_headers),
         "X-Retake-Ultra-Peak-Identity": str(max(peak_identity, score_from_headers(best_headers))),
         "X-Retake-Ultra-Peak-Loss": f"{max(0.0, peak_identity-score_from_headers(best_headers)):.4f}",
         "X-Retake-Ultra-Peak-Guard": "max-bounded" if depth.name == "max" else "legacy",
@@ -5400,7 +5415,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Anatomy-First, X-Retake-Identity-Method, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-Self-Correction-Run, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -5571,6 +5586,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             # R122: opt-in beard tone repair (RETAKE_BEARD_REPAIR=1), default off.
             "beard_repair": os.environ.get("RETAKE_BEARD_REPAIR") == "1",
             "scene_tone": os.environ.get("RETAKE_SCENE_TONE") == "1",
+            "anatomy_first": os.environ.get("RETAKE_ANATOMY_FIRST") == "1",
             # R115: local FLUX redraw requests can be captured and replayed too.
             "benchmark_redraw": True,
             "benchmark_redraw_cases": [row["slug"] for row in benchmark_cases(kind="redraw")],

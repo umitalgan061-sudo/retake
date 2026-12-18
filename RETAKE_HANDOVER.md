@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R124: `RETAKE_ANATOMY_FIRST=1` (varsayılan kapalı) anatomi kusuru ekleyen adayın kimlik puanıyla seçilmesini engeller;
+`X-Retake-Anatomy-First`, yalnız rapor `X-Retake-Identity-Method`. Revizyon r125, kabuk v120.
 R123: `RETAKE_SCENE_TONE=1` (varsayılan kapalı) R110 sahne profiline göre yüz-içi ton adımının ayarını seçer
 veya adımı atlar; fotoğrafın geri kalanı değişmez; `X-Retake-Scene-Tone`. Revizyon r124, kabuk v119.
 R122: `RETAKE_BEARD_REPAIR=1` (varsayılan kapalı) açık kalan sakalda yalnız kıl benzeri pikselleri

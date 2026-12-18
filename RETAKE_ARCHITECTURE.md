@@ -61,6 +61,7 @@ Kazanan seçimi `prefer_ultra_candidate` (kimlik önce, `IDENTITY_BAND` 0.010) i
 | R120 bakış, R121 dudak/diş tonu, R122 sakal onarımı | `tools/retake_appearance.py` ve ilgili modüller | Bayrak, kapalı |
 | R123 sahneye uyarlanmış ten tonu | `photo_naturalness.scene_tone_settings` | `RETAKE_SCENE_TONE=1`, kapalı |
 | R124 önce anatomi (ölçülmüş anatomi vetosu az olan aday, kimlik bandı içindeyse kazanır) | `tools/identity_method.py` | `RETAKE_ANATOMY_FIRST=1`, kapalı; `X-Retake-Identity-Method` her zaman gölge rapor |
+| R127 gözlük kalıntısı ikinci bakışı (R73 şerit ölçümünden aday kararı; yalnız etiket/tanı) | `src/generative.js` `eyewearResidue` | Bayrak yok, seçim değişmez; `browser-redraw-eyewear-residue` |
 | R126 saç uyumu (girişten kalan saç referanslara benziyor mu; yalnız öneri) | `tools/hair_match.py` | Bayrak yok, karar değiştirmez; `X-Retake-Hair-Match` her zaman rapor |
 | R125 fotoğrafa göre referans ağırlıkları (netlik, pozlama, ışık uyumu) | `tools/reference_quality.py` | `RETAKE_REFERENCE_WEIGHTS=1`, kapalı; `X-Retake-Reference-Quality` her zaman gölge rapor |
 

@@ -5,8 +5,8 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R125** (`1deb4b3`, `retake-shell-v122`); R126 PR'ı birleşince v123 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true`, 158/158 dosya, 0 fark |
-| Kalite hattı (motor, main) | `portrait-quality-20261216-r127` (R125); R126 ile `r128` | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
+| Web (Hosting) | **Canlıda R126** (`c1f13c7`, `retake-shell-v123`); R127 PR'ı birleşince v124 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true`, 158/158 dosya, 0 fark |
+| Kalite hattı (motor, main) | `portrait-quality-20261216-r128` (R126); R127 motoru değiştirmez | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
 | Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
@@ -122,3 +122,7 @@ R102–R114 (#235–#247), R115 #248, R116 #249, R117 #250, R118 #251, R119 #252
 ### R126 — saç uyumu ölçümü
 
 `X-Retake-Hair-Match`: yüz değiştirmede girişten kalan saç bandı (göreli açıklık, renk, yoğunluk) 25 referansla karşılaştırılır; yalnız rapor ve "Baştan çiz" önerisi, yöntem seçimi değişmez. Motor r128, web v123. GPU ve gerçek fotoğraf doğrulaması kullanıcıda.
+
+### R127 — gözlük kalıntısı ikinci bakışı
+
+Yalnız web (v124): yeniden çizim adaylarında R73 göz çevresi çizgi ölçümünden kalıntı kararı; etiket, bildirim ve tanı. Aday seçimi değişmez. Gerçek fotoğraf doğrulaması kullanıcıda.

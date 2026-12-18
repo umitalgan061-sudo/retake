@@ -18,7 +18,7 @@ const MAX_VALUE = 300;
 export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r128";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v123";
+export const WEB_SHELL_VERSION = "retake-shell-v124";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -223,6 +223,8 @@ export function describeStepBudget(headers) {
   if (shadow) lines.push(shadow);
   const accessory = describeAccessoryEvidence(headers["browser-redraw-accessories"]);
   if (accessory) lines.push(accessory);
+  const residue = describeEyewearResidueDiagnostic(headers["browser-redraw-eyewear-residue"]);
+  if (residue) lines.push(residue);
   const route = describeRoute(headers["browser-route"]);
   if (route) lines.push(route);
   const headScale = Number.parseFloat(headers["browser-redraw-head-scale"]);
@@ -393,6 +395,16 @@ export function describeAdaptiveRounds(value) {
   if (loss === null) line += " Durma anına göre kalite farkı ölçülmedi.";
   else line += ` Sonraki turların seçilen adaya katkısı: kimlik ${loss}${peakLoss !== null ? `, ham kimlik tepesi ${peakLoss}` : ""}${nat !== null ? `, doğallık ${nat} puan` : ""} (kosinüs, yüzde değil).`;
   return line;
+}
+
+// R127: the browser's second look at the delivered candidate after a removal request.
+export function describeEyewearResidueDiagnostic(value) {
+  const m = /^v1;status=(residue|partial|clear|uncertain|unmeasured)(?:;photo=(\d{1,3},\d{1,3},\d{1,3}))?(?:;candidate=(\d{1,3},\d{1,3},\d{1,3}))?(?:;reason=([a-z-]{1,24}))?$/.exec(String(value || ""));
+  if (!m) return "";
+  const pct = (v) => v ? v.replaceAll(",", "/") + " %" : "ölçülmedi";
+  const words = { residue: "kalıntı olası", partial: "gözlük kısmen kalmış olabilir", clear: "belirgin çizgi ölçülmedi", uncertain: "belirsiz", unmeasured: "ölçülemedi" };
+  return "Gözlük kalıntısı ikinci bakış: " + words[m[1]] + " · fotoğraf " + pct(m[2]) + ", aday " + pct(m[3]) +
+    ". Saç, gölge ve kaş da koyu çizgi verir; temizlendi onayı değildir.";
 }
 
 export function describeAccessoryEvidence(value) {

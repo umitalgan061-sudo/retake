@@ -434,3 +434,58 @@ export function nativeCompositeDiagnostic(plan, done = true) {
   if (!plan || plan.mode === "off") return `off:${plan?.reason || "no-plan"}`;
   return `${done ? plan.mode : "error"};factor=${plan.factor.toFixed(3)};faces=${plan.protect.length}`;
 }
+
+// R127: second look after an eyewear removal request. The engine measures
+// dark linear structures in three eye-aligned strips (left temple, bridge,
+// right temple; % of strip) on the photo and on each candidate (R73). Here
+// that measurement becomes a per-candidate verdict, only when removal was
+// asked. Hair, shadows and brows also make dark lines, so "residue" means
+// "likely residue, look", and "clear" never means "removed".
+export const EYEWEAR_RESIDUE = Object.freeze({ photoMin: 12, keepShare: .5, absolute: 10, clearMax: 4, clearShare: .25 });
+
+function eyewearStrips(text) {
+  if (text === "na") return null;
+  const values = String(text).split(",").map(Number);
+  return values.length === 3 && values.every(v => Number.isInteger(v) && v >= 0 && v <= 100) ? values : null;
+}
+
+export function eyewearResidue(header, rank, accessories = null, limits = EYEWEAR_RESIDUE) {
+  const remove = normalizeAccessoryPolicy(accessories).eyewear === "remove";
+  const m = /^v1;mode=shadow;photo=([^;]+)((?:;[1-6]:[^;]+){0,6})$/.exec(String(header || ""));
+  if (!m) return remove ? { status: "unmeasured", reason: "no-measurement" } : null;
+  const photo = eyewearStrips(m[1]);
+  const row = m[2].split(";").filter(Boolean).map(v => v.split(":")).find(([i]) => Number(i) === rank);
+  const candidate = row ? eyewearStrips(row[1]) : null;
+  if (!remove) {
+    // Keep/auto: glasses may stay or go, but a half-drawn frame (some strips
+    // kept, others gone) is the Paris-type residue worth a look.
+    if (!photo || !candidate || Math.max(...photo) < limits.photoMin) return null;
+    const lined = photo.map(v => v >= limits.photoMin);
+    const kept = candidate.filter((v, i) => lined[i] && (v >= limits.keepShare * photo[i] || v >= limits.absolute)).length;
+    const gone = candidate.filter((v, i) => lined[i] && v <= Math.max(limits.clearMax, limits.clearShare * photo[i])).length;
+    return kept >= 1 && gone >= 1 ? { status: "partial", photo, candidate, strips: kept } : null;
+  }
+  if (!photo || !candidate) return { status: "unmeasured", reason: "no-measurement" };
+  // Without dark lines on the photo there is nothing to compare against.
+  if (Math.max(...photo) < limits.photoMin) return { status: "unmeasured", reason: "photo-without-lines", photo, candidate };
+  const kept = candidate.filter((v, i) => photo[i] >= limits.photoMin && (v >= limits.keepShare * photo[i] || v >= limits.absolute)).length;
+  if (kept >= 2) return { status: "residue", photo, candidate, strips: kept };
+  if (candidate.every((v, i) => v <= Math.max(limits.clearMax, limits.clearShare * photo[i]))) return { status: "clear", photo, candidate };
+  return { status: "uncertain", photo, candidate };
+}
+
+export function describeEyewearResidue(verdict) {
+  if (!verdict) return "";
+  if (verdict.status === "residue") return "gözlük kalıntısı olası (" + verdict.strips + "/3 alan)";
+  if (verdict.status === "clear") return "belirgin gözlük çizgisi ölçülmedi";
+  if (verdict.status === "uncertain") return "gözlük kalıntısı belirsiz";
+  if (verdict.status === "partial") return "gözlük kısmen kalmış olabilir";
+  return "gözlük kalıntısı ölçülemedi";
+}
+
+/** Short value for the diagnostic report: v1;status=…;photo=a,b,c;candidate=a,b,c */
+export function eyewearResidueDiagnostic(verdict) {
+  if (!verdict) return "";
+  return "v1;status=" + verdict.status + (verdict.photo ? ";photo=" + verdict.photo.join(",") : "") +
+    (verdict.candidate ? ";candidate=" + verdict.candidate.join(",") : "") + (verdict.reason ? ";reason=" + verdict.reason : "");
+}

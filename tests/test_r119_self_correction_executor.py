@@ -90,9 +90,12 @@ class ExecutorWiringTest(unittest.TestCase):
         self.assertIn('"self_correction_executor": self_correction_enabled()', SERVER)
 
     def test_revision_bumped_together(self):
-        self.assertIn('"portrait-quality-20261216-r120"', SERVER)
+        # r120 or later, always the same on both sides.
+        server = re.search(r'QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r(\d+)"', SERVER)
         diagnostics = (ROOT / "src" / "diagnostics.js").read_text(encoding="utf-8")
-        self.assertIn("r120", diagnostics)
+        web = re.search(r'EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r(\d+)"', diagnostics)
+        self.assertGreaterEqual(int(server.group(1)), 120)
+        self.assertEqual(server.group(1), web.group(1))
 
 
 if __name__ == "__main__":

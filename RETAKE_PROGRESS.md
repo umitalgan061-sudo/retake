@@ -324,6 +324,29 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R120 — bakış onarımı (isteğe bağlı)
+
+**Neden:** R115 programı §7 ve §19.6: "Gözün anatomisini bozma. Orijinal fotoğraftaki bakış
+yönünü koru."
+
+**Denetim:** R107 bakış kaymasını göz genişliği cinsinden ölçüyor, yalnız rapor. R44 göz adımı
+kapak kapanmasını onarıyor ama bakışı görmüyor. İrisi çizen veya kaydıran bir yöntem anatomiyi
+bozabilir; fotoğrafın kendi göz içi ise doğru yönü zaten taşıyor.
+
+**Yapılan:**
+- `fine_features.gaze_restore_candidate`: kaymış göz için fotoğrafın göz içini (yalnız açıklık
+  çizgisinin içi, yumuşak kenar, swap matte'i ile sınırlı) öneri olarak kurar. Hiza, iris
+  dışlanarak kapak ve çevre tenden ölçülür; tüm göz kaymışsa veya korelasyon zayıfsa öneri yok.
+- `gaze_shift_amount`: kazanç ölçüsü (bakış kaymasındaki azalma).
+- Motor: göz adımından sonra, `RETAKE_GAZE_REPAIR=1` ise `measured_finish` ile aynı kapılardan
+  geçer. Başlık `X-Retake-Gaze-Repair`, sağlıkta `gaze_repair`. Web tanısı R119 ek turunu da artık
+  Türkçe yazıyor.
+- R113 gölge planı bakış kusurunu yeni adıma bağladı.
+- Varsayılan kapalı; bayrak yokken davranış birebir aynı. Revizyon r121, kabuk v116.
+
+**Ölçülmedi:** gerçek fotoğraflarda kabul oranı, gözlük/yansıma, 0,12 eşiği. Laboratuvarda
+bayrak açık/kapalı A/B ile karşılaştırılmalı.
+
 ## R119 — öz düzeltme 3.0 yürütücüsü (isteğe bağlı)
 
 **Neden:** R115 programı §6 ve §19.5: plan değil, bütçeli ve döngüsüz gerçek bir ek onarım turu.

@@ -1007,6 +1007,103 @@ def gaze_shift_header(target, result, landmarks, face_width) -> str:
     return "v1;" + ";".join(parts) + extra
 
 
+# R120: gaze repair (opt-in). Where the R107 check sees an eye whose
+# iris/pupil moved, the photo's own eye interior (inside its own opening
+# outline, never the lids or the skin) is proposed back at bounded strengths.
+# The direction of gaze therefore comes from the photo itself; no iris is
+# drawn or moved. A shift that the photo/result alignment cannot confirm is
+# skipped. The caller verifies every strength like the other finishing steps.
+GAZE_MIN_GAIN = 0.04       # eye widths of shift removed worth keeping
+
+
+def _surround_shift(target_luma, result_luma, box):
+    """Shift (px) of the skin and lids around an eye, or None when the
+    correlation is too weak to confirm that nothing moved."""
+    height, width = target_luma.shape
+    x, y, w, h = box
+    pad_x, pad_y = max(8, w // 2), max(8, h)
+    x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
+    x1, y1 = min(width, x + w + pad_x), min(height, y + h + pad_y)
+    if x1 - x0 < 16 or y1 - y0 < 16:
+        return None
+    a = np.ascontiguousarray(target_luma[y0:y1, x0:x1], np.float32)
+    b = np.ascontiguousarray(result_luma[y0:y1, x0:x1], np.float32)
+    window = cv2.createHanningWindow((x1 - x0, y1 - y0), cv2.CV_32F)
+    try:
+        (dx, dy), response = cv2.phaseCorrelate(a - a.mean(), b - b.mean(), window)
+    except cv2.error:
+        return None
+    if not (math.isfinite(dx) and math.isfinite(dy)) or response < MIN_SHIFT_RESPONSE:
+        return None
+    return float(dx), float(dy)
+
+
+def gaze_restore_candidate(target, result, landmarks, face_width):
+    """(candidate | None, status, eyes): give the photo's gaze back."""
+    if (target is None or result is None or target.ndim != 3 or result.ndim != 3
+            or target.shape[:2] != result.shape[:2] or result.shape[2] != 4
+            or not math.isfinite(face_width) or face_width < 48):
+        return None, "unmeasured", ()
+    points = valid_mesh(landmarks, target.shape[:2])
+    if points is None:
+        return None, "no-mesh", ()
+    shape = target.shape[:2]
+    source = target[:, :, :3].astype(np.float32)
+    colour = result[:, :, :3].astype(np.float32)
+    matte = result[:, :, 3].astype(np.float32) / 255.0
+    visible = np.where(matte[:, :, None] > 0, colour, source)
+    offsets = gaze_offsets(target, visible.astype(np.uint8), landmarks)
+    if offsets is None:
+        return None, "no-mesh", ()
+    statuses, shifted, weight = [], [], np.zeros(shape, np.float32)
+    for eye in ("eye_r", "eye_l"):
+        value = offsets.get(eye)
+        if not isinstance(value, tuple):
+            statuses.append("closed-in-photo" if value == "closed" else "too-small")
+            continue
+        if math.hypot(*value) < GAZE_SHIFTED:
+            statuses.append("matched")
+            continue
+        masks = _eye_masks(points, eye, shape)
+        if masks is None:
+            statuses.append("too-small")
+            continue
+        interior, binary, _, box = masks
+        # Alignment from the lids and skin around the opening only: the moved
+        # iris itself must not read as a moved eye.
+        near = cv2.dilate(binary.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        source_luma, visible_luma = _luma(source), _luma(visible)
+        flat = float(np.median(source_luma[near]))
+        aligned = _surround_shift(np.where(near, flat, source_luma), np.where(near, flat, visible_luma), box)
+        if aligned is None or math.hypot(*aligned) > 2.5:
+            statuses.append("alignment-uncertain")
+            continue
+        soft = np.minimum(interior, cv2.GaussianBlur(interior, (0, 0), .7))
+        weight = np.maximum(weight, matte * soft)
+        shifted.append(eye)
+    if not shifted:
+        order = ("alignment-uncertain", "too-small", "matched", "closed-in-photo")
+        return None, next((s for s in order if s in statuses), "unmeasured"), ()
+    if float(weight.sum()) < EYE_MIN_PIXELS:
+        return None, "matte-uncertain", ()
+    blended = np.rint(colour + (source - colour) * weight[:, :, None]).clip(0, 255).astype(np.uint8)
+    candidate = result.copy()
+    candidate[:, :, :3] = blended
+    return candidate, "proposed", tuple(shifted)
+
+
+def gaze_shift_amount(target, image, landmarks, eyes) -> float | None:
+    """Mean gaze move (eye widths) of `eyes` in `image` against the photo."""
+    if target is None or image is None:
+        return None
+    visible = visible_result(target, image)
+    offsets = gaze_offsets(target, visible, landmarks) if visible is not None else None
+    if offsets is None:
+        return None
+    moves = [math.hypot(*offsets[eye]) for eye in eyes if isinstance(offsets.get(eye), tuple)]
+    return float(np.mean(moves)) if moves and len(moves) == len(eyes) else None
+
+
 # R108: report-only lip and teeth tone. The swap may hand the photo a lip
 # colour or a tooth brightness that does not belong to its light. Both are
 # measured *relative to the skin around the mouth*, in the photo and in the

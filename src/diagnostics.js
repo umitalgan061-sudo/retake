@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r128";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r129";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v124";
+export const WEB_SHELL_VERSION = "retake-shell-v125";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -221,6 +221,8 @@ export function describeStepBudget(headers) {
   if (semantic) lines.push(semantic);
   const shadow = describeEyewearShadow(headers["x-retake-redraw-eyewear-shadow"] || headers["browser-redraw-eyewear-shadow"]);
   if (shadow) lines.push(shadow);
+  const expressionLock = describeExpressionLock(headers["x-retake-redraw-expression-lock"] || headers["browser-redraw-expression-lock"]);
+  if (expressionLock) lines.push(expressionLock);
   const accessory = describeAccessoryEvidence(headers["browser-redraw-accessories"]);
   if (accessory) lines.push(accessory);
   const residue = describeEyewearResidueDiagnostic(headers["browser-redraw-eyewear-residue"]);
@@ -591,6 +593,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (referenceQuality) lines.push(referenceQuality);
   const hairMatch = describeHairMatch(headers["x-retake-hair-match"]);
   if (hairMatch) lines.push(hairMatch);
+  const restoration = describeRestorationIdentity(headers["x-retake-restoration-identity"]);
+  if (restoration) lines.push(restoration);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -1862,6 +1866,32 @@ export function hairRedrawAdvice(value, route) {
   if (!parsed || parsed.status !== "differs") return "";
   if (!/(^|:)swap(:|$)/.test(String(route || ""))) return "";
   return "Saç girişteki fotoğraftan kaldı ve referanslarından farklı ölçüldü. Saçın da değişmesi için Baştan çiz yöntemini seçebilirsin.";
+}
+
+// R128: identity change of each accepted restoration from the photo's own
+// pixels. A negative total means the photo's own face came back a little.
+const RESTORATION_NAMES = { mouth: "ağız içi", eyes: "göz açıklığı", gaze: "bakış", lips: "dudak/diş tonu", beard: "sakal tonu", self: "öz düzeltme" };
+export function describeRestorationIdentity(value) {
+  const text = String(value || "");
+  if (text === "v1;applied=0") return "Göz/ağız onarımları: hiçbiri uygulanmadı.";
+  const m = /^v1;applied=(\d);total=([+-]\d\.\d{4})((?:;[a-z]{4,5}=[+-]\d\.\d{4}){1,9})$/.exec(text);
+  if (!m) return "";
+  const rows = m[3].split(";").filter(Boolean).map(part => part.split("=")).filter(([key]) => RESTORATION_NAMES[key]);
+  if (!rows.length) return "";
+  const fmt = v => v.replace(".", ",");
+  return "Göz/ağız onarımlarının kimlik etkisi (ArcFace kosinüs farkı, yüzde değil): " +
+    rows.map(([key, v]) => RESTORATION_NAMES[key] + " " + fmt(v)).join(", ") + " · toplam " + fmt(m[2]) +
+    ". Ortak kimlik tabanı toplam kaybı sınırlar; fotoğrafın kendi yüzü geri gelirse bu değer düşer.";
+}
+
+// R128: the local redraw prompt's expression lock (flag) or what it would ask.
+export function describeExpressionLock(value) {
+  const m = /^v1;mode=(on|shadow);mouth=(open|closed|unknown)$/.exec(String(value || ""));
+  if (!m) return "";
+  const mouth = { open: "açık ağız korunur, fotoğrafta görünmeyen diş eklenmez", closed: "kapalı dudak korunur, diş gösterilmez", unknown: "ağız durumu ölçülemedi; genel 'diş ekleme' isteği" }[m[2]];
+  return m[1] === "on"
+    ? "İfade kilidi (deneysel, açık): " + mouth + "; bakış yönü korunması istendi. Modelin uyduğu ayrıca ölçülmedi."
+    : "İfade kilidi kapalı (yalnız rapor): açık olsaydı " + mouth + " ve bakış yönünün korunması istenecekti.";
 }
 
 // R124: report-only, which identity swap model made the candidates.

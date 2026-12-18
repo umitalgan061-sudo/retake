@@ -209,7 +209,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r128"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r129"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -936,6 +936,10 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
     eyewear_remove = metadata.get("eyewearRemove", False)
     if type(eyewear_remove) is not bool or (eyewear_remove and provider != "local"):
         raise ValueError("Gözlük onarımı tercihi yalnızca yerel sağlayıcıda true/false olabilir.")
+    # R128: the photo's measured mouth state (browser mesh); anything else is unknown.
+    mouth_state = metadata.get("mouthState")
+    if mouth_state not in ("open", "closed") or provider != "local":
+        mouth_state = "unknown"
     # R50: the how-many-th redraw of this photo (new seeds each time).
     attempt = metadata.get("attempt", 0)
     if type(attempt) is not int or not 0 <= attempt <= 999:
@@ -957,6 +961,7 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
             "provider": provider, "candidates": candidates, "imageSize": size,
             "instruction": generative.clean_instruction(instruction), "faceBounds": face, "targetSize": target_size,
             "attempt": attempt, "eyewearRemove": eyewear_remove, "calibrationVariant": calibration_variant,
+            "mouthState": mouth_state,
             # R62: other people's faces (browser detections); invalid entries are dropped, never raised.
             "protectFaces": generative.clean_face_boxes(metadata.get("protectFaces"), target_size["width"],
                                                         target_size["height"]),
@@ -1915,6 +1920,20 @@ def blend_lower_face(
     if not cv2.imwrite(str(output_path), rgba):
         raise RuntimeError("Hibrit yüz sonucu ve semantik alfa maskesi diske yazılamadı.")
     return used_real_face
+
+
+def restoration_identity_header(audit) -> str:
+    """R128: ``v1;applied=n;total=-0.0012;mouth=-0.0008;eyes=+0.0001`` or ``v1;applied=0``."""
+    parts, total = [], 0.0
+    for label, before, after in audit:
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (before, after)):
+            continue
+        delta = float(after) - float(before)
+        total += delta
+        parts.append(f"{label}={delta:+.4f}")
+    if not parts:
+        return "v1;applied=0"
+    return ";".join([f"v1;applied={len(parts)}", f"total={total:+.4f}", *parts])
 
 
 def process_swap(
@@ -3232,6 +3251,10 @@ def process_swap(
         if scene_tone_mode is not None:
             scene_tone = scene_tone_header(True, scene_tone_mode, scene_tone_reason, tone_status)
 
+        # R128: identity change of every accepted restoration from the photo's
+        # own pixels (eyes, mouth, gaze, lips, beard, self-correction). The
+        # shared floor already bounds the loss; this makes it visible.
+        restoration_audit: list = []
         mouth_status = "not-attempted"
         mouth_alignment = "v1;status=unmeasured:no-landmarks"
         if centroid and metadata.get("targetLandmarks"):
@@ -3256,6 +3279,7 @@ def process_swap(
                         path,strength,_,value = winner
                         shutil.copyfile(path,final_output)
                         advance_visual(path)
+                        restoration_audit.append(("mouth", result_similarity, value))
                         result_similarity = value
                         verified_probe = visible_probes.get(path)
                         finish_floor = advance_finishing_floor(finish_floor,value,reference_level,before_similarity)
@@ -3293,6 +3317,7 @@ def process_swap(
                         path,strength,_,value = winner
                         shutil.copyfile(path,final_output)
                         advance_visual(path)
+                        restoration_audit.append(("eyes", result_similarity, value))
                         result_similarity = value
                         verified_probe = visible_probes.get(path)
                         finish_floor = advance_finishing_floor(finish_floor,value,reference_level,before_similarity)
@@ -3323,6 +3348,7 @@ def process_swap(
                         path, strength, _, value = winner
                         shutil.copyfile(path, final_output)
                         advance_visual(path)
+                        restoration_audit.append(("gaze", result_similarity, value))
                         result_similarity = value
                         verified_probe = visible_probes.get(path)
                         finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
@@ -3352,6 +3378,7 @@ def process_swap(
                         path, strength, _, value = winner
                         shutil.copyfile(path, final_output)
                         advance_visual(path)
+                        restoration_audit.append(("lips", result_similarity, value))
                         result_similarity = value
                         verified_probe = visible_probes.get(path)
                         finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
@@ -3387,6 +3414,7 @@ def process_swap(
                         path, strength, _, value = winner
                         shutil.copyfile(path, final_output)
                         advance_visual(path)
+                        restoration_audit.append(("beard", result_similarity, value))
                         result_similarity = value
                         verified_probe = visible_probes.get(path)
                         finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
@@ -3430,6 +3458,7 @@ def process_swap(
                         path, strength, _, value = winner
                         shutil.copyfile(path, final_output)
                         advance_visual(path)
+                        restoration_audit.append(("self", result_similarity, value))
                         result_similarity = value
                         verified_probe = visible_probes.get(path)
                         finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
@@ -3826,6 +3855,7 @@ def process_swap(
                 metadata["faceBounds"]["width"])[:200],
             "X-Retake-Reference-Quality": reference_quality[:160],
             "X-Retake-Hair-Match": hair_match[:160],
+            "X-Retake-Restoration-Identity": restoration_identity_header(restoration_audit)[:160],
             "X-Retake-Identity-Model": identity_model,
             "X-Retake-Texture-Source": chosen_texture,
             "X-Retake-Compositing": "preblended",
@@ -5449,7 +5479,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Anatomy-First, X-Retake-Identity-Method, X-Retake-Reference-Quality, X-Retake-Hair-Match, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Anatomy-First, X-Retake-Identity-Method, X-Retake-Reference-Quality, X-Retake-Hair-Match, X-Retake-Restoration-Identity, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-Self-Correction-Run, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -5458,7 +5488,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Memory-Budget, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Memory-Budget, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Expression-Lock, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")
@@ -5619,6 +5649,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "lip_repair": os.environ.get("RETAKE_LIP_REPAIR") == "1",
             # R122: opt-in beard tone repair (RETAKE_BEARD_REPAIR=1), default off.
             "beard_repair": os.environ.get("RETAKE_BEARD_REPAIR") == "1",
+            # R128: opt-in expression lock for the local redraw prompt, default off.
+            "expression_lock": os.environ.get("RETAKE_REDRAW_EXPRESSION_LOCK") == "1",
             "scene_tone": os.environ.get("RETAKE_SCENE_TONE") == "1",
             "anatomy_first": os.environ.get("RETAKE_ANATOMY_FIRST") == "1",
             "reference_weights": os.environ.get("RETAKE_REFERENCE_WEIGHTS") == "1",

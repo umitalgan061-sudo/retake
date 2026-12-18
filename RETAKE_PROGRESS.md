@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R128 — ifade kilidi ve onarımların kimlik etkisi
+
+- Motor: `restoration_identity_header`, `X-Retake-Restoration-Identity` (ağız, göz, bakış, dudak, sakal, öz düzeltme); `mouthState` ayrıştırma (geçersiz → bilinmiyor); `/health` `expression_lock`.
+- `tools/generative_portrait.py`: `expression_lock_enabled`, `expression_clause`, `expression_lock_header`, `X-Retake-Redraw-Expression-Lock`; bayrak kapalıyken istem aynı.
+- Web: `mouthStateFromRatio`, yerel yeniden çizim isteğinde `mouthState`; `describeRestorationIdentity`, `describeExpressionLock`. Doğrulama aracı bayrağı listeler.
+- Testler: `tests/test_r128_expression_restoration.py` (8) + `tests/r128-expression.test.js` (3). Gerçek GPU ölçümü yok.
+
 ## R127 — gözlük kalıntısı ikinci bakışı
 
 - `src/generative.js`: `eyewearResidue` (kaldır: kalıntı olası / belirgin çizgi yok / belirsiz / ölçülemedi; koru-otomatik: yarım kalmış çerçeve), `describeEyewearResidue`, `eyewearResidueDiagnostic`.

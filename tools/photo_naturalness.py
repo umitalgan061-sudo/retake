@@ -19,6 +19,7 @@ is measured separately (ArcFace).
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
 import cv2
@@ -591,3 +592,43 @@ def scene_light_header(original, bounds, current_mode: str = "partial") -> str:
              "profile=" + (",".join(measured["profiles"]) or "normal"),
              f"tone_now={current_mode}", f"tone_would={would}", f"reason={reason}"]
     return "v1;" + ";".join(parts)
+
+
+# R123: opt-in adaptive scene tone (RETAKE_SCENE_TONE=1, default off). The
+# R110 profile picks the setting of the existing face-only tone step: skip it
+# when strong colour next to the face (hair, clothes) colours the skin ring it
+# compares with, keep the smaller step for noisy low-light or clipped
+# high-key rings, and match fully when a measured cast belongs to the scene.
+# The tone step still changes only face skin inside its matte, and its result
+# is still kept only when measured_finish shows a gain; nothing else in the
+# photo is recoloured.
+def scene_tone_enabled(env=None) -> bool:
+    env = os.environ if env is None else env
+    return env.get("RETAKE_SCENE_TONE") == "1"
+
+
+def scene_tone_settings(original, bounds, operator_full: bool = False):
+    """(mode, reason, factor, cap) for the tone step; mode 'skip' means do not run it.
+
+    Unmeasured scene: the operator's setting stays (reason 'unmeasured').
+    """
+    measured = scene_light(original, bounds)
+    if measured is None:
+        mode, reason = ("full" if operator_full else "partial"), "unmeasured"
+    else:
+        mode, reason = adaptive_tone_choice(measured["profiles"])
+    if mode == "full":
+        return mode, reason, TONE_FULL_FACTOR, TONE_FULL_CAP
+    if mode == "partial":
+        return mode, reason, TONE_FACTOR, TONE_CAP
+    return "skip", reason, 0.0, 0.0
+
+
+def scene_tone_header(enabled: bool, mode: str | None = None, reason: str | None = None,
+                      status: str | None = None) -> str:
+    """X-Retake-Scene-Tone value (R123)."""
+    if not enabled:
+        return "v1;status=off"
+    if mode is None:
+        return f"v1;status={status or 'not-attempted'}"
+    return f"v1;mode={mode};reason={reason or 'unknown'};status={status or 'not-attempted'}"

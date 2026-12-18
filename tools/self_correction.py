@@ -45,7 +45,7 @@ STEPS = {
 
 APPLIED = {"applied", "kept-texture"}
 REJECTED = {"identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected", "error",
-            "texture-lost", "flat-risk"}
+            "texture-lost", "flat-risk", "scene-skip"}
 NOT_TRIED = {"not-attempted", "off", ""}
 NO_DEFECT_SEEN = {"matched", "not-needed", "closed", "closed-in-photo"}
 CANNOT_MEASURE = {"no-mesh", "too-small", "alignment-uncertain", "matte-uncertain", "unmeasured",

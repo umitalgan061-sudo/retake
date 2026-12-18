@@ -324,6 +324,24 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R123 — sahneye uyarlanmış ten tonu (isteğe bağlı)
+
+**Neden:** R115 programı §12 ve §19.9: sahneye göre bölgesel renk uyarlaması; bütün fotoğrafı
+yeniden renklendirmeme.
+
+**Denetim:** R100 ton adımı tek ayarla çalışıyor; R110 sahne profili (`low-light`, `high-key`,
+`colour-cast`, `colour-near-face`) yalnız raporda "şu ayar seçilirdi" diyordu.
+
+**Yapılan:**
+- `photo_naturalness.scene_tone_settings`: R110 profilinden ayar; yüz yanında renk → atla,
+  loş/parlak → küçük adım, sahne renk tonu → tam eşleme, ölçülemeyen sahne → operatör ayarı.
+- Motor: `RETAKE_SCENE_TONE=1` ise ton adımı bu ayarla çalışır veya atlanır (`scene-skip`).
+  Ton adımının kendisi değişmedi: yalnız yüz teni, `measured_finish` kapıları. Başlık
+  `X-Retake-Scene-Tone`, sağlıkta `scene_tone`, web tanısı; R110 `tone_now` gerçek ayarı yazar.
+- Varsayılan kapalı; bayrak yokken davranış birebir aynı. Revizyon r124, kabuk v119.
+
+**Ölçülmedi:** gerçek sahnelerde kabul oranı ve profil eşikleri. Laboratuvarda A/B gerekli.
+
 ## R122 — sakal onarımı (isteğe bağlı)
 
 **Neden:** R115 programı §9 ve §19.8: "Koyu ve düz bir renk yaması oluşturarak sakal

@@ -24,6 +24,7 @@ Web ve iOS uygulamalarında kamera açılmaz. `getUserMedia`, WebRTC canlı vide
 - \`src/face-only.js\`: RGBA kompozitleme ve maske dışı piksel bütünlüğü kontrolü.
 - \`functions/index.js\`: NVIDIA API anahtarını Secret Manager'dan alan sunucu proxy'si.
 - \`src/core.js\`: Görsel doğrulama, landmark sınır kutusu, aspect-ratio ve dosya boyutu yardımcıları.
+- `src/studio.js`: R134 sonuç inceleme penceresinin saf hesapları (yakınlaştırma/kaydırma sınırları, geçmişte gezinme, kısayollar, favori korumalı geçmiş tahliyesi).
 - \`sw.js\`: Uygulama kabuğu ve açıkça izin verilen MediaPipe varlıkları için önbellek.
 - \`manifest.webmanifest\`: PWA adı, başlangıç URL'si, kapsam ve tema.
 - \`tests/core.test.js\`: Node.js yerleşik test koşucusuyla yardımcı fonksiyon testleri.

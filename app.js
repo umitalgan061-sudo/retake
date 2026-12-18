@@ -21,6 +21,7 @@ import {
   getFaceCropRect,
   createFaceAlphaMask
 } from "./src/nvidia-pipeline.js";
+import { clampView, zoomAt, panBy, resetView, zoomLabel, stepIndex, inspectorAction, evictionIndex, ZOOM_STEP } from "./src/studio.js";
 import { alphaMaskFromRGBA, binaryExtentFromRGBA, compositeMaskedRGBA, compositePreblendedRGBA, inspectOutsideMaskIntegrity } from "./src/face-only.js";
 import { calculateReferenceWeight, getSimilarityTransform, weightedAverageRGBA, summarizeReferenceCoverage, describeReferenceBankCoverage } from "./src/identity-profile.js";
 import {
@@ -54,7 +55,7 @@ import {
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
   eyewearResidue, describeEyewearResidue, eyewearResidueDiagnostic, mouthStateFromRatio,
   EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery, allowEarlyRecovery,
-  REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, historyEvictionIndex, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
+  REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile, nativeProofPassed, verifiedNativeDelivery
 } from "./src/generative.js";
@@ -167,6 +168,25 @@ const elements = {
   generativeButton: $("#generativeButton"),
   generativeNote: $("#generativeNote"),
   useResultAsTargetButton: $("#useResultAsTargetButton"),
+  inspectButton: $("#inspectButton"),
+  favoriteButton: $("#favoriteButton"),
+  inspectorDialog: $("#inspectorDialog"),
+  inspectorFrame: $("#inspectorFrame"),
+  inspectorLayer: $("#inspectorLayer"),
+  inspectorOriginal: $("#inspectorOriginal"),
+  inspectorResult: $("#inspectorResult"),
+  inspectorSplit: $("#inspectorSplit"),
+  inspectorPosition: $("#inspectorPosition"),
+  inspectorZoom: $("#inspectorZoom"),
+  inspectorPrev: $("#inspectorPrev"),
+  inspectorNext: $("#inspectorNext"),
+  inspectorZoomIn: $("#inspectorZoomIn"),
+  inspectorZoomOut: $("#inspectorZoomOut"),
+  inspectorReset: $("#inspectorReset"),
+  inspectorBefore: $("#inspectorBefore"),
+  inspectorFavorite: $("#inspectorFavorite"),
+  inspectorFullscreen: $("#inspectorFullscreen"),
+  inspectorClose: $("#inspectorClose"),
   directPortraitButton: $("#directPortraitButton"),
   directPortraitNote: $("#directPortraitNote"),
   openaiPortraitRow: $("#openaiPortraitRow"),
@@ -849,6 +869,163 @@ function showProfileHealth(median, outliers) {
   elements.profileHealth.hidden = false;
 }
 
+// R134: favourites (kept when the history is full) and the result inspector.
+function showFavoriteState(item) {
+  for (const button of [elements.favoriteButton, elements.inspectorFavorite]) {
+    if (!button) continue;
+    button.setAttribute("aria-pressed", String(item?.favorite === true));
+    button.textContent = item?.favorite ? "★ Favoride" : "☆ Favori";
+  }
+}
+
+function toggleFavorite() {
+  const item = state.result;
+  if (!item) return;
+  item.favorite = !item.favorite;
+  showFavoriteState(item);
+  renderResultHistory();
+  showToast(item.favorite ? "Favorilere eklendi; geçmiş dolduğunda bu görünüm silinmez (bu oturum boyunca)." : "Favorilerden çıkarıldı.");
+}
+
+const inspector = { view: resetView(), drag: null };
+
+function inspectorFrameSize() {
+  const box = elements.inspectorFrame.getBoundingClientRect();
+  return { width: box.width, height: box.height };
+}
+
+function applyInspectorView(view) {
+  inspector.view = clampView(view, inspectorFrameSize());
+  const { scale, x, y } = inspector.view;
+  elements.inspectorLayer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  elements.inspectorZoom.textContent = zoomLabel(inspector.view);
+}
+
+function showInspectorItem() {
+  const index = state.results.indexOf(state.result);
+  if (index < 0 || !state.target) return;
+  elements.inspectorOriginal.src = state.target.url;
+  elements.inspectorResult.src = state.result.url;
+  elements.inspectorPosition.textContent = `Görünüm ${index + 1} / ${state.results.length}`;
+  elements.inspectorPrev.disabled = index <= 0;
+  elements.inspectorNext.disabled = index >= state.results.length - 1;
+  showFavoriteState(state.result);
+}
+
+function openInspector() {
+  if (!state.result || !state.target) return;
+  showInspectorItem();
+  elements.inspectorSplit.value = "0";
+  elements.inspectorFrame.style.setProperty("--split", "0%");
+  elements.inspectorFrame.classList.remove("is-before");
+  elements.inspectorBefore.setAttribute("aria-pressed", "false");
+  if (!elements.inspectorDialog.open) elements.inspectorDialog.showModal();
+  applyInspectorView(resetView());
+}
+
+function closeInspector() {
+  if (document.fullscreenElement === elements.inspectorDialog) document.exitFullscreen?.().catch(() => {});
+  if (elements.inspectorDialog.open) elements.inspectorDialog.close();
+}
+
+function stepInspector(delta) {
+  const next = stepIndex(state.results.indexOf(state.result), delta, state.results.length);
+  if (next >= 0 && state.results[next] !== state.result) selectResult(next);
+}
+
+function zoomInspector(factor, point = { x: 0, y: 0 }) {
+  applyInspectorView(zoomAt(inspector.view, factor, point, inspectorFrameSize()));
+}
+
+function toggleInspectorBefore(force) {
+  const on = typeof force === "boolean" ? force : !elements.inspectorFrame.classList.contains("is-before");
+  elements.inspectorFrame.classList.toggle("is-before", on);
+  elements.inspectorBefore.setAttribute("aria-pressed", String(on));
+}
+
+function toggleInspectorFullscreen() {
+  const dialog = elements.inspectorDialog;
+  if (document.fullscreenElement === dialog) document.exitFullscreen?.().catch(() => {});
+  else if (typeof dialog.requestFullscreen === "function") {
+    dialog.requestFullscreen().catch(() => showToast("Tam ekran bu tarayıcıda açılamadı; inceleme penceresi kullanılabilir."));
+  } else showToast("Tam ekran bu tarayıcıda desteklenmiyor; inceleme penceresi kullanılabilir.");
+}
+
+function initializeInspector() {
+  if (!elements.inspectorDialog || !elements.inspectButton) return;
+  elements.inspectButton.addEventListener("click", openInspector);
+  elements.favoriteButton.addEventListener("click", toggleFavorite);
+  elements.inspectorFavorite.addEventListener("click", toggleFavorite);
+  elements.inspectorClose.addEventListener("click", closeInspector);
+  elements.inspectorPrev.addEventListener("click", () => stepInspector(-1));
+  elements.inspectorNext.addEventListener("click", () => stepInspector(1));
+  elements.inspectorZoomIn.addEventListener("click", () => zoomInspector(ZOOM_STEP));
+  elements.inspectorZoomOut.addEventListener("click", () => zoomInspector(1 / ZOOM_STEP));
+  elements.inspectorReset.addEventListener("click", () => applyInspectorView(resetView()));
+  elements.inspectorBefore.addEventListener("click", () => toggleInspectorBefore());
+  elements.inspectorFullscreen.addEventListener("click", toggleInspectorFullscreen);
+  elements.inspectorSplit.addEventListener("input", () => {
+    elements.inspectorFrame.style.setProperty("--split", Number(elements.inspectorSplit.value) + "%");
+  });
+  const frame = elements.inspectorFrame;
+  const centred = (event) => {
+    const box = frame.getBoundingClientRect();
+    return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 };
+  };
+  frame.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    zoomInspector(event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, centred(event));
+  }, { passive: false });
+  frame.addEventListener("dblclick", (event) => {
+    if (inspector.view.scale > 1) applyInspectorView(resetView());
+    else zoomInspector(2, centred(event));
+  });
+  const pointers = new Map();
+  frame.addEventListener("pointerdown", (event) => {
+    frame.setPointerCapture?.(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    frame.classList.add("is-panning");
+  });
+  frame.addEventListener("pointermove", (event) => {
+    const last = pointers.get(event.pointerId);
+    if (!last) return;
+    if (pointers.size === 2) {
+      // Pinch: the change of finger distance zooms around their midpoint.
+      const other = [...pointers.entries()].find(([id]) => id !== event.pointerId)[1];
+      const before = Math.hypot(last.x - other.x, last.y - other.y);
+      const after = Math.hypot(event.clientX - other.x, event.clientY - other.y);
+      if (before > 0 && after > 0) {
+        zoomInspector(after / before, centred({ clientX: (event.clientX + other.x) / 2, clientY: (event.clientY + other.y) / 2 }));
+      }
+    } else {
+      applyInspectorView(panBy(inspector.view, event.clientX - last.x, event.clientY - last.y, inspectorFrameSize()));
+    }
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    frame.addEventListener(type, (event) => {
+      pointers.delete(event.pointerId);
+      if (!pointers.size) frame.classList.remove("is-panning");
+    });
+  }
+  elements.inspectorDialog.addEventListener("keydown", (event) => {
+    const action = inspectorAction(event);
+    if (!action) return;
+    event.preventDefault();
+    if (action === "previous") stepInspector(-1);
+    else if (action === "next") stepInspector(1);
+    else if (action === "zoom-in") zoomInspector(ZOOM_STEP);
+    else if (action === "zoom-out") zoomInspector(1 / ZOOM_STEP);
+    else if (action === "reset") applyInspectorView(resetView());
+    else if (action === "fullscreen") toggleInspectorFullscreen();
+    else if (action === "before") toggleInspectorBefore();
+    else if (action === "favorite") toggleFavorite();
+  });
+  window.addEventListener("resize", () => {
+    if (elements.inspectorDialog.open) applyInspectorView(inspector.view);
+  });
+}
+
 // Press and hold the result to see the original, release to see the result.
 function initializeHoldToCompare() {
   const view = elements.resultView;
@@ -895,6 +1072,11 @@ function renderResultHistory() {
       caption.title = redrawIdentityScope(item.diagnostics);
       button.title += " · " + caption.title;
     }
+    if (item.favorite) {
+      button.classList.add("is-favorite");
+      caption.textContent = "★ " + caption.textContent;
+      button.title += " · favori";
+    }
     if (index === best && state.results.length > 1) {
       button.classList.add("is-best");
       button.title = item.label + (redrawIdentityScope(item.diagnostics || {}) ? " · motor ölçümüne göre en benzer aday" : " · en benzer görünüm");
@@ -923,6 +1105,8 @@ function selectResult(index) {
   elements.strengthRange.disabled = item.generative === true;
   if (item.generative) elements.strengthRange.value = "100";
   elements.useResultAsTargetButton.hidden = item.generative !== true;
+  showFavoriteState(item);
+  if (elements.inspectorDialog?.open) showInspectorItem();
   const quality = [
     describeSimilarity(item.similarity, item.before, item.referenceMedian),
     redrawIdentityScope(item.diagnostics || {}),
@@ -1063,7 +1247,7 @@ function addResult(blob, label, scores = {}, options = {}) {
   };
   state.results.push(item);
   while (state.results.length > MAX_RESULT_HISTORY) {
-    const [removed] = state.results.splice(historyEvictionIndex(state.results, options.protect), 1);
+    const [removed] = state.results.splice(evictionIndex(state.results, options.protect), 1);
     URL.revokeObjectURL(removed.url);
   }
   if (options.select === false) renderResultHistory();
@@ -4182,6 +4366,7 @@ async function initializeApp() {
   initializeStones();
   initializeEngineSettings();
   initializeHoldToCompare();
+  initializeInspector();
 
   // The sculpture's opening animation gets the first seconds to itself; the
   // heavy work (face model, 25 reference photos) starts once the page is

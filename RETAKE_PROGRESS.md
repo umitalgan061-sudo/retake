@@ -324,6 +324,14 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R134 — sonuç inceleme penceresi
+
+- `src/studio.js` (yeni): `clampView`, `zoomAt`, `panBy`, `resetView`, `zoomLabel`, `stepIndex`, `inspectorAction`, `evictionIndex`.
+- `index.html`: "İncele" ve "☆ Favori" düğmeleri, `#inspectorDialog` (yakınlaştırma, önce/sonra, tam ekran, önceki/sonraki).
+- `app.js`: inceleme penceresi bağlantısı (tekerlek, çift tık, sürükleme, sıkıştırma, klavye), favori işareti, geçmiş tahliyesi `evictionIndex` ile.
+- `styles.css`: pencere ve tam ekran düzeni; `sw.js`: `src/studio.js` önbellekte, kabuk v129.
+- Testler: `tests/r134-result-inspector.test.js` (5). Motor değişmedi (r132), web v129.
+
 ## R133 — kalibrasyonda bağımsız test ve yedekli sıfırlama
 
 - `tools/ultra_calibration.py`: her beşinci iş bağımsız test (`HOLDOUT_EVERY`), `holdout_status`, `holdout_header`, `CalibrationStore.holdout`; `reset` artık tarihli yedek bırakır (en yeni 3).

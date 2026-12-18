@@ -94,7 +94,7 @@ class GazeWiringTest(unittest.TestCase):
         self.assertIn('"X-Retake-Gaze-Repair": gaze_repair[:40]', SERVER)
         self.assertIn("X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, ", SERVER)
         self.assertIn('"gaze_repair": os.environ.get("RETAKE_GAZE_REPAIR") == "1"', SERVER)
-        self.assertIn('"portrait-quality-20261216-r121"', SERVER)
+        self.assertRegex(SERVER, r'portrait-quality-20261216-r1(2[1-9]|[3-9]\d)')
 
     def test_shadow_plan_names_the_gaze_step(self):
         shifted = {"X-Retake-Gaze-Shift": "v1;eye_r=+0.20,+0.00;eye_l=+0.10,+0.00;max=0.20;shifted=eye_r"}

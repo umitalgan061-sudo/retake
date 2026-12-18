@@ -21,3 +21,11 @@ test("R119 extra pass is described without inventing results", () => {
 test("R120 the shadow plan can name the gaze step", () => {
   assert.match(describeSelfCorrection("v1;mode=shadow;defects=1;gaze-shifted=gaze:not-tried;would_retry=gaze;max_passes=1"), /bakış adımı/);
 });
+
+test("R121 lip repair is described only when it did something", async () => {
+  const { describeLipRepair } = await import("../src/diagnostics.js");
+  assert.equal(describeLipRepair("off"), "");
+  assert.equal(describeLipRepair("matched"), "");
+  assert.match(describeLipRepair("applied"), /ağız açıklığı değişmedi/);
+  assert.match(describeLipRepair("gain-insufficient"), /uygulanmadı/);
+});

@@ -76,6 +76,9 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R121: `RETAKE_LIP_REPAIR=1` (varsayılan kapalı) dudak/diş tonunu fotoğrafın tene göre ilişkisine
+sınırlı kazançla geri verir, ağız açıklığına ve görünmeyen dişlere dokunmaz; `X-Retake-Lip-Repair`.
+Revizyon r122, kabuk v117.
 R120: `RETAKE_GAZE_REPAIR=1` (varsayılan kapalı) kaymış bakışta fotoğrafın kendi göz içini aynı
 kapılarla geri önerir; `X-Retake-Gaze-Repair`. Revizyon r121, kabuk v116.
 R119: `RETAKE_SELF_CORRECTION=1` (varsayılan kapalı) R113 planındaki göz veya ağız ek turunu aynı

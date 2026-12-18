@@ -61,6 +61,7 @@ Kazanan seçimi `prefer_ultra_candidate` (kimlik önce, `IDENTITY_BAND` 0.010) i
 | R120 bakış, R121 dudak/diş tonu, R122 sakal onarımı | `tools/retake_appearance.py` ve ilgili modüller | Bayrak, kapalı |
 | R123 sahneye uyarlanmış ten tonu | `photo_naturalness.scene_tone_settings` | `RETAKE_SCENE_TONE=1`, kapalı |
 | R124 önce anatomi (ölçülmüş anatomi vetosu az olan aday, kimlik bandı içindeyse kazanır) | `tools/identity_method.py` | `RETAKE_ANATOMY_FIRST=1`, kapalı; `X-Retake-Identity-Method` her zaman gölge rapor |
+| R130 düzenleme yolları haritası (yalnız rapor) | `model_orchestrator.summary` | Bayrak yok; `/health` `orchestration` |
 | R129 bölge bazlı öz düzeltme (bölge başına tek tur, komşu koruması, süre bütçesi) | `self_correction.executable_retries`, `side_regressed` | `RETAKE_SELF_CORRECTION=1` + `RETAKE_SELF_CORRECTION_REGIONS=1`, kapalı; `RETAKE_SELF_CORRECTION_BUDGET_S` |
 | R128 ifade kilidi (ölçülen ağız durumu + bakış, yerel yeniden çizim istemi) | `generative_portrait.expression_clause` | `RETAKE_REDRAW_EXPRESSION_LOCK=1`, kapalı; `X-Retake-Redraw-Expression-Lock` her zaman rapor |
 | R128 onarımların kimlik etkisi (yalnız rapor) | `restoration_identity_header` | Bayrak yok; `X-Retake-Restoration-Identity` |

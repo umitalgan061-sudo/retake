@@ -57,6 +57,7 @@ try:
     from .job_telemetry import system_memory
     from .quality_objectives import evaluate as objectives_evaluate, header as objectives_header, candidate_label as objectives_label
     from .identity_method import with_anatomy_first, anatomy_first_header, identity_method_header
+    from .model_orchestrator import summary as orchestration_summary
     from .adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
     from .benchmark_catalog import valid_case as benchmark_case, save_case as save_benchmark_case, list_cases as benchmark_cases, REPLAY_HEADER as BENCHMARK_REPLAY_HEADER
     from .retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
@@ -112,6 +113,7 @@ except ImportError:
     from job_telemetry import system_memory
     from quality_objectives import evaluate as objectives_evaluate, header as objectives_header, candidate_label as objectives_label
     from identity_method import with_anatomy_first, anatomy_first_header, identity_method_header
+    from model_orchestrator import summary as orchestration_summary
     from adaptive_rounds import Round as AdaptiveRound, should_stop as adaptive_rounds_stop, trace_header as adaptive_trace_header, decision_header as adaptive_decision_header
     from benchmark_catalog import valid_case as benchmark_case, save_case as save_benchmark_case, list_cases as benchmark_cases, REPLAY_HEADER as BENCHMARK_REPLAY_HEADER
     from retake_rim_cleanup import inspect_dark_rim_file, repair_dark_rim_file, upper_seam_candidate_file, upper_seam_quality_guard
@@ -209,7 +211,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r130"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r131"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -5573,7 +5575,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         except ImportError:
             from personal_lora_policy import selection
         personal_path, personal_mode = selection(self.server.realism["models"]) if getattr(self.server,"realism",None) else (None,"off")
-        self._send_json(200, {
+        payload = {
             "ok": script.is_file(),
             "direct_portrait": True,
             "local_portrait_references": local_portrait.limit if local_portrait else 0,
@@ -5703,7 +5705,13 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "personal_model_independently_validated": personal_mode == "validated",
             "provider_error": provider_error,
             "error": None if script.is_file() else f"FaceFusion dosyası bulunamadı: {script}"
-        })
+        }
+        # R130: one honest map of the editing paths this PC can use (report only).
+        try:
+            payload["orchestration"] = orchestration_summary(payload)
+        except Exception as error:
+            payload["orchestration"] = {"error": type(error).__name__}
+        self._send_json(200, payload)
 
     def _send_job(self, tail_path: str) -> None:
         job_id, _, action = tail_path.partition("/")

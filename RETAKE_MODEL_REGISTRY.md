@@ -35,4 +35,4 @@ R86: local-only experimental BiSeNet adapter reuses existing FaceFusion 3.9.2 `b
 ## Kimlik yöntemi seçimi (R124–R130 durumu)
 
 - Her varyant `hyperswap_1b_256` ve `alphaface_256` arasında dönüşümlü üretilir; havuz yalnız ArcFace ile seçilir. R124 `X-Retake-Identity-Method` başlığı hangi modelin kazandığını ve anatomisi temiz adaylar arasında hangisinin en iyi olduğunu gölge olarak raporlar.
-- LoRA, FLUX ve gömme (IP-Adapter FaceID) yolları ayrı modlardır; tek fotoğraf için otomatik hibrit seçimi henüz yoktur (R130'da değerlendirilecek). Raporlarda görülmeyen bir yöntemin kullanıldığı iddia edilmez.
+- LoRA, FLUX ve gömme (IP-Adapter FaceID) yolları ayrı modlardır; tek fotoğraf için otomatik hibrit seçimi yoktur. R130 değerlendirmesi: kalibrasyon verisi olmadan puanlı seçim uydurulmaz; `/health` `orchestration` bloğu her PC'de hangi yolun kullanılabilir, varsayılan, dışarı gönderen veya ücretli olduğunu raporlar. Ücretli API otomatik seçilmez, harici jüri varsayılan değildir. Raporlarda görülmeyen bir yöntemin kullanıldığı iddia edilmez.

@@ -76,6 +76,7 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R130: `/health` `orchestration` bloğu bu PC'deki düzenleme yollarını (var/yok, varsayılan, dışarı gönderim, ücret, kalibrasyon yok) raporlar; hiçbir işi yönlendirmez.
 R129: `RETAKE_SELF_CORRECTION_REGIONS=1` (kapalı, R119 bayrağıyla birlikte) göz ve ağza ayrı ek tur verir; komşu bölge koruması ve `RETAKE_SELF_CORRECTION_BUDGET_S` (30 sn) süre bütçesi yürütücü her çalıştığında geçerlidir.
 R128: `RETAKE_REDRAW_EXPRESSION_LOCK=1` (kapalı) yerel yeniden çizim istemine fotoğrafın ölçülen ağız durumunu ve bakışı koruma cümlesini ekler; `X-Retake-Restoration-Identity` göz/ağız onarımlarının kimlik etkisini her işte yazar.
 R127: gözlük kaldır isteğinde R73 göz çevresi çizgi ölçümü aday başına "kalıntı olası / belirgin çizgi yok / belirsiz / ölçülemedi" olarak etikete ve tanıya yazılır; koru/otomatikte yarım çerçeve işaretlenir. Seçim değişmez.

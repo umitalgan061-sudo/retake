@@ -5,14 +5,20 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R69** (`15c3c38`, `retake-shell-v74`) | 16 Aralık: merge sonrası otomatik yayın, canlı doğrulama `verified: true`, 158/158 dosya, 0 uyuşmazlık |
-| Service Worker | canlıda `retake-shell-v74` (R69) | Yayın iş akışının canlı bayt doğrulaması (bu oturumdan doğrudan `curl` vekil sunucu tarafından engelli) |
-| Kalite hattı (motor) | `portrait-quality-20261216-r69` (main; R67 yalnız web; R61 ve R63 revizyonu değiştirmez) | Web bunu bekler; PC motoru otomatik güncelleme kurana kadar eski revizyonu bildirir (uyarı beklenen davranış) |
-| Yerel motor (PC) | **R54** (`f6674be`, 16 Aralık 14:41 raporu) | Otomatik güncelleme açık; R55 kurulduğu ancak raporda "Şu an bağlı motorun kalite sürümü" r55 görünce kabul edilir |
-| Kişisel LoRA | deneme modu (raporlara göre) | Bağımsız doğrulanmadı |
-| Referans bankası | 25 + 35 + 93 görüntü | `publish_policy.json` sayıları; R51'de 14 kullanılmayan fotoğraftan GPS kaldırıldı |
+| Web (Hosting) | **Canlıda R124** (`15ff610`, `retake-shell-v120`); R132 doğrulama aracı PR'ı birleşince v121 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified: true`, 158/158 dosya, 0 uyuşmazlık (run 50297910090). Canlı sunucuya bu oturumdan doğrudan erişim vekil sunucu tarafından engelli. |
+| Kalite hattı (motor, main) | `portrait-quality-20261216-r125` (R124); R132 ile `r126` | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
+| Yerel motor (PC) | **Bu oturumdan ölçülemez** | Tek kaynak: `.\tools\retake_full_validation.ps1` raporundaki "Motor" satırı ve "depoyla aynı mı" alanı. Otomatik güncelleme açık ama kurulduğu kanıtlanmadan güncellendi denmez. |
+| Deneysel motor bayrakları (R118–R124) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
+| Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
+| Test kataloğu | 21 senaryo tanımlı (R132 ile 13 yeni) | Hangi senaryoların kayıtlı olduğu yalnız PC'de görülebilir; doğrulama raporu "Hazır/Eksik" listesini verir. |
 | Yayın politikası | `publish_policy.json` v1 | CI + deploy işinde zorunlu |
 | iOS | SwiftUI temel; gerçek inference yok | Bu oturumda derleme/simülatör/cihaz yok |
+
+### Kullanıcı tarafında bekleyenler (bağımsız paketler bunlar yüzünden durmaz)
+
+1. `cd C:\AI\retake; .\tools\retake_full_validation.ps1` çalıştırıp özet metni sohbete yapıştırmak (sürüm, CUDA/VRAM, model bütünlüğü, katalog).
+2. Eksik katalog senaryolarını web uygulamasındaki "Test kataloğuna kaydet" ile kaydetmek (özellikle güneş gözlüklü ve plaj/saç fotoğrafları).
+3. `-Calistir hizli` ile hazır senaryoları gerçek GPU'da çalıştırmak; ardından tek tek deneysel bayrak açıp aynı senaryolarla A/B.
 
 ## Yayın geçmişi (bu program)
 
@@ -103,3 +109,12 @@ R91 aday: kalibrasyon makbuzları ve gerçek motor PNG çözme, eşli fark rapor
 R91 #223 merge 5e1e9e7; PR Web quality 50022958520 başarılı. R92 aday: web kabuğu v92, motor r89 değişmez; native PNG geometri ölçümü ve motor kimlik kapsamı etiketi. Main CI, Hosting ve fiziksel tarayıcı/GPU ayrı doğrulanır.
 
 R94 aday: web v93, motor r89; yerel referans kapsamı ve 2B geometri paneli. CI, Hosting ve gerçek tarayıcı doğrulaması ayrı.
+
+### R102–R124 yayın kaydı (18 Aralık)
+
+R102–R114 (#235–#247), R115 #248, R116 #249, R117 #250, R118 #251, R119 #252, R120 #253, R121 #254, R122 #255, R123 #256 (`5ed8ce7`, hosting 50294874790) ve R124 #257 (`15ff610`, hosting 50297910090): her biri CI (test + windows-startup) yeşil, otomatik yayın `verified: true`, 158/158, 0 uyuşmazlık. Hepsinde yeni karar mantığı gölge modda veya varsayılan kapalı bayrak arkasındadır; gerçek GPU ölçümü yoktur.
+
+### R132 — tek komutluk tam doğrulama
+
+`tools/retake_full_validation.ps1` + `.py`: depo / GitHub main / yerel motor / web sitesi sürümlerini ayrı ayrı okur ve karşılaştırır, CUDA ve VRAM, FaceFusion model CRC32 bütünlüğü, test kataloğu, deneysel bayraklar; istenirse hazır senaryoları çalıştırır ve önceki doğrulamayla karşılaştırır. JSON + HTML rapor yalnız PC'de kalır.
+

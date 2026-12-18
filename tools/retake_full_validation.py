@@ -1,0 +1,395 @@
+"""Retake full local validation (one command, user's own computer).
+
+    cd C:\\AI\\retake
+    .\\tools\\retake_full_validation.ps1                 # check everything, no GPU job
+    .\\tools\\retake_full_validation.ps1 -Calistir hizli # + replay the ready catalog scenarios
+
+What it does, without changing settings or downloading anything:
+
+* versions of each layer, side by side: this repository, GitHub main, the
+  running local engine, the published web app (each one "ölçülmedi" when it
+  cannot be read; never assumed equal);
+* the existing doctor checks (engine, auto-update, GPU, disk, packages,
+  models, site), reused as they are;
+* CUDA and VRAM from ``nvidia-smi`` and the engine's providers;
+* model integrity: every FaceFusion ``.onnx`` with a ``.hash`` file next to
+  it is checked against that CRC32 (FaceFusion's own format); a model with
+  no hash file is reported as unverified, not as good;
+* the local test catalog: which scenarios are captured and which are missing;
+* optionally replays the captured scenarios through the existing test lab
+  and compares the run with the previous validation's run;
+* the experimental flags the engine reports (all default off).
+
+The report (JSON + HTML) stays under ``~/.retake/validation``. It holds no
+photos, file names, local paths, EXIF, GPS, tokens or user names. Nothing is
+sent anywhere except the same version reads the doctor already makes
+(GitHub fetch, the web app's release marker), skipped with ``--offline``.
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import re
+import subprocess
+import sys
+import time
+import zlib
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Callable
+
+TOOLS = Path(__file__).resolve().parent
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+import benchmark_catalog as catalog  # noqa: E402
+import retake_doctor as doctor  # noqa: E402
+
+VALIDATION_VERSION = 1
+FLAGS = (
+    ("persistent_realism", "R118 kalıcı gerçekçilik işçisi"),
+    ("self_correction_executor", "R119 öz düzeltme yürütücüsü"),
+    ("gaze_repair", "R120 bakış onarımı"),
+    ("lip_repair", "R121 dudak/diş tonu onarımı"),
+    ("beard_repair", "R122 sakal onarımı"),
+    ("scene_tone", "R123 sahneye uyarlanmış ten tonu"),
+    ("anatomy_first", "R124 önce anatomi seçimi"),
+    ("local_calibration", "Yerel kalibrasyon"),
+)
+STATUS_TR = {"ok": "TAMAM", "warn": "UYARI", "fail": "SORUN", "info": "BİLGİ", "unmeasured": "ÖLÇÜLMEDİ"}
+REVISION = re.compile(r"portrait-quality-\d{8}-r\d{1,4}")
+SHELL = re.compile(r"retake-shell-v\d{1,4}")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+HASH = re.compile(r"[0-9a-f]{8}")
+STAMP = re.compile(r"\d{8}-\d{6}")
+
+
+# ------------------------------------------------------------------ pieces
+
+def crc32_file(path: Path, chunk: int = 4 * 1024 * 1024) -> str:
+    value = 0
+    with path.open("rb") as handle:
+        while True:
+            block = handle.read(chunk)
+            if not block:
+                break
+            value = zlib.crc32(block, value)
+    return format(value & 0xFFFFFFFF, "08x")
+
+
+def model_integrity(models_dir: Path | None, *, hasher: Callable[[Path], str] = crc32_file) -> dict[str, Any]:
+    """CRC32 of each FaceFusion model against its ``.hash`` file. Model names only."""
+    if models_dir is None or not models_dir.is_dir():
+        return {"status": "unmeasured", "reason": "model klasörü yok"}
+    verified, mismatched, unhashed, unreadable = [], [], [], []
+    for path in sorted(models_dir.glob("*.onnx")):
+        name = path.stem[:60]
+        hash_file = path.with_suffix(".hash")
+        try:
+            expected = hash_file.read_text(encoding="utf-8", errors="replace").strip().lower() if hash_file.is_file() else None
+        except OSError:
+            expected = None
+        if not expected or not HASH.fullmatch(expected):
+            unhashed.append(name)
+            continue
+        try:
+            actual = hasher(path)
+        except OSError:
+            unreadable.append(name)
+            continue
+        (verified if actual == expected else mismatched).append(name)
+    total = len(verified) + len(mismatched) + len(unhashed) + len(unreadable)
+    status = "fail" if mismatched or unreadable else ("ok" if verified else ("info" if total else "unmeasured"))
+    return {"status": status, "total": total, "verified": verified, "mismatched": mismatched,
+            "unhashed": unhashed, "unreadable": unreadable}
+
+
+def gpu_facts(run: Callable[[list[str], float], tuple[int, str]]) -> dict[str, Any]:
+    """Name, VRAM (MiB) and driver from nvidia-smi; unmeasured when it is missing."""
+    try:
+        code, out = run(["nvidia-smi", "--query-gpu=name,memory.total,memory.used,memory.free,driver_version",
+                         "--format=csv,noheader,nounits"], 20)
+    except Exception:
+        return {"status": "unmeasured", "reason": "nvidia-smi çalışmadı"}
+    if code != 0 or not out.strip():
+        return {"status": "unmeasured", "reason": "nvidia-smi yanıt vermedi"}
+    parts = [p.strip() for p in out.strip().splitlines()[0].split(",")]
+    if len(parts) < 5:
+        return {"status": "unmeasured", "reason": "nvidia-smi çıktısı okunamadı"}
+    def mib(value):
+        try:
+            return int(float(value))
+        except ValueError:
+            return None
+    name = re.sub(r"[^A-Za-z0-9 ._()-]", "", parts[0])[:60]
+    total, used, free = mib(parts[1]), mib(parts[2]), mib(parts[3])
+    status = "ok" if total else "unmeasured"
+    if total and total < 12000:
+        status = "warn"
+    return {"status": status, "name": name, "vram_total_mib": total, "vram_used_mib": used,
+            "vram_free_mib": free, "driver": re.sub(r"[^0-9.]", "", parts[4])[:20]}
+
+
+def versions(ctx: doctor.Context, health: dict | None) -> dict[str, Any]:
+    """Each layer's version, read separately. ``None`` means not measured."""
+    git = ["git", "-C", str(ctx.root)]
+    def out(args):
+        try:
+            code, text = ctx.run([*git, *args], 20)
+        except Exception:
+            return None
+        return text.strip() if code == 0 else None
+    head = out(["rev-parse", "HEAD"])
+    remote = None if ctx.offline else out(["rev-parse", "origin/main"])
+    try:
+        shell_match = SHELL.search((ctx.root / "sw.js").read_text(encoding="utf-8"))
+    except OSError:
+        shell_match = None
+    engine_rev = health.get("quality_revision") if isinstance(health, dict) else None
+    site_commit = live_shell = None
+    if not ctx.offline:
+        try:
+            status, _, body = ctx.opener(doctor.SITE_URL + "/retake-release.json", timeout=20,
+                                         headers={"Cache-Control": "no-cache"})
+            marker = doctor._json(body) if status == 200 else None
+            commit = marker.get("commit") if isinstance(marker, dict) else None
+            site_commit = commit if isinstance(commit, str) and COMMIT.fullmatch(commit) else None
+        except Exception:
+            site_commit = None
+        try:
+            status, _, body = ctx.opener(doctor.SITE_URL + "/sw.js", timeout=20, headers={"Cache-Control": "no-cache"})
+            found = SHELL.search(body.decode("utf-8", "replace")) if status == 200 else None
+            live_shell = found.group(0) if found else None
+        except Exception:
+            live_shell = None
+    local_rev = doctor.expected_revision(ctx.root)
+    result = {
+        "repo_commit": head if head and COMMIT.fullmatch(head) else None,
+        "repo_revision": local_rev if local_rev and REVISION.fullmatch(local_rev) else None,
+        "repo_shell": shell_match.group(0) if shell_match else None,
+        "github_main_commit": remote if remote and COMMIT.fullmatch(remote) else None,
+        "engine_revision": engine_rev if isinstance(engine_rev, str) and REVISION.fullmatch(engine_rev) else None,
+        "site_commit": site_commit,
+        "site_shell": live_shell,
+    }
+    def same(a, b):
+        return None if a is None or b is None else a == b
+    result["repo_matches_github"] = same(result["repo_commit"], result["github_main_commit"])
+    result["engine_matches_repo"] = same(result["engine_revision"], result["repo_revision"])
+    result["site_shell_matches_repo"] = same(result["site_shell"], result["repo_shell"])
+    return result
+
+
+def catalog_state(root: Path) -> dict[str, Any]:
+    swap = {row["slug"]: row for row in catalog.list_cases(root)}
+    redraw = {row["slug"] for row in catalog.list_cases(root, "redraw")}
+    ready = [{"slug": slug, "label": catalog.SCENARIOS[slug], "engine_revision": row.get("engine_revision"),
+              "depth": row.get("depth"), "redraw": slug in redraw} for slug, row in swap.items()]
+    missing = [{"slug": slug, "label": label} for slug, label in catalog.SCENARIOS.items()
+               if slug not in swap and slug != "diger"]
+    return {"ready": ready, "missing": missing, "redraw_only": sorted(redraw - set(swap))}
+
+
+def experimental_flags(health: dict | None) -> list[dict[str, Any]]:
+    if not isinstance(health, dict):
+        return []
+    return [{"key": key, "label": label, "on": health.get(key) is True}
+            for key, label in FLAGS if key in health]
+
+
+def previous_report(out_dir: Path, current: str | None = None) -> dict[str, Any] | None:
+    stamps = sorted(p.name for p in out_dir.iterdir() if p.is_dir() and STAMP.fullmatch(p.name)) if out_dir.is_dir() else []
+    for stamp in reversed(stamps):
+        if stamp == current:
+            continue
+        try:
+            data = json.loads((out_dir / stamp / "rapor.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
+def run_scenarios(mode: str, scenarios: str, offline: bool, root: Path) -> dict[str, Any]:
+    """Replay the ready catalog scenarios with the existing test lab (no images kept)."""
+    import retake_benchmark as lab
+    runs = root / "runs"
+    before = {p.name for p in runs.iterdir()} if runs.is_dir() else set()
+    args = argparse.Namespace(mod=mode, senaryo=scenarios, tur="degistirme", devam=None,
+                              cevrimdisi=offline, goruntu_kaydetme=True)
+    code = lab.run(args, root=root)
+    after = sorted(p.name for p in runs.iterdir() if p.is_dir() and p.name not in before) if runs.is_dir() else []
+    run_id = after[-1] if after else None
+    if run_id is None:
+        return {"status": "not-run", "exit": code}
+    _, summary = lab.load_side(run_id, root)
+    return {"status": "done" if code == 0 else "partial", "exit": code, "run_id": run_id, "cases": summary}
+
+
+def compare_runs(previous: dict[str, Any] | None, current: dict[str, Any] | None, root: Path) -> list[str]:
+    if not current or not current.get("cases"):
+        return []
+    prior = (previous or {}).get("benchmark") or {}
+    if not prior.get("cases"):
+        return ["Karşılaştırılacak önceki doğrulama çalışması yok; bu çalışma bir sonrakinin tabanı olacak."]
+    import retake_benchmark as lab
+    return lab.compare(prior["cases"], current["cases"])
+
+
+# ------------------------------------------------------------------ report
+
+def build(ctx: doctor.Context, *, run_mode: str | None = None, scenarios: str = "hepsi",
+          skip_hash: bool = False, out_dir: Path | None = None, clock=time.time) -> dict[str, Any]:
+    checks = doctor.collect(ctx)
+    _, health = doctor.check_engine(ctx)
+    config = doctor._read_json(ctx.retake_dir / "background-config.json") or {}
+    folder = str(config.get("facefusion_dir") or "")
+    models_dir = Path(folder) / ".assets" / "models" if folder else None
+    root = catalog.catalog_root(ctx.home)
+    report: dict[str, Any] = {
+        "validation_version": VALIDATION_VERSION,
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(clock())),
+        "offline": ctx.offline,
+        "versions": versions(ctx, health),
+        "engine": {"reachable": isinstance(health, dict),
+                   "cuda": (health or {}).get("cuda") if isinstance(health, dict) else None,
+                   "busy": (health or {}).get("busy") if isinstance(health, dict) else None},
+        "gpu": gpu_facts(ctx.run),
+        "models": {"status": "skipped"} if skip_hash else model_integrity(models_dir),
+        "catalog": catalog_state(root),
+        "flags": experimental_flags(health),
+        "doctor": [asdict(check) for check in checks],
+        "benchmark": None,
+        "comparison": [],
+        "user_pending": [],
+    }
+    if run_mode:
+        if report["engine"]["reachable"] and report["catalog"]["ready"]:
+            report["benchmark"] = run_scenarios(run_mode, scenarios, ctx.offline, root)
+        else:
+            report["benchmark"] = {"status": "not-run",
+                                   "reason": "motor yanıt vermiyor" if not report["engine"]["reachable"] else "katalog boş"}
+    previous = previous_report(out_dir) if out_dir else None
+    report["comparison"] = compare_runs(previous, report["benchmark"], root)
+    if previous:
+        report["previous"] = {"created": previous.get("created"),
+                              "engine_revision": (previous.get("versions") or {}).get("engine_revision")}
+    pending = report["user_pending"]
+    if report["catalog"]["missing"]:
+        pending.append("Eksik senaryoları web uygulamasında \"Test kataloğuna kaydet\" ile kaydet: "
+                       + ", ".join(row["label"] for row in report["catalog"]["missing"]) + ".")
+    if not run_mode:
+        pending.append("Gerçek GPU ölçümü için: .\\tools\\retake_full_validation.ps1 -Calistir hizli")
+    if any(flag["on"] is False for flag in report["flags"]):
+        pending.append("Deneysel bayraklar kapalı; A/B için bir bayrağı açıp aynı senaryoları yeniden çalıştır "
+                       "(ör. $env:RETAKE_ANATOMY_FIRST=\"1\" ile motoru yeniden başlat).")
+    return report
+
+
+def _yes(value: Any) -> str:
+    return "ölçülmedi" if value is None else ("evet" if value else "HAYIR")
+
+
+def render_text(report: dict[str, Any]) -> str:
+    v = report["versions"]
+    lines = [f"===== RETAKE TAM DOĞRULAMA (v{VALIDATION_VERSION}) =====",
+             "Fotoğraf, dosya adı, yerel yol, jeton ve kullanıcı adı içermez.", "", "[Sürümler]"]
+    short = lambda c: c[:7] if c else "ölçülmedi"
+    lines += [f"  Depo:        {short(v['repo_commit'])} · {v['repo_revision'] or 'ölçülmedi'} · {v['repo_shell'] or 'ölçülmedi'}",
+              f"  GitHub main: {short(v['github_main_commit'])} (depo aynı mı: {_yes(v['repo_matches_github'])})",
+              f"  Motor:       {v['engine_revision'] or 'ölçülmedi'} (depoyla aynı mı: {_yes(v['engine_matches_repo'])})",
+              f"  Web sitesi:  {short(v['site_commit'])} · {v['site_shell'] or 'ölçülmedi'} (kabuk depoyla aynı mı: {_yes(v['site_shell_matches_repo'])})"]
+    g = report["gpu"]
+    lines += ["", "[GPU]", "  " + (f"{g.get('name')} · VRAM {g.get('vram_total_mib')} MiB (boş {g.get('vram_free_mib')}) · sürücü {g.get('driver')}"
+                                    if g.get("status") != "unmeasured" else "ölçülmedi: " + g.get("reason", "")),
+              f"  Motorda CUDA: {_yes(report['engine']['cuda'])}"]
+    m = report["models"]
+    lines += ["", "[Model bütünlüğü]"]
+    if m.get("status") in ("skipped", "unmeasured"):
+        lines.append("  ölçülmedi" + (f": {m.get('reason')}" if m.get("reason") else " (atlandı)"))
+    else:
+        lines.append(f"  {len(m['verified'])} doğrulandı, {len(m['mismatched'])} UYUŞMUYOR, {len(m['unhashed'])} karşılaştırma dosyası yok"
+                     + (f", {len(m['unreadable'])} okunamadı" if m["unreadable"] else ""))
+        if m["mismatched"]:
+            lines.append("  Bozuk olabilir: " + ", ".join(m["mismatched"]))
+    c = report["catalog"]
+    lines += ["", "[Test kataloğu]",
+              "  Hazır: " + (", ".join(row["label"] for row in c["ready"]) or "yok"),
+              "  Eksik: " + (", ".join(row["label"] for row in c["missing"]) or "yok")]
+    if report["flags"]:
+        lines += ["", "[Deneysel bayraklar]"] + [f"  {'AÇIK ' if f['on'] else 'kapalı'} {f['label']}" for f in report["flags"]]
+    b = report.get("benchmark")
+    if b:
+        lines += ["", "[Senaryo çalıştırma]"]
+        if b.get("status") == "not-run":
+            lines.append("  çalıştırılmadı: " + str(b.get("reason") or f"çıkış {b.get('exit')}"))
+        else:
+            lines.append(f"  çalışma {b.get('run_id')} · {len(b.get('cases') or {})} senaryo")
+            for slug, row in (b.get("cases") or {}).items():
+                label = catalog.SCENARIOS.get(slug, slug)
+                if row.get("status") != "done":
+                    lines.append(f"  - {label}: {row.get('status')}")
+                    continue
+                def num(key, fmt):
+                    return "ölçülmedi" if row.get(key) is None else format(row[key], fmt)
+                lines.append(f"  - {label}: kimlik {num('identity', '.4f')} · doğallık {num('naturalness', '.1f')} · "
+                             f"süre {num('engine_seconds', '.0f')} sn · VRAM tepe {num('vram_peak', '.0f')} MB · RAM tepe {num('ram_peak', '.0f')} MB")
+    if report["comparison"]:
+        lines += ["", "[Önceki doğrulamayla karşılaştırma]"] + ["  " + line for line in report["comparison"]]
+    problems = [d for d in report["doctor"] if d["status"] in ("fail", "warn")]
+    lines += ["", f"[Tanı] {sum(d['status'] == 'ok' for d in report['doctor'])} tamam, "
+                  f"{sum(d['status'] == 'warn' for d in report['doctor'])} uyarı, {sum(d['status'] == 'fail' for d in report['doctor'])} sorun"]
+    lines += [f"  {STATUS_TR[d['status']]} [{d['area']}] {d['title']}" for d in problems]
+    if report["user_pending"]:
+        lines += ["", "[Senin yapman gerekenler]"] + [f"  - {item}" for item in report["user_pending"]]
+    lines += ["", "Not: Bu araç ayar değiştirmez, model indirmez; kimlik benzerliği (ArcFace kosinüsü) yüzde değildir.",
+              "===== RAPOR SONU ====="]
+    return "\n".join(lines) + "\n"
+
+
+def render_html(report: dict[str, Any]) -> str:
+    body = html.escape(render_text(report))
+    return ("<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\"><title>Retake doğrulama raporu</title>"
+            "<style>body{font:14px/1.5 system-ui,sans-serif;margin:24px;background:#111;color:#eee}"
+            "pre{white-space:pre-wrap}</style></head><body><h1>Retake doğrulama raporu</h1><pre>"
+            + body + "</pre></body></html>\n")
+
+
+def parse_args(argv=None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Retake tam yerel doğrulama")
+    parser.add_argument("--root", type=Path, default=TOOLS.parent)
+    parser.add_argument("--home", type=Path, default=Path.home())
+    parser.add_argument("--windows-facts", type=Path)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--run", choices=("hizli", "tam"))
+    parser.add_argument("--scenarios", default="hepsi")
+    parser.add_argument("--skip-model-hash", action="store_true")
+    return parser.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    windows = doctor._read_json(args.windows_facts) if args.windows_facts else {}
+    ctx = doctor.Context(root=args.root.resolve(), home=args.home, opener=doctor.default_opener,
+                         run=doctor.default_runner, windows=windows or {}, offline=args.offline)
+    out_dir = args.home / ".retake" / "validation"
+    report = build(ctx, run_mode=args.run, scenarios=args.scenarios, skip_hash=args.skip_model_hash, out_dir=out_dir)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    target = out_dir / stamp
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "rapor.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    (target / "rapor.html").write_text(render_html(report), encoding="utf-8")
+    text = render_text(report)
+    try:
+        sys.stdout.write(text)
+    except UnicodeEncodeError:
+        sys.stdout.write(text.encode("ascii", "replace").decode("ascii"))
+    print(f"Rapor klasörü: %USERPROFILE%\\.retake\\validation\\{stamp} (rapor.json, rapor.html)")
+    failed = any(d["status"] == "fail" for d in report["doctor"]) or report["models"].get("status") == "fail"
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

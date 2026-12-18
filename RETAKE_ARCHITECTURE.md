@@ -48,3 +48,22 @@ Hafize / NVIDIA (isteğe bağlı, işlem bazlı onay)      Native iOS (SwiftUI) 
 - Hosting: yalnız allowlist + git-izli + GPS'siz + sırsız dosyalar (`tools/publish_guard.py`).
 - Motor: yalnız localhost, izinli Origin/Host, sabit zamanlı jeton karşılaştırması.
 - Harici sağlayıcı: yalnız işlem bazlı kullanıcı onayıyla, 512 px yüz kırpımı.
+
+## Ultra arama içindeki karar katmanları (R102–R124 durumu)
+
+Kazanan seçimi `prefer_ultra_candidate` (kimlik önce, `IDENTITY_BAND` 0.010) ile yapılır. Üstüne eklenen katmanlar ve varsayılan durumları:
+
+| Katman | Modül | Varsayılan |
+| --- | --- | --- |
+| R106 çok amaçlı skor (kimlik + anatomi/görünüm vetoları) | `tools/quality_objectives.py` | Gölge (yalnız `X-Retake-Multi-Objective`) |
+| R110 sahne ışığı profili | `tools/photo_naturalness.py` | Gölge (`X-Retake-Scene-Light`) |
+| R119 öz düzeltme yürütücüsü | `tools/self_correction.py` | Bayrak, kapalı |
+| R120 bakış, R121 dudak/diş tonu, R122 sakal onarımı | `tools/retake_appearance.py` ve ilgili modüller | Bayrak, kapalı |
+| R123 sahneye uyarlanmış ten tonu | `photo_naturalness.scene_tone_settings` | `RETAKE_SCENE_TONE=1`, kapalı |
+| R124 önce anatomi (ölçülmüş anatomi vetosu az olan aday, kimlik bandı içindeyse kazanır) | `tools/identity_method.py` | `RETAKE_ANATOMY_FIRST=1`, kapalı; `X-Retake-Identity-Method` her zaman gölge rapor |
+
+Her katman yalnız ölçülmüş değerle karar verir; ölçülmeyen alan "ölçülmedi" kalır ve kazananı değiştirmez.
+
+## Yerel doğrulama zinciri (R132)
+
+`tools/retake_full_validation.ps1` → `tools/retake_full_validation.py` → mevcut `retake_doctor.collect` (motor, GPU, disk, paketler, site) + sürüm katmanları + model CRC32 + `benchmark_catalog` (21 senaryo) + isteğe bağlı `retake_benchmark.run`. Rapor `~/.retake/validation/<zaman>/rapor.json|html`; fotoğraf, yol, dosya adı içermez ve hiçbir yere gönderilmez.

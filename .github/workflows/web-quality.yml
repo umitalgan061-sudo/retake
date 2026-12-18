@@ -31,7 +31,7 @@ jobs:
       - name: Publish guard (allowlist, photo inventory, location metadata, secrets)
         run: python3 tools/publish_guard.py
       - name: Check local FaceFusion server and ArcFace worker Python syntax
-        run: python3 -m py_compile tools/facefusion_local_server.py tools/realism_service.py tools/retake_detail.py tools/retake_appearance.py tools/identity_method.py tools/facefusion_identity_worker.py tools/identity_consistency.py tools/identity_selection.py tools/identity_limits.py tools/self_correction.py tools/retake_rim_cleanup.py tools/lower_face_transfer.py tools/ultra_mode.py tools/ultra_quality.py tools/photo_realism_gate.py tools/facefusion_quality.py tools/retake_compositing.py tools/retake_cache.py tools/retake_background.py tools/local_flux2_editor.py tools/managed_flux2.py tools/nim_photo_edit.py tools/nvidia_judge.py tools/ultra_calibration.py tools/fine_features.py tools/identity_scorer.py tools/neck_harmonization.py tools/retake_event_log.py tools/retake_doctor.py tools/throat_transfer.py tools/retake_auto_update.py tools/hosting_manifest.py tools/ultra_step_budget.py tools/generative_portrait.py tools/publish_guard.py tools/image_intelligence.py tools/realism_crash.py tools/adaptive_rounds.py tools/benchmark_catalog.py tools/retake_benchmark.py tools/job_telemetry.py tools/memory_budget.py tools/quality_objectives.py
+        run: python3 -m py_compile tools/facefusion_local_server.py tools/realism_service.py tools/retake_detail.py tools/retake_appearance.py tools/identity_method.py tools/retake_full_validation.py tools/facefusion_identity_worker.py tools/identity_consistency.py tools/identity_selection.py tools/identity_limits.py tools/self_correction.py tools/retake_rim_cleanup.py tools/lower_face_transfer.py tools/ultra_mode.py tools/ultra_quality.py tools/photo_realism_gate.py tools/facefusion_quality.py tools/retake_compositing.py tools/retake_cache.py tools/retake_background.py tools/local_flux2_editor.py tools/managed_flux2.py tools/nim_photo_edit.py tools/nvidia_judge.py tools/ultra_calibration.py tools/fine_features.py tools/identity_scorer.py tools/neck_harmonization.py tools/retake_event_log.py tools/retake_doctor.py tools/throat_transfer.py tools/retake_auto_update.py tools/hosting_manifest.py tools/ultra_step_budget.py tools/generative_portrait.py tools/publish_guard.py tools/image_intelligence.py tools/realism_crash.py tools/adaptive_rounds.py tools/benchmark_catalog.py tools/retake_benchmark.py tools/job_telemetry.py tools/memory_budget.py tools/quality_objectives.py
       - name: Install OpenCV and NumPy for the compositing tests
         run: python3 -m pip install --quiet numpy opencv-python-headless Pillow
       - name: Run local FaceFusion configuration tests
@@ -71,7 +71,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          foreach ($file in @("tools/install_retake_autostart.ps1", "tools/update_retake_ultra.ps1", "tools/setup_retake_flux2.ps1", "tools/setup_hafize_judge.ps1", "tools/retake_doctor.ps1", "tools/install_retake_auto_update.ps1", "tools/setup_retake_gemini.ps1")) {
+          foreach ($file in @("tools/install_retake_autostart.ps1", "tools/update_retake_ultra.ps1", "tools/setup_retake_flux2.ps1", "tools/setup_hafize_judge.ps1", "tools/retake_doctor.ps1", "tools/retake_full_validation.ps1", "tools/install_retake_auto_update.ps1", "tools/setup_retake_gemini.ps1")) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file), [ref]$tokens, [ref]$errors) | Out-Null
@@ -94,6 +94,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s tests -p "test_retake_doctor.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p "test_r132_full_validation.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s tests -p "test_auto_update.py"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run the doctor end to end (no engine, offline)
@@ -104,4 +106,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "doctor exited with $LASTEXITCODE" }
           if ($output -notmatch "RAPOR SONU") { $output; throw "doctor report incomplete" }
           if ($output -match [regex]::Escape($env:USERNAME)) { throw "doctor report contains the Windows user name" }
+          Write-Host $output
+      - name: Run the full validation end to end (no engine, offline)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $output = powershell -NoProfile -ExecutionPolicy Bypass -File tools/retake_full_validation.ps1 -Cevrimdisi -ModelHashAtla -NoClipboard | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "validation exited with $LASTEXITCODE" }
+          if ($output -notmatch "RAPOR SONU") { $output; throw "validation report incomplete" }
+          if ($output -match [regex]::Escape($env:USERNAME)) { throw "validation report contains the Windows user name" }
+          if (-not (Get-ChildItem -Path (Join-Path $HOME ".retake\validation") -Recurse -Filter rapor.html)) { throw "no HTML report" }
           Write-Host $output

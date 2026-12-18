@@ -1,0 +1,16 @@
+# Retake — bilinen sorunlar
+
+Son güncelleme: 18 Aralık 2026 (R132). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+
+| # | Sorun | Kaynak | Durum / plan |
+| --- | --- | --- | --- |
+| 1 | Plaj fotoğrafında kaynak fotoğrafın saçı kaldı; yalnız yüz değişti | Kullanıcı gözlemi | Açık. R126: yalnız yüz / yüz+saç / tam baş+kimlik modları ve moda göre maske |
+| 2 | Paris fotoğrafında güneş gözlüğü kalıntısı (çerçeve, sap, koyu göz çevresi) | Kullanıcı gözlemi | Açık. R127: koru/kaldır/otomatik ve ikinci kalıntı analizi |
+| 3 | Ultra iş ~27 dakika sürdü | Kullanıcı raporu | Açık. R131: aşama süreleriyle darboğaz ölçümü; ölçüm olmadan hız iddiası yok |
+| 4 | Ham ArcFace kosinüsü başarı yüzdesi gibi okunabiliyor | Program incelemesi | Açık. R125: bağımsız veriyle kalibrasyon; raporda yüzde gösterilmez |
+| 5 | Göz/ağız onarımı kaynak kimliği geri getirebilir | Program incelemesi | R120–R122 bayrak arkasında, kimlik düşerse geri alınır; gerçek akışa bağlama R128 |
+| 6 | PC'deki motor sürümü bulut oturumundan görülemiyor | Ortam sınırı | `retake_full_validation.ps1` "Motor" satırı ile kullanıcı doğrular |
+| 7 | Test kataloğunda çoğu senaryo kayıtlı değil (kayıt yalnız PC'de) | Ortam sınırı | Kullanıcı web uygulamasından kaydeder; araç eksikleri listeler |
+| 8 | Kişisel LoRA bağımsız doğrulanmadı | R52 | Deneme modunda; yeni eğitim yok, A/B kullanıcı onayıyla |
+| 9 | Canlı siteye bu oturumdan doğrudan erişim yok (vekil sunucu 403) | Ortam sınırı | Yayın iş akışının canlı bayt doğrulaması (`verified`, 158/158) kullanılır |
+| 10 | PR #153 açık | Geçmiş | Kapatma kararı kullanıcıda |

@@ -314,6 +314,67 @@ def stage_deltas(previous: dict[str, Any] | None, current: dict[str, Any] | None
     return out
 
 
+# R133: what the learned Ultra order has learned on this PC, and whether the
+# held-out jobs (never used for learning) support it. Numbers only.
+HOLDOUT_TR = {"insufficient": "yetersiz veri", "supported": "destekleniyor", "unproven": "kanıtlanmadı"}
+ENGINE = "http://127.0.0.1:8765"
+ORIGIN = "http://127.0.0.1:4173"
+
+
+def calibration_state(ctx: doctor.Context) -> dict[str, Any]:
+    try:
+        status, _, body = ctx.opener(ENGINE + "/api/calibration", headers=doctor._pairing_headers(ctx), timeout=8)
+        data = json.loads(body.decode("utf-8")) if status == 200 else None
+    except Exception:  # noqa: BLE001 - an unreachable engine is reported, not fatal
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("banks"), dict):
+        return {"status": "unmeasured"}
+    people = []
+    for entry in data["banks"].values():
+        if not isinstance(entry, dict):
+            continue
+        holdout = entry.get("holdout") if isinstance(entry.get("holdout"), dict) else {}
+        people.append({"jobs": int(entry.get("jobs") or 0), "self_tests": int(entry.get("self_tests") or 0),
+                       "variants": len(entry.get("variants") or {}),
+                       "holdout_jobs": int(holdout.get("jobs") or 0), "holdout_pairs": int(holdout.get("pairs") or 0),
+                       "agreement": holdout.get("agreement") if isinstance(holdout.get("agreement"), (int, float)) else None,
+                       "holdout_status": holdout.get("status") if holdout.get("status") in HOLDOUT_TR else "insufficient"})
+    return {"status": "measured", "enabled": data.get("enabled") is True, "people": people}
+
+
+def calibration_lines(state: dict[str, Any] | None) -> list[str]:
+    lines = ["", "[Kalibrasyon (öğrenilmiş Ultra sırası, yalnız bu bilgisayarda)]"]
+    if not state or state.get("status") != "measured":
+        return lines + ["  Ölçülmedi: motordan kalibrasyon özeti alınamadı."]
+    if not state.get("people"):
+        return lines + ["  Henüz öğrenme yok; Ultra işleri biriktikçe sıra kişiye göre öğrenilir."]
+    for index, person in enumerate(state["people"], 1):
+        agreement = ("ölçülmedi" if person["agreement"] is None
+                     else f"{person['agreement']:.2f}".replace(".", ","))
+        lines.append(f"  Kişi {index}: öğrenme {person['jobs']} iş ({person['self_tests']} öz test), {person['variants']} varyasyon ölçüldü; "
+                     f"bağımsız test {person['holdout_jobs']} iş, {person['holdout_pairs']} karşılaştırma, uyum {agreement} "
+                     f"→ {HOLDOUT_TR[person['holdout_status']]}.")
+    lines.append("  Uyum 0,50 rastgele düzeydir; bağımsız test işleri öğrenmeye katılmaz. Sıfırlamak için: "
+                 ".\\tools\\retake_full_validation.ps1 -KalibrasyonuSifirla (eski kayıt yedeklenir).")
+    return lines
+
+
+def reset_calibration(ctx: doctor.Context) -> str:
+    headers = {"Origin": ORIGIN, **doctor._pairing_headers(ctx)}
+    try:
+        status, _, body = ctx.opener(ENGINE + "/api/calibration/reset", headers=headers, data=b"", timeout=15, method="POST")
+        data = json.loads(body.decode("utf-8") or "{}")
+    except Exception:  # noqa: BLE001
+        return "Kalibrasyon sıfırlanamadı: motora ulaşılamadı."
+    if status == 409:
+        return "Kalibrasyon sıfırlanmadı: motor şu anda bir fotoğrafı işliyor; iş bitince yeniden dene."
+    if status != 200 or not isinstance(data, dict) or not data.get("ok"):
+        return f"Kalibrasyon sıfırlanamadı (HTTP {status})."
+    return {"backed-up": "Kalibrasyon sıfırlandı; eski öğrenme yedek olarak saklandı.",
+            "empty": "Kalibrasyon zaten boştu; değişiklik yok.",
+            "disabled": "Bu motorda öğrenilmiş sıra kapalı; değişiklik yok."}.get(data.get("result"), "Kalibrasyon sıfırlandı.")
+
+
 def compare_runs(previous: dict[str, Any] | None, current: dict[str, Any] | None, root: Path) -> list[str]:
     if not current or not current.get("cases"):
         return []
@@ -351,6 +412,7 @@ def build(ctx: doctor.Context, *, run_mode: str | None = None, scenarios: str = 
         "catalog": catalog_state(root),
         "flags": experimental_flags(health),
         "paths": orchestration_paths(health),
+        "calibration": calibration_state(ctx) if isinstance(health, dict) else {"status": "unmeasured"},
         "doctor": [asdict(check) for check in checks],
         "benchmark": None,
         "comparison": [],
@@ -459,6 +521,8 @@ def render_text(report: dict[str, Any]) -> str:
             return ", ".join(out)
         lines += ["", "[Düzenleme yolları]"] + [
             f"  {'var ' if p['available'] else 'yok '} {p['label']} ({tags(p)})" for p in report["paths"]]
+    if report.get("calibration"):
+        lines += calibration_lines(report["calibration"])
     b = report.get("benchmark")
     if b:
         lines += ["", "[Senaryo çalıştırma]"]
@@ -506,6 +570,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--run", choices=("hizli", "tam"))
     parser.add_argument("--scenarios", default="hepsi")
     parser.add_argument("--skip-model-hash", action="store_true")
+    parser.add_argument("--reset-calibration", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -515,6 +580,8 @@ def main(argv=None) -> int:
     ctx = doctor.Context(root=args.root.resolve(), home=args.home, opener=doctor.default_opener,
                          run=doctor.default_runner, windows=windows or {}, offline=args.offline)
     out_dir = args.home / ".retake" / "validation"
+    if args.reset_calibration:
+        print(reset_calibration(ctx))
     report = build(ctx, run_mode=args.run, scenarios=args.scenarios, skip_hash=args.skip_model_hash, out_dir=out_dir)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     target = out_dir / stamp

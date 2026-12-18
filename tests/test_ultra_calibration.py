@@ -171,7 +171,9 @@ class UltraLoopLearningTest(unittest.TestCase):
             # The winner header still names the variant, not the chronology.
             self.assertEqual(headers["X-Retake-Ultra-Winner"], "8")
             summary = store.summary(bank)["banks"][bank]
-            self.assertGreaterEqual(summary["self_tests"], 5)
+            # R133: the fifth job was held out as an independent test.
+            self.assertGreaterEqual(summary["self_tests"], 4)
+            self.assertEqual(summary["holdout"]["jobs"], 1)
 
     def test_learning_failures_never_break_a_job(self):
         seen, photo, headers = self.run_search(None, fail_schedule=True)
@@ -301,7 +303,7 @@ class PoseContextLearningTest(unittest.TestCase):
                 store.record("bank",[(0,measured(.91)),(1,measured(.65))],context="near")
             self.assertEqual(store.schedule("bank",range(2),context="near"),([0,1],"learned-context-balanced",6))
             self.assertEqual(store.schedule("bank",range(2),context="sparse")[1],"learned-balanced")
-            for _ in range(3):
+            for _ in range(4):  # R133: one of these (the fifth job) is held out
                 store.record("bank",[(0,measured(.62)),(1,measured(.94))],context="sparse")
             self.assertEqual(store.schedule("bank",range(2),context="sparse"),([1,0],"learned-context-balanced",6))
             again=uc.CalibrationStore(path,signature="context")

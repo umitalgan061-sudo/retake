@@ -324,6 +324,14 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R133 — kalibrasyonda bağımsız test ve yedekli sıfırlama
+
+- `tools/ultra_calibration.py`: her beşinci iş bağımsız test (`HOLDOUT_EVERY`), `holdout_status`, `holdout_header`, `CalibrationStore.holdout`; `reset` artık tarihli yedek bırakır (en yeni 3).
+- Motor: `X-Retake-Calibration-Holdout` (gölge), `POST /api/calibration/reset` (eşleştirme + boşta motor).
+- Doğrulama aracı: "[Kalibrasyon]" bölümü, `--reset-calibration` / `-KalibrasyonuSifirla`.
+- Web: `describeCalibrationHoldout` tanı satırı.
+- Testler: `tests/test_r133_calibration_holdout.py` (6) + `tests/r133-calibration-holdout.test.js` (2); iki eski öğrenme testi bağımsız test işine göre güncellendi. Motor r132, web v128.
+
 ## R132 — uçtan uca karşılaştırmada çalışma koşulları
 
 - `tools/benchmark_catalog.py`: `run_conditions`, `condition_changes`, `flags_line`.

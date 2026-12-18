@@ -7,7 +7,7 @@
 .DESCRIPTION
   JSON ve HTML rapor %USERPROFILE%\.retake\validation altina yazilir.
   Rapor fotograf, dosya adi, yerel yol, EXIF/GPS, jeton veya kullanici adi
-  icermez. Fotograflar bilgisayardan cikmaz. Hicbir ayari degistirmez,
+  icermez. Fotograflar bilgisayardan cikmaz. Hicbir ayari degistirmez (yalniz -KalibrasyonuSifirla verilirse ogrenilmis siralamayi yedekleyip sifirlar),
   hicbir sey indirmez/kurmaz, baska uygulamalari kapatmaz.
 .EXAMPLE
   .\tools\retake_full_validation.ps1
@@ -18,13 +18,17 @@
   .\tools\retake_full_validation.ps1 -Calistir tam -Senaryo paris-gozluk,plaj-sac
 .EXAMPLE
   .\tools\retake_full_validation.ps1 -Cevrimdisi -ModelHashAtla
+.EXAMPLE
+  .\tools\retake_full_validation.ps1 -KalibrasyonuSifirla
+  (Ogrenilmis Ultra sirasini sifirlar; eski kayit yedeklenir, fotograf silinmez.)
 #>
 param(
     [ValidateSet("", "hizli", "tam")][string]$Calistir = "",
     [string]$Senaryo = "hepsi",
     [switch]$Cevrimdisi,
     [switch]$ModelHashAtla,
-    [switch]$NoClipboard
+    [switch]$NoClipboard,
+    [switch]$KalibrasyonuSifirla
 )
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -89,6 +93,7 @@ $facts | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $factsPath -Encoding
 $validatorArgs = @($Validator, "--root", $Root, "--windows-facts", $factsPath)
 if ($Cevrimdisi) { $validatorArgs += "--offline" }
 if ($ModelHashAtla) { $validatorArgs += "--skip-model-hash" }
+if ($KalibrasyonuSifirla) { $validatorArgs += "--reset-calibration" }
 if ($Calistir) { $validatorArgs += @("--run", $Calistir, "--scenarios", $Senaryo) }
 $env:PYTHONIOENCODING = "utf-8"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }

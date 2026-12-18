@@ -821,6 +821,7 @@ AUTO_UPDATE_TEXT = {
     "deferred": ("info", "Güncelleme betiği değişiklik yapmadan erteledi; sonraki kontrolde denenecek."),
     "engine-offline": ("warn", "Motor yanıt vermediği için güncelleme yapılmadı."),
     "manual-engine": ("warn", "Elle açılmış motor çalışıyor; otomatik güncelleme yalnız gizli motorla çalışır."),
+    "benchmark-running": ("info", "Yerel test laboratuvarı çalışıyor; sonuçlar karışmasın diye güncelleme çalışma bitince kurulacak."),
     "known-bad": ("warn", "main'deki sürüm bu bilgisayarda daha önce geri alındı; yeni düzeltme bekleniyor."),
     "rolled-back": ("warn", "Yeni sürüm motorda doğrulanamadı; önceki sürüme geri dönüldü."),
     "rollback-failed": ("fail", "Yeni sürüm doğrulanamadı ve geri dönüş de doğrulanamadı."),

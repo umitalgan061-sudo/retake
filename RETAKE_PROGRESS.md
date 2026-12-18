@@ -324,6 +324,30 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R116 — test laboratuvarında motor sürümü sabitleme ve otomatik güncellemeyi bekletme
+
+**Neden:** R115 programı §4: benchmark başında motor sürümünü sabitle, otomatik güncelleme
+sonuçları karıştırmasın; iptal ve yeniden başlatmada sonuç kaybolmasın.
+
+**Denetim:** otomatik güncelleme yalnız motorun `busy` durumuna bakıyordu. Laboratuvar
+senaryolar arasında motoru boşta bıraktığı için güncelleme çalışmanın ortasında kurulabiliyor,
+aynı çalışmada iki sürüm karışabiliyordu. `--devam` da yeni sürümdeki motorla eski çalışmayı
+sürdürüyordu; rapor yalnız sonradan "üreten motor" farkını gösteriyordu.
+
+**Yapılan:**
+- `benchmark_catalog`: `write_hold`, `read_hold`, `clear_hold`. Dosya yalnız çalışma kimliği,
+  sabitlenen sürüm ve son yaşam sinyali zamanını içerir; 45 dakika güncellenmezse geçersiz sayılır.
+- `retake_benchmark`: çalışma başında sürüm sabitlenir, dosya her senaryoda ve iş beklenirken
+  dakikada bir tazelenir, çalışma bitince, iptalde veya hatada silinir. Her senaryodan önce motor
+  sürümü okunur; farklıysa senaryo `version-changed` olarak kaydedilir ve çalışma durur (sonuçlar
+  korunur, rapor yazılır). Sürüm okunamazsa bunu açıkça söyler.
+- `retake_auto_update`: taze dosya varken `benchmark-running` kararıyla kurulumu erteler (hem
+  ilk kontrolde hem meşgul bekleme sonrasında). `retake_doctor` bu kararı Türkçe açıklar.
+- Motor ve web dosyası değişmedi; revizyon r117, kabuk v112 aynı.
+
+**Ölçülmedi:** Windows Görev Zamanlayıcı ile gerçek bir çalışma sırasında güncelleme çakışması.
+Motordaki iş iptali henüz yok (R117).
+
 ## R115 — FLUX destekli test kataloğu (yerel yeniden çizim kaydı ve yeniden oynatma)
 
 **Neden:** R115 programı §4 ve §19.1: yerel FLUX yeniden çizim işleri test kataloğuna

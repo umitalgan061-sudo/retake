@@ -251,6 +251,53 @@ def replay_body(body: bytes, content_type: str, depth: str | None = None, kind: 
     return b"".join(out), f"multipart/form-data; boundary={boundary}"
 
 
+# R116: while a lab run is active it keeps a small "hold" file fresh; the
+# auto-updater installs nothing while the hold is fresh, so one run never mixes
+# engine revisions. Only the run id, the pinned revision and a heartbeat time
+# are written. A crashed run's hold goes stale and stops blocking by itself.
+HOLD_NAME = "hold.json"
+HOLD_STALE_SECONDS = 45 * 60
+
+
+def write_hold(root: Path, run_id: str, revision: Any, *, clock: Callable[[], float] = time.time) -> bool:
+    data = {"run_id": str(run_id)[:40], "beat": round(clock(), 1),
+            "revision": revision if isinstance(revision, str) and REVISION.fullmatch(revision) else None}
+    tmp = root / f".hold-{uuid.uuid4().hex}.tmp"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(data, ensure_ascii=True), encoding="utf-8")
+        os.replace(tmp, root / HOLD_NAME)
+        return True
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def read_hold(root: Path, *, clock: Callable[[], float] = time.time) -> dict[str, Any] | None:
+    """The active run's hold, or None when absent, unreadable or stale."""
+    try:
+        data = json.loads((root / HOLD_NAME).read_text(encoding="utf-8"))
+        beat = float(data["beat"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(data, dict) or not math.isfinite(beat) or not -60 <= clock() - beat <= HOLD_STALE_SECONDS:
+        return None
+    return data
+
+
+def clear_hold(root: Path, run_id: str) -> None:
+    """Remove the hold only if this run wrote it."""
+    try:
+        data = json.loads((root / HOLD_NAME).read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("run_id") == str(run_id)[:40]:
+            (root / HOLD_NAME).unlink()
+    except (OSError, ValueError):
+        pass
+
+
 def _number(value: Any, low: float, high: float) -> float | None:
     try:
         number = float(str(value).strip())

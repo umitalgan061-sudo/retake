@@ -5,7 +5,7 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R133** (`52004cd`, `retake-shell-v128`); R134 PR'ı birleşince v129 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true`, 158/158 dosya, 0 fark |
+| Web (Hosting) | **Canlıda R134** (`af9d01b`, `retake-shell-v129`); R135 PR'ı birleşince v130 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (193 dosya) |
 | Kalite hattı (motor, main) | `portrait-quality-20261216-r132` (R133) | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125, R128, R129) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
@@ -154,3 +154,7 @@ Motor r132 (öğrenmede bağımsız test işi ayrımı, gölge başlık, yedekli
 ### R134 — sonuç inceleme penceresi
 
 Web v129 (İncele penceresi: yakınlaştırma, kaydırma, önce/sonra, tam ekran, klavye; favoriler). Motor değişmedi (r132). Yalnız görünüm: sonuç pikselleri ve indirme aynı. Gerçek cihazda (telefon) dokunmatik sıkıştırma bu oturumda denenmedi; birim testleri hesapları doğrular.
+
+### R135 — adayları yan yana karşılaştırma
+
+Web v130 (Karşılaştır seçimi, Yan yana düzen, sonucun indirme gücünde gösterimi). Motor değişmedi (r132). Yalnız görünüm. Telefonda dokunmatik kullanım bu oturumda denenmedi.

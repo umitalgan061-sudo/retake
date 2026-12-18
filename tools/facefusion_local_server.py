@@ -43,6 +43,7 @@ try:
     from .facefusion_quality import PIXEL_BOOST_FALLBACKS, is_near_noop, measure_final_face_edit, edit_acceptable
     from .retake_cache import IdentityReportCache, PassCache, StageTimings, references_digest, IdentityScoreCache
     from .identity_scorer import PersistentIdentityScorer
+    from .realism_service import PersistentRealismWorker, persistent_realism_enabled
     from .identity_selection import plan_identity_source_sets, select_texture_reference, choose_identity_pool, strict_self_test_pools
     from .photo_realism_gate import check_render_file
     from .ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
@@ -94,6 +95,7 @@ except ImportError:
     from facefusion_quality import PIXEL_BOOST_FALLBACKS, is_near_noop, measure_final_face_edit, edit_acceptable
     from retake_cache import IdentityReportCache, PassCache, StageTimings, references_digest, IdentityScoreCache
     from identity_scorer import PersistentIdentityScorer
+    from realism_service import PersistentRealismWorker, persistent_realism_enabled
     from identity_selection import plan_identity_source_sets, select_texture_reference, choose_identity_pool, strict_self_test_pools
     from photo_realism_gate import check_render_file
     from ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
@@ -201,7 +203,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r118"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r119"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -1402,6 +1404,60 @@ def reserve_realism_input(state, probe, bounds, centroid, landmarks, seed):
     return True
 
 
+# R118: persistent realism workers still open (normally none outside a job).
+REALISM_SERVICES: set = set()
+REALISM_SERVICES_LOCK = threading.Lock()
+
+
+def close_all_realism_services() -> int:
+    with REALISM_SERVICES_LOCK:
+        services = list(REALISM_SERVICES)
+        REALISM_SERVICES.clear()
+    for service in services:
+        try:
+            service.close()
+        except Exception:
+            pass
+    return len(services)
+
+
+def realism_service_for(job_state: dict | None, realism: dict[str, Any], worker: Path):
+    """R118: the job's persistent realism worker, started lazily on the first
+    finalist when RETAKE_PERSISTENT_REALISM=1; None otherwise (one-shot path)."""
+    if not isinstance(job_state, dict) or not job_state.get("persistent"):
+        return None
+    service = job_state.get("service")
+    if service is None:
+        try:
+            service = PersistentRealismWorker(realism["python"], worker, realism["models"],
+                                              call_timeout=REALISM_WORKER_TIMEOUT_SECONDS,
+                                              popen_options=subprocess_options())
+        except Exception:
+            job_state["persistent"] = False
+            return None
+        job_state["service"] = service
+        with REALISM_SERVICES_LOCK:
+            REALISM_SERVICES.add(service)
+    return service
+
+
+def close_realism_service(job_state: dict | None) -> str:
+    """Close the job's persistent worker; returns its header value ("off" if none)."""
+    service = job_state.get("service") if isinstance(job_state, dict) else None
+    if service is None:
+        return "off"
+    with REALISM_SERVICES_LOCK:
+        REALISM_SERVICES.discard(service)
+    try:
+        service.close()
+    except Exception:
+        pass
+    try:
+        return service.header()
+    except Exception:
+        return "on"
+
+
 def run_realism(
     realism: dict[str, Any],
     final_output: Path,
@@ -1443,12 +1499,29 @@ def run_realism(
     # Diffusion needs the GPU memory the ArcFace server holds.
     release_identity_scorer()
     memory_checkpoint("realism")
+    completed = None
+    # R118 (opt-in): the job's persistent worker keeps the model loaded between
+    # finalists. Same plans, seeds and gates; any problem falls back below.
+    service = realism_service_for(job_state, realism, worker)
     try:
-        completed = subprocess.run(
-            command, cwd=str(worker.parent), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=REALISM_WORKER_TIMEOUT_SECONDS,
-            check=False, **subprocess_options()
-        )
+        if service is not None:
+            outcome, served = service.render({
+                "swapped": str(final_output), "target": str(target_path), "bounds": json.dumps(face_bounds),
+                "identity_file": str(identity_file), "out_dir": str(output_dir),
+                "landmarks": str(temp_dir / "retake-realism-landmarks.json") if landmarks else None,
+                "seed_base": seed_base if isinstance(seed_base, int) and not isinstance(seed_base, bool) else REALISM_SEED_BASE,
+            })
+            if outcome == "timeout":
+                raise subprocess.TimeoutExpired(command, REALISM_WORKER_TIMEOUT_SECONDS)
+            if outcome == "ok":
+                completed = subprocess.CompletedProcess(
+                    command, 0 if served.get("ok") is True else 1, "RETAKE_REALISM_REPORT=" + json.dumps(served), "")
+        if completed is None:
+            completed = subprocess.run(
+                command, cwd=str(worker.parent), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=REALISM_WORKER_TIMEOUT_SECONDS,
+                check=False, **subprocess_options()
+            )
     except subprocess.TimeoutExpired:
         outputs = realism_checkpoint(output_dir, provenance)
         record_launch(job_state, None)
@@ -3781,7 +3854,9 @@ def run_ultra_search(
                 # R38: in-job FLUX budget (patience set once the step plan is known).
                 "patience": 0, "fruitless": 0, "edits": 0, "useful": 0, "stop": ""}
     realism_job = {"timeouts": 0, "recovered": 0, "disabled": "", "seeds": {}, "duplicate_skips": 0,
-                   "retry": os.environ.get("RETAKE_REALISM_CRASH_RETRY") == "1"}
+                   "retry": os.environ.get("RETAKE_REALISM_CRASH_RETRY") == "1",
+                   # R118: opt-in persistent realism worker for this job (default off).
+                   "persistent": persistent_realism_enabled(), "service": None}
     # R40: the untouched input's identity state, measured once in the first
     # process_swap and shared by every phase (search, refine, finalists).
     input_state: dict[str, Any] = {}
@@ -4530,6 +4605,7 @@ def run_ultra_search(
         flux_diagnostics = {k:v for k,v in best_headers.items() if k.startswith("X-Retake-FLUX-") and k != "X-Retake-FLUX-Status"}
     elif flux_outcome == "accepted" and best_headers.get("X-Retake-FLUX-Status") != "accepted":
         flux_outcome = "finalist-not-selected"
+    realism_persistent = close_realism_service(realism_job)
     realism_summary = summarize_realism_attempts(best_headers, has_realism, realism_reports)
     target = identity_aspiration(best_headers)
     gain = identity_gain(best_headers)
@@ -4596,6 +4672,7 @@ def run_ultra_search(
                                   f"duplicate-skips:{realism_job['duplicate_skips']}"),
         "X-Retake-Realism-Crash": crash_header(realism_job)[:120],
         "X-Retake-Realism-Reload": reload_header(realism_job)[:120],
+        "X-Retake-Realism-Persistent": realism_persistent[:200],
         "X-Retake-Ultra-Timing": format_ultra_timing(timing, judge_seconds, hold_seconds, clock() - started),
         "X-Retake-Engine-Stats": engine_stats(pass_cache, cache_start, scorer_start),
         "X-Retake-Identity-Score-Cache": f"hits:{score_cache.hits},measured:{score_cache.measured},failed:{score_cache.failed}",
@@ -4643,6 +4720,11 @@ def cleanup_after_job(server: Any) -> dict[str, Any]:
         stats["ok"] = False
     try:
         release_identity_scorer()
+    except Exception:
+        stats["ok"] = False
+    try:
+        # R118: a job that ended early must not leave a diffusion worker holding the GPU.
+        stats["realism_workers_closed"] = close_all_realism_services()
     except Exception:
         stats["ok"] = False
     try:
@@ -5148,7 +5230,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -5308,6 +5390,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "benchmark_cases": [row["slug"] for row in benchmark_cases()],
             # R117: a running Ultra search can be finished early with its best verified candidate.
             "early_finish": True,
+            # R118: opt-in persistent realism worker (RETAKE_PERSISTENT_REALISM=1), default off.
+            "persistent_realism": persistent_realism_enabled(),
             # R115: local FLUX redraw requests can be captured and replayed too.
             "benchmark_redraw": True,
             "benchmark_redraw_cases": [row["slug"] for row in benchmark_cases(kind="redraw")],

@@ -180,8 +180,9 @@ def run(facefusion_dir: Path, reference_paths: list[Path]) -> dict[str, object]:
     models = load_models(facefusion_dir)
     embeddings: list[list[float]] = []
     names: list[str] = []
+    boxes: list = []
     for number, reference_path in enumerate(reference_paths, start=1):
-        embeddings.append(embed_largest_face(models, reference_path))
+        embeddings.append(embed_largest_face(models, reference_path, box_out=boxes))
         names.append(reference_path.name)
         print(f"[ArcFace] Referans {number}/25 doğrulandı: {reference_path.name}", flush=True)
 
@@ -190,6 +191,8 @@ def run(facefusion_dir: Path, reference_paths: list[Path]) -> dict[str, object]:
     report["centroid"] = identity_centroid(embeddings, report["outlier_indices"])
     # Typical similarity of a genuine photo of this person to that centroid.
     report.update(photo_level_summary(photo_level_similarities(embeddings, report["outlier_indices"])))
+    # R126: the selected face box per reference (pixels), for the hair check.
+    report["reference_boxes"] = boxes if len(boxes) == len(reference_paths) else []
     report["ok"] = True
     return report
 

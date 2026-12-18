@@ -5,10 +5,10 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R124** (`15ff610`, `retake-shell-v120`); R132 doğrulama aracı PR'ı birleşince v121 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified: true`, 158/158 dosya, 0 uyuşmazlık (run 50297910090). Canlı sunucuya bu oturumdan doğrudan erişim vekil sunucu tarafından engelli. |
-| Kalite hattı (motor, main) | `portrait-quality-20261216-r125` (R124); R132 ile `r126` | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
+| Web (Hosting) | **Canlıda R125** (`1deb4b3`, `retake-shell-v122`); R126 PR'ı birleşince v123 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true`, 158/158 dosya, 0 fark |
+| Kalite hattı (motor, main) | `portrait-quality-20261216-r127` (R125); R126 ile `r128` | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
-| Deneysel motor bayrakları (R118–R124) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
+| Deneysel motor bayrakları (R118–R125) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
 | Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
 | Test kataloğu | 21 senaryo tanımlı (R132 ile 13 yeni) | Hangi senaryoların kayıtlı olduğu yalnız PC'de görülebilir; doğrulama raporu "Hazır/Eksik" listesini verir. |
 | Yayın politikası | `publish_policy.json` v1 | CI + deploy işinde zorunlu |
@@ -118,3 +118,7 @@ R102–R114 (#235–#247), R115 #248, R116 #249, R117 #250, R118 #251, R119 #252
 
 `tools/retake_full_validation.ps1` + `.py`: depo / GitHub main / yerel motor / web sitesi sürümlerini ayrı ayrı okur ve karşılaştırır, CUDA ve VRAM, FaceFusion model CRC32 bütünlüğü, test kataloğu, deneysel bayraklar; istenirse hazır senaryoları çalıştırır ve önceki doğrulamayla karşılaştırır. JSON + HTML rapor yalnız PC'de kalır.
 
+
+### R126 — saç uyumu ölçümü
+
+`X-Retake-Hair-Match`: yüz değiştirmede girişten kalan saç bandı (göreli açıklık, renk, yoğunluk) 25 referansla karşılaştırılır; yalnız rapor ve "Baştan çiz" önerisi, yöntem seçimi değişmez. Motor r128, web v123. GPU ve gerçek fotoğraf doğrulaması kullanıcıda.

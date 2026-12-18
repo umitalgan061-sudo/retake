@@ -57,7 +57,7 @@ import {
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile, nativeProofPassed, verifiedNativeDelivery
 } from "./src/generative.js";
-import { describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, resultShellEvidence, redrawPolishEvidence, finalNativeGeometryEvidence, describeFinalNativeGeometry, redrawIdentityScope, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
+import { hairRedrawAdvice, describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, resultShellEvidence, redrawPolishEvidence, finalNativeGeometryEvidence, describeFinalNativeGeometry, redrawIdentityScope, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
 import {
   bestResultIndex,
@@ -3642,7 +3642,9 @@ async function runFaceFusionEdit(options = {}) {
     showToast(
       (direct ? portraitLabel : "Ultra sonuç hazır") +
       (Number.isInteger(winnerRound) && winnerRound > 0 ? ` · seçilen tur ${winnerRound}` : "") +
-      (scoreText ? ` · ${scoreText}` : "") + "."
+      (scoreText ? ` · ${scoreText}` : "") + "." +
+      // R126: report-only advice; the swap kept the input's hair.
+      (direct ? "" : (h => h ? " " + h : "")(hairRedrawAdvice(response.headers.get("X-Retake-Hair-Match"), options?.route)))
     );
     setRuntimeStatus("Yüz düzenleme tamamlandı · sonuç hazır");
     return { ...scores, winnerRound: Number.isInteger(winnerRound) ? winnerRound : null };

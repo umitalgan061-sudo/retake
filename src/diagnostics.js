@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r127";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r128";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v122";
+export const WEB_SHELL_VERSION = "retake-shell-v123";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -577,6 +577,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (identityMethod) lines.push(identityMethod);
   const referenceQuality = describeReferenceQuality(headers["x-retake-reference-quality"]);
   if (referenceQuality) lines.push(referenceQuality);
+  const hairMatch = describeHairMatch(headers["x-retake-hair-match"]);
+  if (hairMatch) lines.push(hairMatch);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -1819,6 +1821,35 @@ export function describeReferenceQuality(value) {
   if (changed) line += on ? "; bu fotoğraf için " + changed + " referansın ağırlığı değiştirildi (deneysel)." : "; uyarlanmış ağırlıklar " + changed + " referansı değiştirirdi (yalnız rapor).";
   else line += ".";
   return line;
+}
+
+// R126: report-only. A face swap keeps the input's hair; the engine compares
+// that hair band (relative to the same photo's skin) with the 25 references.
+export function parseHairMatch(value) {
+  const text = String(value || "");
+  const m = /^v1;status=(differs|similar|unmeasured);refs=(\d{1,2})(?:;|$)/.exec(text);
+  if (!m) return null;
+  const field = (name) => { const f = new RegExp("(?:^|;)" + name + "=([^;]+)").exec(text); return f ? f[1] : null; };
+  const reasons = (field("reasons") || "").split("+").filter((r) => ["tone", "colour", "coverage"].includes(r));
+  return { status: m[1], refs: Number(m[2]), reasons };
+}
+
+export function describeHairMatch(value) {
+  const parsed = parseHairMatch(value);
+  if (!parsed) return "";
+  if (parsed.status === "unmeasured") return "Saç uyumu: ölçülmedi.";
+  if (parsed.status === "similar") return "Saç uyumu (" + parsed.refs + " referans): girişteki saç referanslarına benziyor.";
+  const words = { tone: "açıklık", colour: "renk", coverage: "saç çizgisi/yoğunluk" };
+  return "Saç uyumu (" + parsed.refs + " referans): girişteki saç " + parsed.reasons.map((r) => words[r]).join(", ") +
+    " bakımından farklı ölçüldü. Yüz değiştirme saçı girişten bırakır; tam baş için Baştan çiz yöntemi öneriliyor (yalnız öneri).";
+}
+
+/** R126: one toast after a face swap whose kept hair measured different. */
+export function hairRedrawAdvice(value, route) {
+  const parsed = parseHairMatch(value);
+  if (!parsed || parsed.status !== "differs") return "";
+  if (!/(^|:)swap(:|$)/.test(String(route || ""))) return "";
+  return "Saç girişteki fotoğraftan kaldı ve referanslarından farklı ölçüldü. Saçın da değişmesi için Baştan çiz yöntemini seçebilirsin.";
 }
 
 // R124: report-only, which identity swap model made the candidates.

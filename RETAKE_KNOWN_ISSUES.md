@@ -1,10 +1,10 @@
 # Retake — bilinen sorunlar
 
-Son güncelleme: 18 Aralık 2026 (R132). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+Son güncelleme: 18 Aralık 2026 (R126). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
 
 | # | Sorun | Kaynak | Durum / plan |
 | --- | --- | --- | --- |
-| 1 | Plaj fotoğrafında kaynak fotoğrafın saçı kaldı; yalnız yüz değişti | Kullanıcı gözlemi | Açık. R126: yalnız yüz / yüz+saç / tam baş+kimlik modları ve moda göre maske |
+| 1 | Plaj fotoğrafında kaynak fotoğrafın saçı kaldı; yalnız yüz değişti | Kullanıcı gözlemi | Kısmen. R126: kök neden yüz değiştirmenin saçı girişten bırakması; artık `X-Retake-Hair-Match` ölçer ve farklıysa "Baştan çiz" (tam baş + kimlik) önerilir. Ayrı yüz+saç maskesi yok: saç segmentasyon modeli ve GPU doğrulaması gerekir |
 | 2 | Paris fotoğrafında güneş gözlüğü kalıntısı (çerçeve, sap, koyu göz çevresi) | Kullanıcı gözlemi | Açık. R127: koru/kaldır/otomatik ve ikinci kalıntı analizi |
 | 3 | Ultra iş ~27 dakika sürdü | Kullanıcı raporu | Açık. R131: aşama süreleriyle darboğaz ölçümü; ölçüm olmadan hız iddiası yok |
 | 4 | Ham ArcFace kosinüsü başarı yüzdesi gibi okunabiliyor | Program incelemesi | Açık. R125: bağımsız veriyle kalibrasyon; raporda yüzde gösterilmez |

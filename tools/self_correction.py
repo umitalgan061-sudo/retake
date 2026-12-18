@@ -38,15 +38,18 @@ STEPS = {
     "lips-darker": ("lips", "x-retake-lip-repair"),
     "teeth-brighter": ("lips", "x-retake-lip-repair"),
     "teeth-duller": ("lips", "x-retake-lip-repair"),
+    "beard-lighter": ("beard", "x-retake-beard-repair"),
     "region-grain": ("grain", "x-retake-grain-match"),
     "region-detail": ("texture", "x-retake-native-skin"),
 }
 
 APPLIED = {"applied", "kept-texture"}
-REJECTED = {"identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected", "error"}
+REJECTED = {"identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected", "error",
+            "texture-lost", "flat-risk"}
 NOT_TRIED = {"not-attempted", "off", ""}
 NO_DEFECT_SEEN = {"matched", "not-needed", "closed", "closed-in-photo"}
-CANNOT_MEASURE = {"no-mesh", "too-small", "alignment-uncertain", "matte-uncertain", "unmeasured"}
+CANNOT_MEASURE = {"no-mesh", "too-small", "alignment-uncertain", "matte-uncertain", "unmeasured",
+                  "no-profile", "no-hair"}
 
 
 def outcome(status: Any) -> str:

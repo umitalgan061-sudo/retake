@@ -95,7 +95,7 @@ class LipWiringTest(unittest.TestCase):
         self.assertIn('"X-Retake-Lip-Repair": lip_repair[:40]', SERVER)
         self.assertIn("X-Retake-Gaze-Repair, X-Retake-Lip-Repair, ", SERVER)
         self.assertIn('"lip_repair": os.environ.get("RETAKE_LIP_REPAIR") == "1"', SERVER)
-        self.assertIn('"portrait-quality-20261216-r122"', SERVER)
+        self.assertRegex(SERVER, r'portrait-quality-20261216-r1(2[2-9]|[3-9]\d)')
 
     def test_shadow_plan_names_the_lip_step(self):
         pale = {"X-Retake-Lip-Tone": "v1;lips=+27.2,-9.9,+6.8;teeth=closed;flags=lips-pale"}

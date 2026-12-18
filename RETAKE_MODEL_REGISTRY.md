@@ -27,3 +27,12 @@ dışında ticari hak varsayılmaz. Bu oturumda hiçbir model indirilmedi/deği�
 4. Ancak ölçülmüş kazançla varsayılana alınır; bu tabloya kanıtıyla eklenir.
 
 R86: local-only experimental BiSeNet adapter reuses existing FaceFusion 3.9.2 `bisenet_resnet_34.onnx` (upstream model metadata identifies yakhyo/MIT, see https://github.com/facefusion/facefusion/blob/3.9.2/facefusion/face_masker.py and `choices.py`, `face_helper.py`). No new weight fetched; local CRC sidecar checked for integrity only, not publisher authenticity. CPU ONNX 512px, documented face/eyewear classes only; hair/beard/hat unsupported by this contract. Physical model inference and quality calibration pending.
+
+## Model bütünlüğü (R132)
+
+`tools/retake_full_validation.ps1`, FaceFusion `.assets/models` klasöründeki her `.onnx` dosyasını yanındaki `.hash` dosyasının CRC32 değeriyle (FaceFusion'ın kendi biçimi) karşılaştırır. Raporda yalnız model adları ve üç sayı bulunur: doğrulandı, uyuşmuyor, karşılaştırma dosyası yok. `.hash` dosyası olmayan model "iyi" sayılmaz, "doğrulanamadı" olarak listelenir. Araç model indirmez, silmez veya yeniden adlandırmaz; uyuşmayan model için yapılacak iş (FaceFusion'ın kendi indiricisiyle yeniden indirme) kullanıcının kararıdır.
+
+## Kimlik yöntemi seçimi (R124–R130 durumu)
+
+- Her varyant `hyperswap_1b_256` ve `alphaface_256` arasında dönüşümlü üretilir; havuz yalnız ArcFace ile seçilir. R124 `X-Retake-Identity-Method` başlığı hangi modelin kazandığını ve anatomisi temiz adaylar arasında hangisinin en iyi olduğunu gölge olarak raporlar.
+- LoRA, FLUX ve gömme (IP-Adapter FaceID) yolları ayrı modlardır; tek fotoğraf için otomatik hibrit seçimi henüz yoktur (R130'da değerlendirilecek). Raporlarda görülmeyen bir yöntemin kullanıldığı iddia edilmez.

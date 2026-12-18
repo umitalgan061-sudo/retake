@@ -8,7 +8,7 @@ test("R105 only known scenario names are sent", () => {
   assert.equal(benchmarkCase("kar"), "kar");
   assert.equal(benchmarkCase("ayna-pembe-sac"), "ayna-pembe-sac");
   for (const bad of ["", "../kar", "KAR", "C:/foto.jpg", null, 3, "toString"]) assert.equal(benchmarkCase(bad), null);
-  assert.equal(Object.keys(BENCHMARK_SCENARIOS).length, 8);
+  assert.equal(Object.keys(BENCHMARK_SCENARIOS).length, 21);
 });
 
 test("R105 capture receipts read in Turkish and stay honest", () => {

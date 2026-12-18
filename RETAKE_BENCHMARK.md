@@ -1,0 +1,46 @@
+# Retake — uçtan uca benchmark (R132)
+
+Bu belge **nasıl ölçüldüğünü** ve **neyin ölçülmediğini** kaydeder. Sayı yalnız kullanıcının PC'sinde gerçek GPU ile üretilmiş bir rapordan gelir; bu oturumda (bulut) GPU yoktur, burada hiçbir hız veya kalite sonucu üretilmez.
+
+## Tek komut
+
+```powershell
+cd C:\AI\retake
+.\tools\retake_full_validation.ps1                    # sürümler, CUDA/VRAM, model bütünlüğü, katalog (GPU işi yok)
+.\tools\retake_full_validation.ps1 -Calistir hizli    # + hazır senaryoları yerel motorda çalıştır
+.\tools\retake_full_validation.ps1 -Calistir tam -Senaryo paris-gozluk,plaj-sac
+```
+
+Rapor: `%USERPROFILE%\.retake\validation\<zaman>\rapor.json` ve `rapor.html`. Fotoğraf, dosya adı, yerel yol, EXIF/GPS, jeton ve kullanıcı adı içermez; sonuç görüntüleri kaydedilmez (`--goruntu-kaydetme`). Hiçbir şey dışarı gönderilmez; yalnız sürüm karşılaştırması için GitHub'dan `git fetch` ve web sitesinin `retake-release.json` / `sw.js` dosyaları okunur (`-Cevrimdisi` ile atlanır).
+
+## Senaryolar (21)
+
+Kayıt web uygulamasından yapılır ("Test kataloğuna kaydet"); istek yalnız PC'deki `~/.retake/benchmark` altında kalır.
+
+| Kod | Senaryo | Ne ölçmek için |
+| --- | --- | --- |
+| `paris-gozluk` | Güneş gözlüklü | R127 aksesuar kalıntısı (çerçeve, sap, yansıma, burun izi) |
+| `plaj-sac` | Plaj (saç farkı) | R126 saç/baş aktarım modu; kaynak saçının kalması |
+| `onden`, `profil` | Tam önden / profil | R124 anatomi ve poz |
+| `gece`, `sert-gunes` | Düşük ışık / sert güneş | R123 sahne tonu, R110 ışık profili |
+| `sakalli`, `gulumseme`, `kapali-agiz` | Sakal, gülümseme, kapalı ağız | R121/R122 dudak, diş, sakal; ağzın açılıp kapanmaması |
+| `uzak`, `kucuk-yuz`, `yuksek-cozunurluk` | Ölçek | Tarayıcı baş ölçeği → tam çözünürlük yerleşimi, süre ve VRAM |
+| `kismi-ortulme`, `karmasik-arka-plan` | Örtülme / arka plan | Maske taşması, arka plan bozulması |
+| `kar`, `scooter`, `ayna-tisortsuz`, `ayna-pembe-sac`, `kafe`, `koltuk`, `diger` | R105 ilk katalog | Geçmiş karşılaştırmalar |
+
+## Her çalışmada kaydedilen
+
+Senaryo başına: motor revizyonu, mod (hızlı/tam), tohum ve parametreler motorun kendi başlıklarından, kimlik (ArcFace kosinüsü — **yüzde değildir**), doğallık, motor süresi, VRAM ve RAM tepe, aşama darboğazları, çok amaçlı vetolar (göz, bakış, ağız, dudak, sakal, ton), deneysel bayrakların durumu. Bir önceki doğrulama raporu varsa senaryo senaryo "iyileşme / aynı / gerileme / ölçülmedi" karşılaştırması yazılır. İlk çalışma bir sonrakinin tabanıdır.
+
+## Kurallar
+
+- Ölçülemeyen alan "ölçülmedi" yazılır; varsayılan iyi değer atanmaz.
+- Simülasyon veya sahte motor testleri GPU sonucu gibi sunulmaz (CI testleri yalnız mantığı sınar).
+- Deneysel bayrak, aynı senaryolar bayrak kapalı ve açıkken çalıştırılıp karşılaştırılmadan varsayılan yapılmaz.
+- Hız hedefleri (hızlı 15–45 sn, dengeli 45–120 sn, ultra 2–5 dk) **hedeftir**, ölçülmüş sonuç değildir. Bilinen son ölçüm: ultra iş yaklaşık 27 dk (kullanıcı raporu); darboğaz kırılımı R131'de raporun aşama süreleriyle ölçülecek.
+
+## Ölçüm geçmişi
+
+| Tarih | Motor | Senaryo sayısı | Kaynak |
+| --- | --- | --- | --- |
+| — | — | — | Henüz `retake_full_validation.ps1 -Calistir` raporu gelmedi |

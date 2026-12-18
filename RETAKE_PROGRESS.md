@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R132 (ön adım) — tek komutluk tam doğrulama
+
+- Yeni: `tools/retake_full_validation.py` + `.ps1` (doktor kontrolleri yeniden kullanılır; sürüm katmanları, GPU, model CRC32, katalog, bayraklar, isteğe bağlı senaryo çalıştırma, önceki raporla karşılaştırma).
+- Katalog 8 → 21 senaryo (Python `SCENARIOS` ve web `BENCHMARK_SCENARIOS` aynı; test eşleşmeyi doğrular).
+- Yeni belgeler: `RETAKE_BENCHMARK.md`, `RETAKE_QUALITY_REPORT.md`, `RETAKE_KNOWN_ISSUES.md`; `RELEASE_STATUS`, `ARCHITECTURE`, `MODEL_REGISTRY` gerçek duruma göre güncellendi.
+- Testler: `tests/test_r132_full_validation.py` (14). Gerçek GPU ölçümü yok; araç kullanıcının PC'sinde çalışacak.
+
 ## R124 — önce anatomi seçimi ve kimlik yöntemi raporu (isteğe bağlı)
 
 **Neden:** R115 programı §10 ve §19.10: kimlik yöntemini fotoğrafa göre seçme; kimlik puanı

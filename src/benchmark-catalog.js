@@ -8,6 +8,19 @@ export const BENCHMARK_SCENARIOS = Object.freeze({
   "gece": "Gece fotoğrafı",
   "kafe": "Kafe fotoğrafı",
   "koltuk": "Koltuk fotoğrafı",
+  "paris-gozluk": "Güneş gözlüklü fotoğraf",
+  "plaj-sac": "Plaj (saç farkı) fotoğrafı",
+  "onden": "Tam önden fotoğraf",
+  "profil": "Profil fotoğrafı",
+  "sert-gunes": "Sert güneş fotoğrafı",
+  "sakalli": "Sakallı fotoğraf",
+  "gulumseme": "Gülümseyen fotoğraf",
+  "kapali-agiz": "Kapalı ağız fotoğrafı",
+  "uzak": "Uzak çekim fotoğrafı",
+  "kucuk-yuz": "Küçük yüzlü fotoğraf",
+  "yuksek-cozunurluk": "Yüksek çözünürlüklü fotoğraf",
+  "kismi-ortulme": "Yüzü kısmen örtülü fotoğraf",
+  "karmasik-arka-plan": "Karmaşık arka planlı fotoğraf",
   "diger": "Diğer fotoğraf"
 });
 

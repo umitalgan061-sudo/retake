@@ -16,20 +16,34 @@ export function benchmarkCase(value) {
   return typeof value === "string" && Object.hasOwn(BENCHMARK_SCENARIOS, value) ? value : null;
 }
 
-/** Turkish note for the engine's capture receipt, or "" when nothing was asked. */
-export function describeBenchmarkCapture(scenario, receipt) {
-  const label = BENCHMARK_SCENARIOS[benchmarkCase(scenario)];
-  if (!label) return "";
-  if (receipt === "saved") return `${label} test kataloğuna kaydedildi (yalnız bu bilgisayarda). Yerel test laboratuvarı bu işi yeniden oynatabilir.`;
+/** Turkish note for the engine's capture receipt, or "" when nothing was asked.
+ * R115: kind "redraw" is the local FLUX redraw capture. */
+export function describeBenchmarkCapture(scenario, receipt, kind = "swap") {
+  const base = BENCHMARK_SCENARIOS[benchmarkCase(scenario)];
+  if (!base) return "";
+  const label = kind === "redraw" ? `${base} (yeniden çizim)` : base;
+  if (receipt === "saved") return kind === "redraw"
+    ? `${label} test kataloğuna kaydedildi (yalnız bu bilgisayarda). Yerel test laboratuvarı bu FLUX isteğini aynen yeniden oynatabilir.`
+    : `${label} test kataloğuna kaydedildi (yalnız bu bilgisayarda). Yerel test laboratuvarı bu işi yeniden oynatabilir.`;
   if (typeof receipt === "string" && receipt.startsWith("refused:catalog-full")) return `${label} kaydedilemedi: test kataloğu 2 GB sınırına ulaştı.`;
   if (typeof receipt === "string" && receipt) return `${label} test kataloğuna kaydedilemedi; iş normal sürüyor.`;
   return `${label} kaydedilemedi: yerel motor test kataloğunu desteklemiyor, motoru güncelle.`;
 }
 
-/** Option labels: already captured scenarios are marked so a new capture replaces them knowingly. */
-export function benchmarkOptions(captured = []) {
+/** Option labels: already captured scenarios are marked so a new capture replaces them knowingly.
+ * R115: a scenario may also hold a local FLUX redraw capture (replaced only by a new redraw). */
+export function benchmarkOptions(captured = [], redraws = []) {
   const have = new Set(Array.isArray(captured) ? captured : []);
-  return Object.entries(BENCHMARK_SCENARIOS).map(([value, label]) => ({
-    value, label: have.has(value) ? `${label} (kayıtlı, yenisiyle değişir)` : label
-  }));
+  const drawn = new Set(Array.isArray(redraws) ? redraws : []);
+  return Object.entries(BENCHMARK_SCENARIOS).map(([value, label]) => {
+    const marks = [have.has(value) ? "değiştirme" : "", drawn.has(value) ? "yeniden çizim" : ""].filter(Boolean);
+    if (!marks.length) return { value, label };
+    if (marks.length === 1 && marks[0] === "değiştirme") return { value, label: `${label} (kayıtlı, yenisiyle değişir)` };
+    return { value, label: `${label} (kayıtlı: ${marks.join(", ")}; aynı türden yenisiyle değişir)` };
+  });
+}
+
+/** R115: the scenario a local FLUX redraw sends, or null. Cloud providers are never captured. */
+export function redrawBenchmarkCase({ provider, redrawSupported, value } = {}) {
+  return provider === "local" && redrawSupported === true ? benchmarkCase(value) : null;
 }

@@ -324,6 +324,35 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R115 — FLUX destekli test kataloğu (yerel yeniden çizim kaydı ve yeniden oynatma)
+
+**Neden:** R115 programı §4 ve §19.1: yerel FLUX yeniden çizim işleri test kataloğuna
+kaydedilemiyordu; laboratuvar yalnız yüz değiştirmeyi yeniden oynatabiliyordu.
+
+**Denetim:** kayıt yalnız `/api/face-swap` isteğinde yapılıyordu. `/api/generate` gövdeyi
+doğrudan ayrıştırıyor ve saklamıyordu; web uygulaması yeniden çizim isteğine senaryo
+göndermiyordu; `retake_benchmark.py` yalnız `/api/face-swap` uç noktasına izin veriyordu.
+
+**Yapılan:**
+- Katalog: kayıt türü (`swap`, `redraw`). Aynı senaryoda iki tür yan yana durur; yeni kayıt
+  yalnız aynı türdeki eskisinin yerine geçer. 2 GB sınırı iki türü birlikte sayar. Türü
+  yazmayan eski kayıtlar yüz değiştirme kaydı olarak okunur.
+- Motor: `/api/generate` isteğinde `benchmarkCase` yalnız sağlayıcı `local` ve kalibrasyon
+  varyantı yokken kabul edilir; istek baytları aynen kaydedilir, yeniden oynatma başlığıyla
+  gelen istek kaydedilmez, kayıt hatası işi durdurmaz. Sağlık: `benchmark_redraw`,
+  `benchmark_redraw_cases`.
+- Test aracı: `calistir --tur cizim` kaydı `/api/generate` üzerinden aynen oynatır, sonucun
+  `X-Retake-Edit-Mode: generative` olduğunu doğrular, PNG'yi `<senaryo>-cizim.png` olarak saklar,
+  R55 kaydına `<senaryo>-cizim` adıyla ekler. `--devam` çalışmanın türünü korur. Yeniden
+  oynatma yerel FLUX olmayan veya onaysız bir kaydı reddeder.
+- Web: "Test kataloğuna kaydet" seçimi yerel FLUX yeniden çiziminde de gönderilir (motor
+  destekliyorsa), seçim tek kullanımlıktır; liste hangi türlerin kayıtlı olduğunu yazar.
+- Revizyon r117, kabuk v112.
+
+**Ölçülmedi:** gerçek GPU'da yeniden çizim yeniden oynatması. Raporda yalnız motorun ürettiği en
+iyi aday var; tarayıcıdaki baş ölçeği seçimi (R46) ve yerel çözünürlükte yerleştirme (R69)
+yeniden oynatmada çalışmaz.
+
 ## R114 — akıllı kalite profilleri: adaptif bitirme seçeneği (isteğe bağlı, varsayılan kapalı)
 
 **Neden:** programın §13 maddesi: sabit tur sayısı yerine kalite kazanımı ve kaynak bütçesi

@@ -33,6 +33,10 @@ SCENARIOS = {
     "diger": "Diğer fotoğraf",
 }
 REPLAY_HEADER = "X-Retake-Benchmark-Replay"
+# R115: a scenario can hold a face-swap capture and a local FLUX redraw
+# capture side by side; old catalogs (request.bin/case.json) stay readable.
+KINDS = {"swap": ("request.bin", "case.json"), "redraw": ("redraw.bin", "redraw.json")}
+KIND_LABELS = {"swap": "yüz değiştirme", "redraw": "yerel FLUX yeniden çizim"}
 MAX_CASE_BYTES = 180 * 1024 * 1024
 MAX_CATALOG_BYTES = 2 * 1024 * 1024 * 1024
 DEPTHS = ("standard", "deep", "max")
@@ -99,10 +103,18 @@ def _case_dir(root: Path, slug: str) -> Path:
     return root / "cases" / slug
 
 
-def _catalog_bytes(root: Path, skip: str) -> int:
+def _kind_files(kind: str) -> tuple[str, str]:
+    if kind not in KINDS:
+        raise ValueError("unknown capture kind")
+    return KINDS[kind]
+
+
+def _catalog_bytes(root: Path, skip: str, kind: str = "swap") -> int:
     total = 0
-    for item in (root / "cases").glob("*/request.bin"):
-        if item.parent.name != skip:
+    for item_kind, (request_name, _) in KINDS.items():
+        for item in (root / "cases").glob("*/" + request_name):
+            if item.parent.name == skip and item_kind == kind:
+                continue
             try:
                 total += item.stat().st_size
             except OSError:
@@ -111,23 +123,26 @@ def _catalog_bytes(root: Path, skip: str) -> int:
 
 
 def save_case(slug: str, body: bytes, content_type: str, *, revision: str | None, depth: Any,
-              root: Path | None = None, clock: Callable[[], float] = time.time) -> str:
+              root: Path | None = None, clock: Callable[[], float] = time.time, kind: str = "swap") -> str:
     """Store one scenario's request. Returns ``saved`` or ``refused:<reason>``.
 
-    Replaces only the same scenario's earlier capture; never deletes another
-    scenario to make room."""
+    Replaces only the same scenario's earlier capture of the same kind; never
+    deletes another scenario or the other kind to make room."""
     if valid_case(slug) is None:
         return "refused:scenario"
+    if kind not in KINDS:
+        return "refused:kind"
     if not isinstance(body, (bytes, bytearray)) or not 0 < len(body) <= MAX_CASE_BYTES:
         return "refused:size"
     if not isinstance(content_type, str) or not content_type.lower().startswith("multipart/form-data;") or len(content_type) > 200:
         return "refused:content-type"
     root = root or catalog_root()
-    if _catalog_bytes(root, slug) + len(body) > MAX_CATALOG_BYTES:
+    if _catalog_bytes(root, slug, kind) + len(body) > MAX_CATALOG_BYTES:
         return "refused:catalog-full"
+    request_name, info_name = _kind_files(kind)
     folder = _case_dir(root, slug)
     folder.mkdir(parents=True, exist_ok=True)
-    info = {"slug": slug, "label": SCENARIOS[slug],
+    info = {"slug": slug, "label": SCENARIOS[slug], "kind": kind,
             "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(clock())),
             "engine_revision": revision if isinstance(revision, str) and REVISION.fullmatch(revision) else None,
             "depth": depth if depth in DEPTHS else None, "bytes": len(body),
@@ -137,8 +152,8 @@ def save_case(slug: str, body: bytes, content_type: str, *, revision: str | None
     try:
         request_tmp.write_bytes(bytes(body))
         info_tmp.write_text(json.dumps(info, ensure_ascii=True), encoding="utf-8")
-        os.replace(request_tmp, folder / "request.bin")
-        os.replace(info_tmp, folder / "case.json")
+        os.replace(request_tmp, folder / request_name)
+        os.replace(info_tmp, folder / info_name)
     finally:
         for leftover in (request_tmp, info_tmp):
             try:
@@ -148,45 +163,53 @@ def save_case(slug: str, body: bytes, content_type: str, *, revision: str | None
     return "saved"
 
 
-def _read_info(folder: Path) -> dict[str, Any] | None:
+def _read_info(folder: Path, kind: str = "swap") -> dict[str, Any] | None:
     try:
-        info = json.loads((folder / "case.json").read_text(encoding="utf-8"))
+        info = json.loads((folder / _kind_files(kind)[1]).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(info, dict) or valid_case(info.get("slug")) != folder.name:
         return None
+    if info.get("kind", "swap") != kind:
+        return None
     return info
 
 
-def list_cases(root: Path | None = None) -> list[dict[str, Any]]:
+def list_cases(root: Path | None = None, kind: str = "swap") -> list[dict[str, Any]]:
     root = root or catalog_root()
+    request_name, _ = _kind_files(kind)
     rows = []
     for slug in SCENARIOS:
-        info = _read_info(root / "cases" / slug)
-        if info is None or not (root / "cases" / slug / "request.bin").is_file():
+        info = _read_info(root / "cases" / slug, kind)
+        if info is None or not (root / "cases" / slug / request_name).is_file():
             continue
-        rows.append({"slug": slug, "label": SCENARIOS[slug], "captured_at": info.get("captured_at"),
+        rows.append({"slug": slug, "label": SCENARIOS[slug], "kind": kind, "captured_at": info.get("captured_at"),
                      "engine_revision": info.get("engine_revision"), "depth": info.get("depth"),
                      "megabytes": round(int(info.get("bytes") or 0) / 1048576, 1)})
     return rows
 
 
-def load_case(slug: str, root: Path | None = None) -> tuple[bytes, str, dict[str, Any]]:
+def load_case(slug: str, root: Path | None = None, kind: str = "swap") -> tuple[bytes, str, dict[str, Any]]:
     folder = _case_dir(root or catalog_root(), slug)
-    info = _read_info(folder)
+    info = _read_info(folder, kind)
     if info is None:
         raise ValueError("scenario not captured")
-    body = (folder / "request.bin").read_bytes()
+    body = (folder / _kind_files(kind)[0]).read_bytes()
     if len(body) > MAX_CASE_BYTES or hashlib.sha256(body).hexdigest() != info.get("sha256"):
         raise ValueError("captured request changed or is damaged")
     return body, str(info.get("content_type") or ""), info
 
 
-def replay_body(body: bytes, content_type: str, depth: str | None = None) -> tuple[bytes, str]:
+def replay_body(body: bytes, content_type: str, depth: str | None = None, kind: str = "swap") -> tuple[bytes, str]:
     """Rebuild a captured request for replay: same parts and bytes, the
-    scenario marker removed, optionally another quality depth."""
+    scenario marker removed, optionally another quality depth (face swap
+    only). A redraw replay must be a local FLUX request: a capture that would
+    send photos to a cloud provider is refused, never replayed."""
     if depth is not None and depth not in DEPTHS:
         raise ValueError("invalid depth")
+    _kind_files(kind)
+    if kind == "redraw":
+        depth = None
     message = BytesParser(policy=policy.default).parsebytes(
         f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8") + body)
     if not message.is_multipart():
@@ -206,6 +229,9 @@ def replay_body(body: bytes, content_type: str, depth: str | None = None) -> tup
             if not isinstance(metadata, dict):
                 raise ValueError("invalid metadata")
             metadata.pop("benchmarkCase", None)
+            if kind == "redraw" and (metadata.get("provider") != "local" or metadata.get("consent") is not True
+                                     or metadata.get("calibrationVariant") is not None):
+                raise ValueError("redraw capture is not a local FLUX request")
             if depth is not None:
                 metadata["qualityDepth"] = depth
             payload = json.dumps(metadata).encode("utf-8")

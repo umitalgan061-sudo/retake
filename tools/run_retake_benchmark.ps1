@@ -2,12 +2,14 @@
 #   .\tools\run_retake_benchmark.ps1                       # katalogu göster
 #   .\tools\run_retake_benchmark.ps1 -Mod hizli -Senaryo kar,gece
 #   .\tools\run_retake_benchmark.ps1 -Mod tam -Senaryo hepsi
+#   .\tools\run_retake_benchmark.ps1 -Mod tam -Tur cizim -Senaryo kar   # R115: yerel FLUX yeniden çizim kaydı
 #   .\tools\run_retake_benchmark.ps1 -Devam 20261217-170500
 #   .\tools\run_retake_benchmark.ps1 -Mod rapor -Calisma 20261217-170500
 #   .\tools\run_retake_benchmark.ps1 -Mod karsilastir -Onceki 20261217-170500 -Yeni 20261218-090000
 param(
     [ValidateSet("katalog","hizli","tam","rapor","karsilastir")][string]$Mod="katalog",
     [string]$Senaryo="hepsi",
+    [ValidateSet("degistirme","cizim")][string]$Tur="degistirme",
     [string]$Devam,
     [string]$Calisma,
     [string]$Onceki,
@@ -34,7 +36,7 @@ if($Devam){
     if(-not $Onceki -or -not $Yeni){throw "-Onceki ve -Yeni gerekli (çalışma kimliği veya rapor dosyası)."}
     $benchArgs=@($script,"karsilastir","--onceki",$Onceki,"--yeni",$Yeni)
 } else {
-    $benchArgs=@($script,"calistir","--mod",$Mod,"--senaryo",$Senaryo)
+    $benchArgs=@($script,"calistir","--mod",$Mod,"--senaryo",$Senaryo,"--tur",$Tur)
 }
 if($Cevrimdisi -and $benchArgs[1] -eq "calistir"){$benchArgs+="--cevrimdisi"}
 if($GoruntuKaydetme -and $benchArgs[1] -eq "calistir"){$benchArgs+="--goruntu-kaydetme"}

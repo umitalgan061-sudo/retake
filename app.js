@@ -39,7 +39,7 @@ import {
   summarizeReferenceShape
 } from "./src/head-geometry.js";
 import { mountSculpture, placeWideSculpture } from "./src/forma-sculpture.js";
-import { benchmarkCase, benchmarkOptions, describeBenchmarkCapture } from "./src/benchmark-catalog.js";
+import { benchmarkCase, benchmarkOptions, describeBenchmarkCapture, redrawBenchmarkCase } from "./src/benchmark-catalog.js";
 import { buildBenchmarkReport, pickBenchmarkReferences, runBenchmark, summarizeBenchmark, fidelityScore } from "./src/benchmark.js";
 import { descriptorDistance, meshToPixels, poseDescriptor, rankRealReferences, referenceCrop, MAX_POSE_DISTANCE } from "./src/real-face.js";
 import { readHeadBank, visibleFaceSlots } from "./src/head-bank.js";
@@ -511,6 +511,9 @@ async function checkFaceFusionStatus() {
         // R105: local test catalog (scenario names only).
         benchmarkCatalog: health.benchmark_catalog === true,
         benchmarkCases: Array.isArray(health.benchmark_cases) ? health.benchmark_cases.filter(v => benchmarkCase(v)) : [],
+        // R115: local FLUX redraw requests can be captured too.
+        benchmarkRedraw: health.benchmark_redraw === true,
+        benchmarkRedrawCases: Array.isArray(health.benchmark_redraw_cases) ? health.benchmark_redraw_cases.filter(v => benchmarkCase(v)) : [],
         ultraDepths: health.ultra_depths && typeof health.ultra_depths === "object" ? health.ultra_depths : null,
         finalFaceEditProof: health.final_face_edit_proof === true,
         personalModel: Boolean(health.personal_model),
@@ -2259,7 +2262,8 @@ function updateBenchmarkCaseRow() {
   row.hidden = !supported;
   const current = select.value;
   const captured = state.faceFusionStatus?.benchmarkCases || [];
-  select.replaceChildren(new Option("Kaydetme", ""), ...benchmarkOptions(captured).map(o => new Option(o.label, o.value)));
+  const redraws = state.faceFusionStatus?.benchmarkRedrawCases || [];
+  select.replaceChildren(new Option("Kaydetme", ""), ...benchmarkOptions(captured, redraws).map(o => new Option(o.label, o.value)));
   select.value = supported ? (benchmarkCase(current) || "") : "";
 }
 
@@ -2903,8 +2907,13 @@ async function runGenerativeEdit(options = {}) {
     // R62: the engine puts the photo's own pixels back on every other detected face.
     const protectFaces = targetSnapshot.faces.map((face, index) => (index === faceIndex ? null
       : generativeFaceBounds(face, natural.width, natural.height, scene.scale))).filter(Boolean).slice(0, 8);
+    // R115: a local FLUX redraw can go into the test catalog too (one capture per pick).
+    const benchmarkSelect = document.getElementById("benchmarkCaseSelect");
+    const redrawScenario = redrawBenchmarkCase({ provider, redrawSupported: state.faceFusionStatus?.benchmarkRedraw, value: benchmarkSelect?.value });
+    if (redrawScenario) benchmarkSelect.value = "";
     form.append("metadata", JSON.stringify({
       ...(local ? { eyewearRemove: !state.engine.remote && accessories.eyewear === "remove" } : {}),
+      ...(redrawScenario ? { benchmarkCase: redrawScenario } : {}),
       consent: true, provider, candidates, imageSize, instruction, faceBounds, ...(local ? { attempt } : {}),
       protectFaces,
       targetSize: { width: scene.width, height: scene.height }
@@ -2929,6 +2938,7 @@ async function runGenerativeEdit(options = {}) {
     if (typeof accepted.job_id !== "string" || !/^[a-zA-Z0-9_-]{8,128}$/.test(accepted.job_id) || accepted.generative !== true) {
       throw new Error("Motor geçerli bir yeniden üretim işi döndürmedi.");
     }
+    if (redrawScenario) showToast(describeBenchmarkCapture(redrawScenario, accepted.benchmark_capture, "redraw"));
     await waitForEngineJob(accepted.job_id, accepted.total || candidates + 3, readEngine);
     setWaitProgress(1, 1, "Motor tamamladı · adaylar indiriliyor…");
     const jobPath = "/api/jobs/" + encodeURIComponent(accepted.job_id);

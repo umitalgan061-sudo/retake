@@ -201,7 +201,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r116"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r117"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -951,7 +951,11 @@ def parse_generative_multipart(content_type: str, body: bytes) -> dict[str, Any]
             "attempt": attempt, "eyewearRemove": eyewear_remove, "calibrationVariant": calibration_variant,
             # R62: other people's faces (browser detections); invalid entries are dropped, never raised.
             "protectFaces": generative.clean_face_boxes(metadata.get("protectFaces"), target_size["width"],
-                                                        target_size["height"])}
+                                                        target_size["height"]),
+            # R115: test catalog scenario, only for a local FLUX redraw (a cloud
+            # provider's request is never kept, so a replay never sends photos out).
+            "benchmarkCase": (benchmark_case(metadata.get("benchmarkCase"))
+                              if provider == "local" and calibration_variant is None else None)}
 
 
 def tail(text: str, limit: int = 4500) -> str:
@@ -5272,6 +5276,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             # R105: local test catalog (scenario names only; the photos stay on this computer).
             "benchmark_catalog": True,
             "benchmark_cases": [row["slug"] for row in benchmark_cases()],
+            # R115: local FLUX redraw requests can be captured and replayed too.
+            "benchmark_redraw": True,
+            "benchmark_redraw_cases": [row["slug"] for row in benchmark_cases(kind="redraw")],
             "cleanup_after_job": True,
             "last_job_cleanup": getattr(self.server, 'last_job_cleanup', None),
             "job_result_ttl_seconds": JOB_RESULT_TTL_SECONDS,
@@ -5414,7 +5421,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             if not content_type.lower().startswith("multipart/form-data;"):
                 self._send_json(415, {"ok": False, "error": "multipart/form-data gerekli."})
                 return
-            request = parse_generative_multipart(content_type, self.rfile.read(content_length))
+            body = self.rfile.read(content_length)
+            request = parse_generative_multipart(content_type, body)
             variant = request.get("calibrationVariant")
             if variant is not None:
                 # Explicit local-only lab, not a remotely accessible experimental switch.
@@ -5439,12 +5447,27 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             if not (self.facefusion_dir / "facefusion.py").is_file():
                 self._send_json(503, {"ok": False, "error": "FaceFusion kurulumu bulunamadı. Kurulum betiğini çalıştır."})
                 return
+            # R115: keep this exact local FLUX redraw request on this computer for
+            # benchmark replays (never a replay itself, never a cloud provider).
+            capture = None
+            scenario = request.get("benchmarkCase")
+            if scenario and not self.headers.get(BENCHMARK_REPLAY_HEADER):
+                try:
+                    capture = save_benchmark_case(scenario, body, content_type, revision=QUALITY_PIPELINE_REVISION,
+                                                  depth=None, kind="redraw")
+                except Exception as error:  # a capture failure never blocks the job
+                    capture = f"refused:{type(error).__name__}"
+                print(f"Test kataloğu (yeniden çizim): {scenario} senaryosu "
+                      f"{'kaydedildi' if capture == 'saved' else 'kaydedilemedi (' + str(capture) + ')'}.", flush=True)
+            del body
             job = create_job(generative_candidates=request["candidates"])
             threading.Thread(target=run_generative_job, args=(job, self.server, request), daemon=True,
                              name=f"retake-generate-{job['id'][:6]}").start()
             started = True  # the worker thread now owns INFERENCE_LOCK
-            self._send_json(202, {"ok": True, "job_id": job["id"], "total": job["total"], "ultra": False,
-                                  "generative": True})
+            receipt = {"ok": True, "job_id": job["id"], "total": job["total"], "ultra": False, "generative": True}
+            if capture is not None:
+                receipt["benchmark_capture"] = capture if capture == "saved" else str(capture)[:40]
+            self._send_json(202, receipt)
         except ValueError as error:
             self._send_json(400, {"ok": False, "error": str(error)})
         except (BrokenPipeError, ConnectionResetError):

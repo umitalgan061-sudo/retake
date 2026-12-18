@@ -26,7 +26,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import quality_benchmark  # noqa: E402  (R55 run log and revision comparison, reused)
 from benchmark_catalog import (  # noqa: E402
-    FEATURES, REPLAY_HEADER, SCENARIOS, catalog_root, engine_headers, list_cases, load_case,
+    FEATURES, KIND_LABELS, KINDS, REPLAY_HEADER, SCENARIOS, catalog_root, engine_headers, list_cases, load_case,
     parse_report_headers, replay_body, summarize,
 )
 
@@ -38,6 +38,10 @@ MIN_FREE_RAM_MB = 4096
 RUN_ID = r"\d{8}-\d{6}(?:-\d)?"
 RESOURCE_WAIT_SECONDS = 15 * 60
 MODES = {"hizli": ("standard", 45 * 60), "tam": (None, 150 * 60)}
+# R115: which capture a run replays. A redraw replays the local FLUX request
+# unchanged (quality depth does not apply); the mode sets only the time limit.
+TUR = {"degistirme": "swap", "cizim": "redraw"}
+ENDPOINTS = {"swap": "/api/face-swap", "redraw": "/api/generate"}
 ID_STEP, NAT_STEP, TIME_SHARE = .005, 3.0, .05
 
 
@@ -55,7 +59,7 @@ def read_token(home: Path | None = None) -> str:
 
 def engine_request(path: str, token: str, body: bytes | None = None, content_type: str | None = None,
                    extra: dict[str, str] | None = None, timeout: float = 60) -> tuple[int, dict[str, str], bytes]:
-    if not re.fullmatch(r"/health|/api/face-swap|/api/jobs/[A-Za-z0-9_-]{8,128}(?:/result)?", path):
+    if not re.fullmatch(r"/health|/api/face-swap|/api/generate|/api/jobs/[A-Za-z0-9_-]{8,128}(?:/result)?", path):
         raise ValueError("invalid local endpoint")
     headers = {"Origin": ORIGIN, **(extra or {})}
     if token:
@@ -148,15 +152,22 @@ def wait_for_resources(request: Callable[..., Any], token: str, *, clock=time.mo
 
 def replay(slug: str, mode: str, request: Callable[..., Any], token: str, *, clock=time.monotonic,
            sleep=time.sleep, root: Path | None = None, keep_image: bool = True,
-           run_dir: Path | None = None, say=print) -> dict[str, Any]:
+           run_dir: Path | None = None, say=print, kind: str = "swap") -> dict[str, Any]:
     depth, timeout = MODES[mode]
-    body, content_type, info = load_case(slug, root)
-    body, content_type = replay_body(body, content_type, depth)
+    if kind not in KINDS:
+        raise ValueError("unknown capture kind")
+    if kind == "redraw":
+        depth = None
+    body, content_type, info = load_case(slug, root, kind)
+    body, content_type = replay_body(body, content_type, depth, kind)
     started = clock()
-    status, _, raw = request("/api/face-swap", token, body, content_type, {REPLAY_HEADER: "1"}, 300)
+    status, _, raw = request(ENDPOINTS[kind], token, body, content_type, {REPLAY_HEADER: "1"}, 300)
     if status != 202:
         return {"status": "rejected", "http": status, "seconds": round(clock() - started, 1)}
-    job = json.loads(raw).get("job_id", "")
+    accepted = json.loads(raw)
+    if kind == "redraw" and accepted.get("generative") is not True:
+        return {"status": "rejected", "seconds": round(clock() - started, 1)}
+    job = accepted.get("job_id", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", job):
         return {"status": "rejected", "seconds": round(clock() - started, 1)}
     path, last = "/api/jobs/" + job, None
@@ -177,8 +188,10 @@ def replay(slug: str, mode: str, request: Callable[..., Any], token: str, *, clo
     code, headers, png = request(path + "/result", token)
     if code != 200 or not png.startswith(b"\x89PNG\r\n\x1a\n"):
         return {"status": "result-missing", "seconds": round(clock() - started, 1)}
+    if kind == "redraw" and str({k.lower(): v for k, v in headers.items()}.get("x-retake-edit-mode") or "") != "generative":
+        return {"status": "result-missing", "seconds": round(clock() - started, 1)}
     if keep_image and run_dir is not None:
-        (run_dir / f"{slug}.png").write_bytes(png)
+        (run_dir / f"{slug}{'-cizim' if kind == 'redraw' else ''}.png").write_bytes(png)
     return {"status": "done", "seconds": round(clock() - started, 1), "captured_depth": info.get("depth"),
             "depth": depth or info.get("depth"), "headers": engine_headers(headers)}
 
@@ -212,12 +225,13 @@ def lab_report(headers: dict[str, str], depth: Any, active: Any) -> str:
     return "\n".join(lines) + "\n"
 
 
-def record_lab(root: Path, slug: str, row: dict[str, Any], active: Any) -> bool:
+def record_lab(root: Path, slug: str, row: dict[str, Any], active: Any, kind: str = "swap") -> bool:
     """Also add a finished replay to the R55 run log (``~/.retake/benchmark/runs.jsonl``),
-    so ``quality_benchmark.py report`` and revision comparisons use it."""
+    so ``quality_benchmark.py report`` and revision comparisons use it. A redraw
+    is logged as ``<scenario>-cizim`` so it never mixes with the face swap."""
     try:
         record = quality_benchmark.build_record(lab_report(row.get("headers") or {}, row.get("depth"), active),
-                                                slug, "local-lab")
+                                                slug + ("-cizim" if kind == "redraw" else ""), "local-lab")
     except ValueError:
         return False
     record["metrics"]["elapsed_seconds"] = row.get("seconds")
@@ -338,13 +352,18 @@ def build_report(info: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     versions = info.get("versions") or {}
     expected = versions.get("active")
     mode = info.get("mode")
+    kind = info.get("kind", "swap") if info.get("kind", "swap") in KINDS else "swap"
+    mode_text = (("hızlı (standart derinlik)" if mode == "hizli" else "tam kalite (kaydedilen derinlik)") if kind == "swap"
+                 else ("kaydedilen FLUX isteği aynen; mod yalnız süre sınırını değiştirir"))
     lines = ["Retake yerel test raporu (R105)",
-             f"Çalışma: {info.get('run_id')} · mod: " + ("hızlı (standart derinlik)" if mode == "hizli" else "tam kalite (kaydedilen derinlik)"),
+             f"Çalışma: {info.get('run_id')} · tür: {KIND_LABELS[kind]} · mod: " + mode_text,
              "Sürümler:",
              f"- Canlı web sitesi: {versions.get('live_shell') or 'ölçülemedi'}",
              f"- Bilgisayara kurulu motor (yerel depo): {revision_tag(versions.get('installed')) or 'okunamadı'}",
              f"- Çalışan motor (çalışma başında): {revision_tag(expected) or 'okunamadı'}",
              "- Fotoğrafı üreten motor: her senaryonun satırında ayrı yazıldı.",
+             *(["Not: yeniden çizimde tarayıcının yaptığı baş ölçeği seçimi ve yerel çözünürlükte yerleştirme "
+                "bu raporda yoktur; yalnız motorun ürettiği en iyi aday ölçüldü."] if kind == "redraw" else []),
              "Senaryolar:"]
     for index, row in enumerate(rows, 1):
         lines += describe_row(index, row, expected)
@@ -365,7 +384,6 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
         root: Path | None = None, say=print, shell_fetch=None, memory=free_ram_mb) -> int:
     root = root or catalog_root()
     token = read_token()
-    available = {row["slug"] for row in list_cases(root)}
     runs = root / "runs"
     if args.devam:
         if not re.fullmatch(RUN_ID, args.devam) or not (runs / args.devam / "run.json").is_file():
@@ -373,7 +391,12 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
             return 2
         run_dir = runs / args.devam
         info = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        if info.get("kind", "swap") not in KINDS:
+            say("Devam edilecek çalışmanın türü okunamadı.")
+            return 2
     else:
+        kind = TUR.get(getattr(args, "tur", "degistirme") or "degistirme", "swap")
+        available = {row["slug"] for row in list_cases(root, kind)}
         wanted = list(SCENARIOS) if args.senaryo == "hepsi" else [s.strip() for s in args.senaryo.split(",") if s.strip()]
         unknown = [s for s in wanted if s not in SCENARIOS]
         if unknown:
@@ -381,7 +404,8 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
             return 2
         cases = [s for s in wanted if s in available]
         if not cases:
-            say("Seçilen senaryoların hiçbiri katalogda yok. Önce web uygulamasında \"Test kataloğuna kaydet\" ile bir iş başlat.")
+            say("Seçilen senaryoların hiçbiri katalogda yok. Önce web uygulamasında \"Test kataloğuna kaydet\" ile bir iş başlat"
+                + (" (yerel FLUX ile yeniden çizim)." if kind == "redraw" else "."))
             return 2
         state = health(request, token)
         if state is None:
@@ -399,14 +423,15 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
             say("Çalışma klasörü oluşturulamadı; biraz sonra yeniden dene.")
             return 2
         active = state.get("quality_revision") if isinstance(state.get("quality_revision"), str) else None
-        info = {"run_id": run_id, "mode": args.mod, "cases": cases, "skipped": [s for s in wanted if s not in available],
+        info = {"run_id": run_id, "mode": args.mod, "kind": kind, "cases": cases, "skipped": [s for s in wanted if s not in available],
                 "versions": {"installed": installed_revision(), "active": active,
                              "live_shell": None if args.cevrimdisi else live_shell(shell_fetch)}}
         (run_dir / "run.json").write_text(json.dumps(info, ensure_ascii=True), encoding="utf-8")
         if info["skipped"]:
             say("Katalogda olmadığı için atlandı: " + ", ".join(SCENARIOS[s] for s in info["skipped"]))
     finished = {row["case"] for row in load_rows(run_dir) if row.get("status") == "done"}
-    say(f"Çalışma {info['run_id']} · {len(info['cases'])} senaryo, sırayla.")
+    kind = info.get("kind", "swap")
+    say(f"Çalışma {info['run_id']} · {KIND_LABELS[kind]} · {len(info['cases'])} senaryo, sırayla.")
     for slug in info["cases"]:
         if slug in finished:
             continue
@@ -420,7 +445,7 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
             continue
         try:
             row = replay(slug, info["mode"], request, token, clock=clock, sleep=sleep, root=root,
-                         keep_image=not args.goruntu_kaydetme, run_dir=run_dir, say=say)
+                         keep_image=not args.goruntu_kaydetme, run_dir=run_dir, say=say, kind=kind)
         except KeyboardInterrupt:
             append_row(run_dir, {"case": slug, "status": "cancelled", "seconds": 0})
             say("İptal edildi. Motor o anki işi bitirene kadar meşgul kalabilir; "
@@ -430,7 +455,7 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
             row = {"status": "engine-unreachable" if isinstance(error, (OSError, urllib.error.URLError)) else "rejected", "seconds": 0}
         append_row(run_dir, {"case": slug, **row})
         if row.get("status") == "done":
-            record_lab(root, slug, row, info["versions"].get("active"))
+            record_lab(root, slug, row, info["versions"].get("active"), kind)
         say(f"  {STATUS_TEXT.get(row['status'], row['status'])}, {minutes(row.get('seconds'))}.")
     report = build_report(info, latest_rows(load_rows(run_dir), info["cases"]))
     (run_dir / "rapor.txt").write_text(report, encoding="utf-8")
@@ -514,6 +539,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("katalog")
     runner = sub.add_parser("calistir")
     runner.add_argument("--mod", choices=sorted(MODES), default="hizli")
+    runner.add_argument("--tur", choices=sorted(TUR), default="degistirme",
+                        help="degistirme: yüz değiştirme kaydı · cizim: yerel FLUX yeniden çizim kaydı")
     runner.add_argument("--senaryo", default="hepsi")
     runner.add_argument("--devam")
     runner.add_argument("--cevrimdisi", action="store_true", help="canlı web sürümünü sorgulama")
@@ -527,14 +554,20 @@ def main(argv: list[str] | None = None) -> int:
     root = catalog_root()
     if args.command == "katalog":
         rows = list_cases(root)
-        if not rows:
+        redraws = list_cases(root, "redraw")
+        if not rows and not redraws:
             print("Katalog boş. Web uygulamasında fotoğrafı hazırlayıp \"Test kataloğuna kaydet\" listesinden senaryoyu seç ve işi başlat.")
         for row in rows:
             print(f"- {row['slug']}: {row['label']} · kayıt {row['captured_at']} · motor {revision_tag(row['engine_revision']) or '?'}"
                   f" · derinlik {row['depth'] or '?'} · {row['megabytes']} MB")
+        for row in redraws:
+            print(f"- {row['slug']} (yeniden çizim): {row['label']} · kayıt {row['captured_at']}"
+                  f" · motor {revision_tag(row['engine_revision']) or '?'} · {row['megabytes']} MB")
         missing = [label for slug, label in SCENARIOS.items() if slug not in {r['slug'] for r in rows}]
         if missing:
             print("Henüz kaydedilmemiş: " + ", ".join(missing))
+        if redraws:
+            print("Yeniden çizim kayıtlarını oynatmak için: calistir --tur cizim")
         return 0
     if args.command == "calistir":
         return run(args, root=root)

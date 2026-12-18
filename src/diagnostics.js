@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r121";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r122";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v116";
+export const WEB_SHELL_VERSION = "retake-shell-v117";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -199,6 +199,8 @@ export function describeStepBudget(headers) {
   if (gazeShift) lines.push(gazeShift);
   const gazeRepair = describeGazeRepair(headers["x-retake-gaze-repair"]);
   if (gazeRepair) lines.push(gazeRepair);
+  const lipRepair = describeLipRepair(headers["x-retake-lip-repair"]);
+  if (lipRepair) lines.push(lipRepair);
   const lipTone = describeLipTone(headers["x-retake-lip-tone"]);
   if (lipTone) lines.push(lipTone);
   const beardTone = describeBeardTone(headers["x-retake-beard-tone"]);
@@ -1687,7 +1689,7 @@ const CORRECTION_OUTCOMES = {
   "not-tried": "onarım adımı çalışmadı", "trigger-missed": "onarım adımı kusuru görmedi",
   "cannot-measure": "onarım adımı ölçemedi", "no-method": "henüz onarım yöntemi yok", unknown: "onarım durumu bilinmiyor"
 };
-const CORRECTION_STEPS = { eyes: "göz", mouth: "ağız", tone: "ten tonu", grain: "gren", texture: "doku", gaze: "bakış" };
+const CORRECTION_STEPS = { eyes: "göz", mouth: "ağız", tone: "ten tonu", grain: "gren", texture: "doku", gaze: "bakış", lips: "dudak/diş tonu" };
 export function describeSelfCorrection(value) {
   const text = String(value || "");
   if (!text.startsWith("v1;mode=shadow;")) return "";
@@ -1729,6 +1731,15 @@ export function describeGazeRepair(value) {
   if (["identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected"].includes(text))
     return "Bakış onarımı (deneysel): " + RUN_RESULTS[text] + ".";
   if (text === "alignment-uncertain") return "Bakış onarımı (deneysel): göz hizası doğrulanamadı, dokunulmadı.";
+  return "";
+}
+
+// R121: the opt-in lip/teeth tone repair. "off" and nothing-to-do say nothing.
+export function describeLipRepair(value) {
+  const text = String(value || "");
+  if (text === "applied") return "Dudak/diş tonu onarımı (deneysel): dudakların tene göre rengi fotoğraftaki hâline yaklaştırıldı; ağız açıklığı değişmedi.";
+  if (["identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected"].includes(text))
+    return "Dudak/diş tonu onarımı (deneysel): " + RUN_RESULTS[text] + ".";
   return "";
 }
 

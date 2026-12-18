@@ -32,6 +32,12 @@ STEPS = {
     "tone-drift": ("tone", "x-retake-skin-tone"),
     "region-tone": ("tone", "x-retake-skin-tone"),
     "gaze-shifted": ("gaze", "x-retake-gaze-repair"),
+    "lips-pale": ("lips", "x-retake-lip-repair"),
+    "lips-flushed": ("lips", "x-retake-lip-repair"),
+    "lips-lighter": ("lips", "x-retake-lip-repair"),
+    "lips-darker": ("lips", "x-retake-lip-repair"),
+    "teeth-brighter": ("lips", "x-retake-lip-repair"),
+    "teeth-duller": ("lips", "x-retake-lip-repair"),
     "region-grain": ("grain", "x-retake-grain-match"),
     "region-detail": ("texture", "x-retake-native-skin"),
 }

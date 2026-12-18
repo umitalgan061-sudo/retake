@@ -324,6 +324,25 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R121 — dudak ve diş tonu onarımı (isteğe bağlı)
+
+**Neden:** R115 programı §8 ve §19.7: "Orijinal fotoğrafta açık olan ağzı yapay biçimde
+kapatma. Görünmeyen dişleri gereksiz yere üretme."
+
+**Denetim:** ağız açıklığı zaten R27/R98 ile korunuyor. R108 dudak ve diş tonunu tene göre
+ölçüyor ama yalnız raporluyordu. Diş ölçümü, fotoğrafta dişler görünmüyorsa "hidden" diyor.
+
+**Yapılan:**
+- `fine_features.lip_tone_candidate`: R108 işaretleri varsa dudak çizgisi içinde kanal başına
+  sınırlı kazanç (±%20); diş işareti yalnız fotoğrafta görünen dişlerde. `lip_tone_deviation`
+  kazanç ölçüsü.
+- Motor: bakış adımından sonra, `RETAKE_LIP_REPAIR=1` ise `measured_finish` kapılarıyla. Başlık
+  `X-Retake-Lip-Repair`, sağlıkta `lip_repair`, web tanısı.
+- R113 gölge planı dudak/diş kusurlarını yeni adıma bağladı.
+- Varsayılan kapalı; bayrak yokken davranış birebir aynı. Revizyon r122, kabuk v117.
+
+**Ölçülmedi:** gerçek fotoğraflarda kabul oranı, ruj, sakal kenarı. Laboratuvarda A/B gerekli.
+
 ## R120 — bakış onarımı (isteğe bağlı)
 
 **Neden:** R115 programı §7 ve §19.6: "Gözün anatomisini bozma. Orijinal fotoğraftaki bakış

@@ -1202,3 +1202,99 @@ def lip_tone_header(target, result, landmarks, face_width) -> str:
     if isinstance(teeth, float) and abs(teeth) >= TEETH_CHANGE:
         flags.append("teeth-brighter" if teeth > 0 else "teeth-duller")
     return "v1;" + ";".join(parts) + (";flags=" + ",".join(flags) if flags else "")
+
+
+# R121: mouth tone repair (opt-in). Where R108 flags the lips (pale, flushed,
+# lighter, darker) or teeth that the photo already shows (brighter, duller),
+# the delivered lips get the photo's own lip-to-skin relation back: one gain
+# per colour channel, inside the photo's lip outline only, bounded to ±20 %.
+# Teeth are touched only where the photo shows teeth; a closed or hidden mouth
+# stays as it is, and the opening itself is never moved, closed or filled.
+LIP_GAIN_LIMIT = 0.20
+LIP_MIN_GAIN = 0.10        # deviation (R108 objective scale) removed worth keeping
+
+
+def _mouth_masks(points: np.ndarray, shape: tuple[int, int]):
+    outer = _polygon(points, "lips", shape)
+    inner = _polygon(points, "mouth_inner", shape)
+    lips = outer & ~(cv2.dilate(inner.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+    _, _, width, _ = cv2.boundingRect(np.rint(points[list(FEATURES["lips"])]).astype(np.int32))
+    grow = max(4, int(round(0.18 * width)))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))
+    near = cv2.dilate(outer.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    skin = (cv2.dilate(outer.astype(np.uint8), kernel) > 0) & ~near
+    return lips, inner, skin
+
+
+def lip_tone_deviation(target, image, landmarks) -> float | None:
+    """How far the lips/teeth moved from the photo, on the R106 objective scale."""
+    visible = visible_result(target, image)
+    measured = lip_tone_measure(target, visible, landmarks) if visible is not None else None
+    if not measured or not isinstance(measured.get("lips"), tuple):
+        return None
+    light, red, _green = measured["lips"]
+    deviation = max(abs(red) / 9.0, abs(light) / 40.0)
+    teeth = measured.get("teeth")
+    if isinstance(teeth, float):
+        deviation = max(deviation, abs(teeth) / 40.0)
+    return float(deviation)
+
+
+def lip_tone_candidate(target, result, landmarks, face_width):
+    """(candidate | None, status): give the lips (and shown teeth) the photo's tone relation."""
+    if (target is None or result is None or target.ndim != 3 or result.ndim != 3
+            or target.shape[:2] != result.shape[:2] or result.shape[2] != 4
+            or not math.isfinite(face_width) or face_width < 48):
+        return None, "unmeasured"
+    points = valid_mesh(landmarks, target.shape[:2])
+    if points is None:
+        return None, "no-mesh"
+    header = lip_tone_header(target, result, landmarks, face_width)
+    if "status=unmeasured" in header:
+        return None, "too-small"
+    flags = header.split("flags=")[1].split(",") if "flags=" in header else []
+    if not flags:
+        return None, "matched"
+    shape = target.shape[:2]
+    lips, inner, skin = _mouth_masks(points, shape)
+    source = target[:, :, :3].astype(np.float32)
+    colour = result[:, :, :3].astype(np.float32)
+    matte = result[:, :, 3].astype(np.float32) / 255.0
+    visible = np.where(matte[:, :, None] > 0, colour, source)
+    out = colour.copy()
+    changed = False
+    lip_flags = [flag for flag in flags if flag.startswith("lips-")]
+    if lip_flags:
+        gains = []
+        for channel in range(3):
+            photo = np.median(source[:, :, channel][lips]) + 1.0
+            photo_skin = np.median(source[:, :, channel][skin]) + 1.0
+            now = np.median(visible[:, :, channel][lips]) + 1.0
+            now_skin = np.median(visible[:, :, channel][skin]) + 1.0
+            gains.append(float(np.clip((photo / photo_skin) * now_skin / now,
+                                       1 - LIP_GAIN_LIMIT, 1 + LIP_GAIN_LIMIT)))
+        soft = cv2.GaussianBlur(lips.astype(np.float32), (0, 0), 1.0) * lips
+        weight = (matte * soft)[:, :, None]
+        out = out * (1 - weight) + out * np.array(gains, np.float32) * weight
+        changed = True
+    teeth_flags = [flag for flag in flags if flag.startswith("teeth-")]
+    if teeth_flags:
+        luma = _luma(source)
+        threshold = float(np.quantile(luma[inner], 1 - TEETH_SHARE)) if int(inner.sum()) else 0.0
+        teeth = inner & (luma >= threshold)
+        if int(teeth.sum()) >= 6:
+            photo = float(np.median(luma[teeth])) + 1.0
+            photo_skin = float(np.median(luma[skin])) + 1.0
+            vis_luma = _luma(visible)
+            now = float(np.median(vis_luma[teeth])) + 1.0
+            now_skin = float(np.median(vis_luma[skin])) + 1.0
+            gain = float(np.clip((photo / photo_skin) * now_skin / now, 1 - LIP_GAIN_LIMIT, 1 + LIP_GAIN_LIMIT))
+            soft = cv2.GaussianBlur(teeth.astype(np.float32), (0, 0), .7) * inner
+            weight = (matte * soft)[:, :, None]
+            out = out * (1 - weight) + out * gain * weight
+            changed = True
+    if not changed:
+        return None, "matched"
+    candidate = result.copy()
+    candidate[:, :, :3] = np.rint(out).clip(0, 255).astype(np.uint8)
+    return candidate, "proposed"

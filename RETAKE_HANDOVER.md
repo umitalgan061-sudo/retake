@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R116: laboratuvar çalışması motor sürümünü sabitler (`~/.retake/benchmark/hold.json`); otomatik güncelleme
+`benchmark-running` ile bekler, sürüm değişirse çalışma `version-changed` ile durur. Motor/web sürümü değişmedi.
 R115: yerel FLUX yeniden çizimi test kataloğuna kaydedilir (`redraw.bin`, bulut sağlayıcı asla) ve
 `retake_benchmark.py calistir --tur cizim` ile `/api/generate` üzerinden aynen oynatılır. Revizyon r117, kabuk v112.
 R114: Derin/En yüksek için isteğe bağlı "Adaptif bitirme (deneysel)" seçeneği, metadata

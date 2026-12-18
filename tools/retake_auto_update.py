@@ -9,7 +9,9 @@ installed only when ALL of these hold:
   (public REST API, no token, no personal data sent);
 * the commit was not rolled back before on this computer;
 * the managed background engine answers and is idle (``busy: false``) --
-  a photo is never interrupted and an offline engine is never blamed.
+  a photo is never interrupted and an offline engine is never blamed;
+* no local benchmark run holds the engine version (R116: a fresh
+  ``~/.retake/benchmark/hold.json``), so one lab run never mixes revisions.
 
 Installation is delegated to ``update_retake_ultra.ps1 -Unattended
 -TargetCommit <sha>``, which stops the managed engine, fast-forwards to that
@@ -51,11 +53,14 @@ BUSY_POLL_SECONDS = 60
 # the newest earlier main commit that passed CI, so frequent merges do not keep
 # the PC on an old engine. Looked at newest first, at most this many.
 FALLBACK_COMMITS = 10
+# R116: same file and staleness as tools/benchmark_catalog.py (HOLD_NAME, HOLD_STALE_SECONDS).
+BENCHMARK_HOLD = ("benchmark", "hold.json")
+BENCHMARK_HOLD_STALE_SECONDS = 45 * 60
 
 DECISIONS = frozenset({
     "up-to-date", "not-main", "dirty-worktree", "fetch-failed", "not-fast-forward",
     "known-bad", "ci-pending", "ci-failed", "ci-unknown", "busy", "deferred",
-    "engine-offline", "manual-engine",
+    "engine-offline", "manual-engine", "benchmark-running",
     "updated", "updated-web-failed", "rolled-back", "rollback-failed", "locked", "error",
 })
 
@@ -195,11 +200,21 @@ def wait_for_revision(expected: str, health: Callable[[], dict[str, Any] | None]
     return False
 
 
+def benchmark_running(path: Path, clock: Callable[[], float] = time.time) -> bool:
+    """R116: a local lab run keeps its hold fresh; a stale or unreadable hold never blocks."""
+    try:
+        beat = float(json.loads(path.read_text(encoding="utf-8"))["beat"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return -60 <= clock() - beat <= BENCHMARK_HOLD_STALE_SECONDS
+
+
 def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
                fetch: Callable[..., Any] = http_json, update: Callable[..., int] | None = None,
                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time,
                state_file: Path | None = None) -> dict[str, Any]:
     """Run one guarded update check and persist its decision."""
+    hold_file = (state_file or state_path()).parent.joinpath(*BENCHMARK_HOLD)
     git = git or Git(root)
     update = update or (lambda *args: run_update_script(root, *args))
     path = state_file or state_path()
@@ -214,7 +229,7 @@ def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
                  **{k: v for k, v in extra.items() if isinstance(v, (str, int, float, bool))}}
         history = [item for item in state.get("history", []) if isinstance(item, dict)]
         # Repeated "nothing to do" checks would push real events out of the log.
-        if not history or history[-1].get("result") != decision or decision not in ("up-to-date", "busy", "ci-pending", "engine-offline"):
+        if not history or history[-1].get("result") != decision or decision not in ("up-to-date", "busy", "ci-pending", "engine-offline", "benchmark-running"):
             history.append(entry)
         state["history"] = history[-HISTORY_LIMIT:]
         try:
@@ -263,6 +278,8 @@ def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
             return finish({"pending": "ci-pending", "failure": "ci-failed"}.get(ci, "ci-unknown"), target=newest[:12])
         if fallback and not git.ok("merge-base", "--is-ancestor", head, target):
             return finish("not-fast-forward")
+        if benchmark_running(hold_file, clock):
+            return finish("benchmark-running", target=target[:12])
         current = engine_health(fetch)
         # An engine that is not running cannot prove the new commit works,
         # and a failed start would wrongly blame (and roll back) the commit.
@@ -279,6 +296,8 @@ def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
             return finish("engine-offline", target=target[:12])
         if current.get("busy") is not False:
             return finish("busy")
+        if benchmark_running(hold_file, clock):   # a lab run may have started while we waited
+            return finish("benchmark-running", target=target[:12])
         flags = ["-TargetCommit", target] + ([] if publish_web else ["-SkipDeploy"])
         code = update(*flags)
         moved = git("rev-parse", "HEAD")

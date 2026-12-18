@@ -26,7 +26,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import quality_benchmark  # noqa: E402  (R55 run log and revision comparison, reused)
 from benchmark_catalog import (  # noqa: E402
-    FEATURES, KIND_LABELS, KINDS, REPLAY_HEADER, SCENARIOS, catalog_root, engine_headers, list_cases, load_case,
+    FEATURES, KIND_LABELS, KINDS, REPLAY_HEADER, SCENARIOS, catalog_root, clear_hold, write_hold, engine_headers, list_cases, load_case,
     parse_report_headers, replay_body, summarize,
 )
 
@@ -152,7 +152,8 @@ def wait_for_resources(request: Callable[..., Any], token: str, *, clock=time.mo
 
 def replay(slug: str, mode: str, request: Callable[..., Any], token: str, *, clock=time.monotonic,
            sleep=time.sleep, root: Path | None = None, keep_image: bool = True,
-           run_dir: Path | None = None, say=print, kind: str = "swap") -> dict[str, Any]:
+           run_dir: Path | None = None, say=print, kind: str = "swap",
+           beat: Callable[[], None] | None = None) -> dict[str, Any]:
     depth, timeout = MODES[mode]
     if kind not in KINDS:
         raise ValueError("unknown capture kind")
@@ -180,6 +181,8 @@ def replay(slug: str, mode: str, request: Callable[..., Any], token: str, *, clo
             return {"status": "engine-error", "seconds": round(clock() - started, 1)}
         if state.get("status") == "done":
             break
+        if beat is not None:
+            beat()
         stage = str(state.get("stage") or "")[:60]
         if stage and stage != last:
             say(f"  {round((clock() - started) / 60)} dk · {stage}")
@@ -254,7 +257,8 @@ def tr_number(value: Any, digits: int) -> str:
 STATUS_TEXT = {"done": "tamamlandı", "engine-error": "motor hatası", "timeout": "süre aşıldı",
                "rejected": "motor isteği reddetti", "result-missing": "sonuç alınamadı",
                "cancelled": "iptal edildi", "resources-unavailable": "kaynak yetersiz, atlandı",
-               "engine-unreachable": "motora ulaşılamadı", "not-captured": "katalogda yok"}
+               "engine-unreachable": "motora ulaşılamadı", "not-captured": "katalogda yok",
+               "version-changed": "motor sürümü değişti, çalışma durduruldu"}
 
 
 BOUND_TEXT = {"gpu": "GPU yoğun", "cpu": "CPU yoğun", "memory": "sistem RAM dolu",
@@ -362,6 +366,8 @@ def build_report(info: dict[str, Any], rows: list[dict[str, Any]]) -> str:
              f"- Bilgisayara kurulu motor (yerel depo): {revision_tag(versions.get('installed')) or 'okunamadı'}",
              f"- Çalışan motor (çalışma başında): {revision_tag(expected) or 'okunamadı'}",
              "- Fotoğrafı üreten motor: her senaryonun satırında ayrı yazıldı.",
+             ("- Sürüm sabitleme: çalışma boyunca otomatik güncelleme bekletildi; motor değişirse çalışma durur."
+              if expected else "- Sürüm sabitleme: motor sürümü okunamadığı için yapılamadı."),
              *(["Not: yeniden çizimde tarayıcının yaptığı baş ölçeği seçimi ve yerel çözünürlükte yerleştirme "
                 "bu raporda yoktur; yalnız motorun ürettiği en iyi aday ölçüldü."] if kind == "redraw" else []),
              "Senaryolar:"]
@@ -429,23 +435,55 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
         (run_dir / "run.json").write_text(json.dumps(info, ensure_ascii=True), encoding="utf-8")
         if info["skipped"]:
             say("Katalogda olmadığı için atlandı: " + ", ".join(SCENARIOS[s] for s in info["skipped"]))
-    finished = {row["case"] for row in load_rows(run_dir) if row.get("status") == "done"}
     kind = info.get("kind", "swap")
+    # R116: the engine revision at the run's start is pinned; the auto-updater
+    # waits while this run's hold is fresh, and a changed engine stops the run.
+    pinned = info["versions"].get("active")
+    last_beat = [0.0]
+
+    def beat() -> None:
+        now = time.time()
+        if now - last_beat[0] >= 60:
+            last_beat[0] = now
+            write_hold(root, info["run_id"], pinned)
+
+    beat()
+    try:
+        return _run_cases(args, info, run_dir, root, kind, pinned, beat, request=request, clock=clock, sleep=sleep,
+                          say=say, memory=memory, token=token)
+    finally:
+        clear_hold(root, info["run_id"])
+
+
+def _run_cases(args: argparse.Namespace, info: dict[str, Any], run_dir: Path, root: Path, kind: str,
+               pinned: Any, beat: Callable[[], None], *, request, clock, sleep, say, memory, token) -> int:
+    finished = {row["case"] for row in load_rows(run_dir) if row.get("status") == "done"}
     say(f"Çalışma {info['run_id']} · {KIND_LABELS[kind]} · {len(info['cases'])} senaryo, sırayla.")
+    if pinned:
+        say(f"Motor sürümü bu çalışma için sabitlendi: {revision_tag(pinned)}. Çalışma bitene kadar otomatik güncelleme bekler.")
+    else:
+        say("Motor sürümü okunamadı; bu çalışmada sürüm sabitlenemedi.")
     for slug in info["cases"]:
         if slug in finished:
             continue
         say(f"{SCENARIOS[slug]} başlıyor…")
-        gate, _ = wait_for_resources(request, token, clock=clock, sleep=sleep, memory=memory, say=say)
+        gate, gate_state = wait_for_resources(request, token, clock=clock, sleep=sleep, memory=memory, say=say)
         if gate != "ready":
             append_row(run_dir, {"case": slug, "status": gate, "seconds": 0})
             if gate == "engine-unreachable":
                 say("Motora ulaşılamadı; kalan senaryolar için sonra --devam ile sürdürebilirsin.")
                 break
             continue
+        now_revision = gate_state.get("quality_revision") if isinstance(gate_state, dict) else None
+        if pinned and now_revision != pinned:
+            append_row(run_dir, {"case": slug, "status": "version-changed", "seconds": 0})
+            say(f"Motor sürümü çalışma başında {revision_tag(pinned)} idi, şimdi {revision_tag(now_revision) or 'okunamadı'}. "
+                "Sonuçlar karışmasın diye çalışma durduruldu; yeni sürümü ölçmek için yeni bir çalışma başlat.")
+            break
+        beat()
         try:
             row = replay(slug, info["mode"], request, token, clock=clock, sleep=sleep, root=root,
-                         keep_image=not args.goruntu_kaydetme, run_dir=run_dir, say=say, kind=kind)
+                         keep_image=not args.goruntu_kaydetme, run_dir=run_dir, say=say, kind=kind, beat=beat)
         except KeyboardInterrupt:
             append_row(run_dir, {"case": slug, "status": "cancelled", "seconds": 0})
             say("İptal edildi. Motor o anki işi bitirene kadar meşgul kalabilir; "

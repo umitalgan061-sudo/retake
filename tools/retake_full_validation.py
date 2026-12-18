@@ -55,12 +55,14 @@ FLAGS = (
     ("beard_repair", "R122 sakal onarımı"),
     ("scene_tone", "R123 sahneye uyarlanmış ten tonu"),
     ("anatomy_first", "R124 önce anatomi seçimi"),
+    ("reference_weights", "R125 fotoğrafa göre referans ağırlıkları"),
     ("local_calibration", "Yerel kalibrasyon"),
 )
 STATUS_TR = {"ok": "TAMAM", "warn": "UYARI", "fail": "SORUN", "info": "BİLGİ", "unmeasured": "ÖLÇÜLMEDİ"}
 REVISION = re.compile(r"portrait-quality-\d{8}-r\d{1,4}")
 SHELL = re.compile(r"retake-shell-v\d{1,4}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
+FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 HASH = re.compile(r"[0-9a-f]{8}")
 STAMP = re.compile(r"\d{8}-\d{6}")
 
@@ -147,22 +149,25 @@ def versions(ctx: doctor.Context, health: dict | None) -> dict[str, Any]:
     except OSError:
         shell_match = None
     engine_rev = health.get("quality_revision") if isinstance(health, dict) else None
-    site_commit = live_shell = None
+    site_set = live_shell = None
     if not ctx.offline:
+        # The release marker holds a fingerprint of the whole publish set
+        # (every path + SHA-256), not a commit; compare it with this checkout's.
         try:
             status, _, body = ctx.opener(doctor.SITE_URL + "/retake-release.json", timeout=20,
                                          headers={"Cache-Control": "no-cache"})
             marker = doctor._json(body) if status == 200 else None
-            commit = marker.get("commit") if isinstance(marker, dict) else None
-            site_commit = commit if isinstance(commit, str) and COMMIT.fullmatch(commit) else None
+            value = marker.get("publishSet") if isinstance(marker, dict) else None
+            site_set = value if isinstance(value, str) and FINGERPRINT.fullmatch(value) else None
         except Exception:
-            site_commit = None
+            site_set = None
         try:
             status, _, body = ctx.opener(doctor.SITE_URL + "/sw.js", timeout=20, headers={"Cache-Control": "no-cache"})
             found = SHELL.search(body.decode("utf-8", "replace")) if status == 200 else None
             live_shell = found.group(0) if found else None
         except Exception:
             live_shell = None
+    local_set = publish_set(ctx.root)
     local_rev = doctor.expected_revision(ctx.root)
     result = {
         "repo_commit": head if head and COMMIT.fullmatch(head) else None,
@@ -170,7 +175,8 @@ def versions(ctx: doctor.Context, health: dict | None) -> dict[str, Any]:
         "repo_shell": shell_match.group(0) if shell_match else None,
         "github_main_commit": remote if remote and COMMIT.fullmatch(remote) else None,
         "engine_revision": engine_rev if isinstance(engine_rev, str) and REVISION.fullmatch(engine_rev) else None,
-        "site_commit": site_commit,
+        "site_publish_set": site_set[:12] if site_set else None,
+        "repo_publish_set": local_set[:12] if local_set else None,
         "site_shell": live_shell,
     }
     def same(a, b):
@@ -178,7 +184,29 @@ def versions(ctx: doctor.Context, health: dict | None) -> dict[str, Any]:
     result["repo_matches_github"] = same(result["repo_commit"], result["github_main_commit"])
     result["engine_matches_repo"] = same(result["engine_revision"], result["repo_revision"])
     result["site_shell_matches_repo"] = same(result["site_shell"], result["repo_shell"])
+    result["site_matches_repo"] = same(site_set, local_set)
     return result
+
+
+def publish_set(root: Path) -> str | None:
+    """SHA-256 fingerprint of this checkout's web publish set, or None."""
+    try:
+        import verify_live_hosting
+        marker = verify_live_hosting.publish_fingerprint(root)
+    except Exception:
+        return None
+    value = marker.get("publishSet") if isinstance(marker, dict) else None
+    return value if isinstance(value, str) and FINGERPRINT.fullmatch(value) else None
+
+
+def auto_update_state(ctx: doctor.Context) -> dict[str, Any]:
+    state = doctor._read_json(ctx.retake_dir / "auto-update.json")
+    if not isinstance(state, dict) or not state.get("enabled"):
+        return {"enabled": False}
+    result = str(state.get("last_result") or "")
+    checked = state.get("checked_at")
+    minutes = max(0, int((ctx.now - checked) // 60)) if isinstance(checked, (int, float)) and not isinstance(checked, bool) else None
+    return {"enabled": True, "result": result if re.fullmatch(r"[a-z-]{1,32}", result) else None, "minutes_ago": minutes}
 
 
 def catalog_state(root: Path) -> dict[str, Any]:
@@ -253,6 +281,7 @@ def build(ctx: doctor.Context, *, run_mode: str | None = None, scenarios: str = 
         "created": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(clock())),
         "offline": ctx.offline,
         "versions": versions(ctx, health),
+        "auto_update": auto_update_state(ctx),
         "engine": {"reachable": isinstance(health, dict),
                    "cuda": (health or {}).get("cuda") if isinstance(health, dict) else None,
                    "busy": (health or {}).get("busy") if isinstance(health, dict) else None},
@@ -300,7 +329,17 @@ def render_text(report: dict[str, Any]) -> str:
     lines += [f"  Depo:        {short(v['repo_commit'])} · {v['repo_revision'] or 'ölçülmedi'} · {v['repo_shell'] or 'ölçülmedi'}",
               f"  GitHub main: {short(v['github_main_commit'])} (depo aynı mı: {_yes(v['repo_matches_github'])})",
               f"  Motor:       {v['engine_revision'] or 'ölçülmedi'} (depoyla aynı mı: {_yes(v['engine_matches_repo'])})",
-              f"  Web sitesi:  {short(v['site_commit'])} · {v['site_shell'] or 'ölçülmedi'} (kabuk depoyla aynı mı: {_yes(v['site_shell_matches_repo'])})"]
+              f"  Web sitesi:  {v['site_shell'] or 'ölçülmedi'} (yayınlanan dosyalar depoyla aynı mı: {_yes(v['site_matches_repo'])}; kabuk aynı mı: {_yes(v['site_shell_matches_repo'])})"]
+    a = report.get("auto_update") or {}
+    if a.get("enabled"):
+        title = doctor.AUTO_UPDATE_TEXT.get(a.get("result") or "", ("info", "henüz kontrol yok"))[1]
+        ago = "ölçülmedi" if a.get("minutes_ago") is None else f"{a['minutes_ago']} dk önce"
+        lines.append(f"  Otomatik güncelleme: son kontrol {ago} · {title}")
+        if v["engine_matches_repo"] is False:
+            lines.append("  Not: Motor, main'deki yeni sürümü GitHub testleri yeşil olduktan ve motor boştayken kurar; "
+                         "main yeni değiştiyse bir sonraki kontrolde (en çok ~30 dk) güncellenir.")
+    else:
+        lines.append("  Otomatik güncelleme: kurulu değil")
     g = report["gpu"]
     lines += ["", "[GPU]", "  " + (f"{g.get('name')} · VRAM {g.get('vram_total_mib')} MiB (boş {g.get('vram_free_mib')}) · sürücü {g.get('driver')}"
                                     if g.get("status") != "unmeasured" else "ölçülmedi: " + g.get("reason", "")),

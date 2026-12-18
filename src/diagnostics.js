@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r126";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r127";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v121";
+export const WEB_SHELL_VERSION = "retake-shell-v122";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -575,6 +575,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (anatomyFirst) lines.push(anatomyFirst);
   const identityMethod = describeIdentityMethod(headers["x-retake-identity-method"]);
   if (identityMethod) lines.push(identityMethod);
+  const referenceQuality = describeReferenceQuality(headers["x-retake-reference-quality"]);
+  if (referenceQuality) lines.push(referenceQuality);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -1793,6 +1795,30 @@ export function describeAnatomyFirst(value) {
   if (switched) parts.push(switched + " kez daha az anatomi kusuru olan, kimliği yakın aday seçildi");
   if (kept) parts.push(kept + " kez kimlik puanı daha yüksek ama anatomisi bozuk aday reddedildi");
   return "Önce anatomi seçimi (deneysel): " + parts.join("; ") + ".";
+}
+
+// R125: per-target reference photo quality (sharpness, exposure, light).
+export function describeReferenceQuality(value) {
+  const text = String(value || "");
+  if (/^v1;status=unmeasured/.test(text)) return "Referans fotoğraf kalitesi: ölçülmedi.";
+  if (!/^v1;mode=(on|shadow);/.test(text)) return "";
+  const field = (name) => { const m = new RegExp("(?:^|;)" + name + "=([^;]+)").exec(text); return m ? m[1] : null; };
+  const n = Number(field("measured")) || 0;
+  const issues = [];
+  const add = (key, label) => { const v = Number(field(key)); if (v > 0) issues.push(v + " " + label); };
+  add("blurry", "bulanık");
+  add("dark", "karanlık");
+  add("bright", "aşırı aydınlık");
+  add("clipped", "pozlaması kaybolmuş");
+  add("light_far", "bu fotoğraftan çok farklı ışıkta");
+  const close = Number(field("close_sharp")) || 0;
+  const changed = Number(field("changed")) || 0;
+  const on = field("mode") === "on";
+  let line = "Referans fotoğraf kalitesi (" + n + " ölçüldü): " + (issues.length ? issues.join(", ") : "belirgin sorun yok");
+  if (close) line += "; " + close + " net ve poza yakın fotoğraf";
+  if (changed) line += on ? "; bu fotoğraf için " + changed + " referansın ağırlığı değiştirildi (deneysel)." : "; uyarlanmış ağırlıklar " + changed + " referansı değiştirirdi (yalnız rapor).";
+  else line += ".";
+  return line;
 }
 
 // R124: report-only, which identity swap model made the candidates.

@@ -76,6 +76,7 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R136: "Son oturumu bu tarayıcıda sakla" (varsayılan kapalı) ile fotoğraf ve 6 görünüm IndexedDB'de tutulur, geri yüklenir veya onayla silinir; favori ♥.
 R135: İncele penceresinde "Karşılaştır" (orijinal veya başka aday) ve "Yan yana" düzeni (aynı yakınlaştırma); pencere sonucu indirilecek güçte gösterir.
 R134: sonuçta "İncele" (1×–8× yakınlaştırma, kaydırma, önce/sonra, tam ekran, ←/→ geçmiş) ve "☆ Favori" (geçmiş dolunca atılmaz); yalnız sekme belleğinde.
 R133: öğrenilmiş Ultra sırası her beşinci işi bağımsız test olarak ayırır ve uyumu raporlar (gölge); `-KalibrasyonuSifirla` eski kaydı yedekleyerek sıfırlar.

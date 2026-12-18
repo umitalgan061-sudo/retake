@@ -25,6 +25,7 @@ Web ve iOS uygulamalarında kamera açılmaz. `getUserMedia`, WebRTC canlı vide
 - \`functions/index.js\`: NVIDIA API anahtarını Secret Manager'dan alan sunucu proxy'si.
 - \`src/core.js\`: Görsel doğrulama, landmark sınır kutusu, aspect-ratio ve dosya boyutu yardımcıları.
 - `src/studio.js`: R134 sonuç inceleme penceresinin saf hesapları (yakınlaştırma/kaydırma sınırları, geçmişte gezinme, kısayollar, favori korumalı geçmiş tahliyesi) ve R135 aday karşılaştırma seçimi ile pencere gücü kuralı.
+- `src/result-history.js`: R136 isteğe bağlı kalıcı görünüm geçmişi (IndexedDB `retake-private-result-history`, tek oturum, varsayılan kapalı, ağ isteği yok).
 - \`sw.js\`: Uygulama kabuğu ve açıkça izin verilen MediaPipe varlıkları için önbellek.
 - \`manifest.webmanifest\`: PWA adı, başlangıç URL'si, kapsam ve tema.
 - \`tests/core.test.js\`: Node.js yerleşik test koşucusuyla yardımcı fonksiyon testleri.
@@ -37,7 +38,7 @@ Görsel, ara bir Image/ImageData sarmalayıcısına çevrilmeden doğrudan \`Fac
 
 ## Yerel depolama ve gizlilik
 
-- Hedef fotoğraf IndexedDB'ye yazılmaz; sayfa oturumu sona erdiğinde bellek referansı serbest bırakılır.
+- Hedef fotoğraf varsayılan olarak IndexedDB'ye yazılmaz; sayfa oturumu sona erdiğinde bellek referansı serbest bırakılır. Yalnız kullanıcı "Son oturumu bu tarayıcıda sakla" seçeneğini açarsa (R136) fotoğraf ve en fazla 6 görünüm bu tarayıcının IndexedDB deposuna (`retake-private-result-history`) yazılır; ağa gönderilmez ve "Kaydı sil" ile kaldırılır.
 - Referans fotoğrafları `reference-faces/manifest.json` ile yerel statik dosyalardan okunur; uygulama bunları IndexedDB'ye yazmaz.
 - Onaylanan 25 referans fotoğrafı `reference-faces/**` ile Firebase Hosting'de yayımlanır. Bu URL'lere erişebilen herkes görselleri indirebilir; gizli depolama gerekiyorsa kimlik doğrulamalı özel depolama kullanılmalıdır.
 - Sayfa, varsayılan 25 referans fotoğrafı ilk açılışta bir kez indirilir ve tarayıcının Cache Storage alanında (`retake-reference-photos-v1`) kalıcı olarak saklanır; sonraki açılışlarda ve PWA'da yeniden indirilmez. Manifest her açılışta ağdan kontrol edilir (yaklaşık 1 KB); listeden çıkan fotoğraflar önbellekten silinir. **Varsayılan havuza dön** fotoğrafları yeniden indirir.

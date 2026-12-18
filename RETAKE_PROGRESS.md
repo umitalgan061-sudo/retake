@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R131 — GPU süre dağılımı ölçümü
+
+- `tools/benchmark_catalog.py`: `stage_seconds`; `summarize` artık `stages` döndürür.
+- `tools/retake_full_validation.py`: `performance_profile`, `stage_deltas`, `performance_lines`; rapor bölümleri ve 27 dakikalık iş için kullanıcı adımı.
+- Testler: `tests/test_r131_gpu_timing.py` (8). Gerçek GPU ölçümü kullanıcıda; hız iddiası yok.
+
 ## R130 — düzenleme yolları haritası
 
 - Yeni `tools/model_orchestrator.py` (`paths`, `summary`): yedi yol, her biri kullanılabilirlik, varsayılan, dışarı gönderim, ücret ve `calibrated=false` ile.

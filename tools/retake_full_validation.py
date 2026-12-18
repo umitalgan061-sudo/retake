@@ -266,6 +266,53 @@ def run_scenarios(mode: str, scenarios: str, offline: bool, root: Path) -> dict[
     return {"status": "done" if code == 0 else "partial", "exit": code, "run_id": run_id, "cases": summary}
 
 
+# R131: where the engine's time goes on this GPU, from the replayed scenarios'
+# own stage timing. Measured seconds only; nothing is estimated or extrapolated.
+STAGE_LABELS = {
+    "references": "referanslar", "identity": "kimlik geçişi", "reinforce": "pekiştirme", "appearance": "görünüm",
+    "composite": "birleştirme", "realism": "fotogerçekçilik", "measure": "ölçüm", "refine": "ince ayar",
+    "realism-final": "son fotogerçekçilik", "extra": "ek finalist", "judge": "NVIDIA jürisi",
+    "hold": "en az süre beklemesi", "analysis": "fotoğraf analizi", "generate": "aday üretimi",
+}
+STAGE_DELTA_SHARE = 0.10   # a stage change below 10 % ...
+STAGE_DELTA_SECONDS = 5.0  # ... or 5 s is measurement noise, not reported
+
+
+def performance_profile(cases: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Per scenario: total engine seconds, the three longest stages and their share."""
+    rows = []
+    for slug, case in sorted((cases or {}).items()):
+        if not isinstance(case, dict):
+            continue
+        total = case.get("engine_seconds")
+        stages = case.get("stages") if isinstance(case.get("stages"), dict) else {}
+        if not isinstance(total, (int, float)) or total <= 0 or not stages:
+            rows.append({"case": slug, "status": "unmeasured"})
+            continue
+        top = sorted(stages.items(), key=lambda item: -item[1])[:3]
+        rows.append({"case": slug, "status": "measured", "total": round(float(total), 1),
+                     "top": [{"stage": key, "seconds": round(value, 1), "share": round(100 * value / total)}
+                             for key, value in top],
+                     "unattributed": round(max(0.0, float(total) - sum(stages.values())), 1)})
+    return rows
+
+
+def stage_deltas(previous: dict[str, Any] | None, current: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Stage time changes against the previous validation run, above the noise limits."""
+    out = []
+    for slug, case in sorted((current or {}).items()):
+        prior = (previous or {}).get(slug)
+        if not isinstance(case, dict) or not isinstance(prior, dict):
+            continue
+        now, then = case.get("stages") or {}, prior.get("stages") or {}
+        for key in sorted(set(now) & set(then)):
+            a, b = then[key], now[key]
+            if not a or abs(b - a) < STAGE_DELTA_SECONDS or abs(b - a) / a < STAGE_DELTA_SHARE:
+                continue
+            out.append({"case": slug, "stage": key, "before": round(a, 1), "after": round(b, 1)})
+    return out
+
+
 def compare_runs(previous: dict[str, Any] | None, current: dict[str, Any] | None, root: Path) -> list[str]:
     if not current or not current.get("cases"):
         return []
@@ -313,6 +360,9 @@ def build(ctx: doctor.Context, *, run_mode: str | None = None, scenarios: str = 
                                    "reason": "motor yanıt vermiyor" if not report["engine"]["reachable"] else "katalog boş"}
     previous = previous_report(out_dir) if out_dir else None
     report["comparison"] = compare_runs(previous, report["benchmark"], root)
+    cases = (report["benchmark"] or {}).get("cases") if isinstance(report["benchmark"], dict) else None
+    report["performance"] = performance_profile(cases)
+    report["stage_changes"] = stage_deltas(((previous or {}).get("benchmark") or {}).get("cases"), cases)
     if previous:
         report["previous"] = {"created": previous.get("created"),
                               "engine_revision": (previous.get("versions") or {}).get("engine_revision")}
@@ -322,6 +372,9 @@ def build(ctx: doctor.Context, *, run_mode: str | None = None, scenarios: str = 
                        + ", ".join(row["label"] for row in report["catalog"]["missing"]) + ".")
     if not run_mode:
         pending.append("Gerçek GPU ölçümü için: .\\tools\\retake_full_validation.ps1 -Calistir hizli")
+    if not any(row.get("status") == "measured" for row in report["performance"]):
+        pending.append("27 dakikalık işin süre dağılımı için o fotoğrafı \"Test kataloğuna kaydet\" ile kaydet ve "
+                       ".\\tools\\retake_full_validation.ps1 -Calistir tam ile çalıştır; rapor aşama sürelerini GPU'da ölçer.")
     if any(flag["on"] is False for flag in report["flags"]):
         pending.append("Deneysel bayraklar kapalı; A/B için bir bayrağı açıp aynı senaryoları yeniden çalıştır "
                        "(ör. $env:RETAKE_ANATOMY_FIRST=\"1\" ile motoru yeniden başlat).")
@@ -330,6 +383,27 @@ def build(ctx: doctor.Context, *, run_mode: str | None = None, scenarios: str = 
 
 def _yes(value: Any) -> str:
     return "ölçülmedi" if value is None else ("evet" if value else "HAYIR")
+
+
+def performance_lines(report: dict[str, Any]) -> list[str]:
+    """R131 sections of the text report."""
+    lines: list[str] = []
+    if report.get("performance"):
+        def stage(name):
+            return STAGE_LABELS.get(name, name)
+        lines += ["", "[GPU süre dağılımı (motor ölçümü)]"]
+        for row in report["performance"]:
+            if row["status"] != "measured":
+                lines.append(f"  {row['case']}: aşama süresi ölçülmedi")
+                continue
+            parts = ", ".join(f"{stage(t['stage'])} {round(t['seconds'])} sn (%{t['share']})" for t in row["top"])
+            lines.append(f"  {row['case']}: toplam {round(row['total'])} sn; en uzun: {parts}"
+                         + (f"; aşamaya atanmayan {round(row['unattributed'])} sn" if row["unattributed"] >= 1 else ""))
+    if report.get("stage_changes"):
+        lines += ["", "[Aşama süresi değişimleri (önceki doğrulamaya göre, ölçüm)]"] + [
+            f"  {c['case']} · {STAGE_LABELS.get(c['stage'], c['stage'])}: {round(c['before'])} sn → {round(c['after'])} sn"
+            for c in report["stage_changes"]]
+    return lines
 
 
 def render_text(report: dict[str, Any]) -> str:
@@ -397,6 +471,7 @@ def render_text(report: dict[str, Any]) -> str:
                     return "ölçülmedi" if row.get(key) is None else format(row[key], fmt)
                 lines.append(f"  - {label}: kimlik {num('identity', '.4f')} · doğallık {num('naturalness', '.1f')} · "
                              f"süre {num('engine_seconds', '.0f')} sn · VRAM tepe {num('vram_peak', '.0f')} MB · RAM tepe {num('ram_peak', '.0f')} MB")
+    lines += performance_lines(report)
     if report["comparison"]:
         lines += ["", "[Önceki doğrulamayla karşılaştırma]"] + ["  " + line for line in report["comparison"]]
     problems = [d for d in report["doctor"] if d["status"] in ("fail", "warn")]

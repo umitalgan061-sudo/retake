@@ -138,3 +138,7 @@ Yalnız web (v124): yeniden çizim adaylarında R73 göz çevresi çizgi ölçü
 ### R130 — düzenleme yolları haritası
 
 `/health` `orchestration` (yalnız rapor), doğrulama aracı ve tanı satırı. Motor r131, web v127. Yönlendirme değişmedi.
+
+### R131 — GPU süre dağılımı
+
+Yalnız doğrulama aracı ve katalog özeti değişti; motor (r131) ve web (v127) aynı. GPU ölçümü kullanıcıda.

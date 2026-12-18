@@ -326,6 +326,23 @@ def _fields(value: Any) -> dict[str, str]:
     return {key: item for key, _, item in (row.partition("=") for row in rows[1:]) if key}
 
 
+STAGE_KEY = re.compile(r"[a-z][a-z-]{0,23}")
+
+
+def stage_seconds(value: Any) -> dict[str, float]:
+    """R131: engine wall-clock seconds per stage from X-Retake-Stage-Timing
+    (``v1;references=12.3;identity=300.1x5;...;total=1620.0``). ``total`` and
+    ``queue`` are not stages; malformed entries are dropped, never guessed."""
+    out: dict[str, float] = {}
+    for key, item in _fields(value).items():
+        if key in ("total", "queue", "status") or not STAGE_KEY.fullmatch(key):
+            continue
+        seconds = _number(item.partition("x")[0], 0, 10 ** 6)
+        if seconds is not None and len(out) < 24:
+            out[key] = seconds
+    return out
+
+
 def summarize(headers: dict[str, str]) -> dict[str, Any]:
     """The numbers a comparison needs, from one result's engine headers.
     Missing or malformed values stay ``None`` (reported as not measured)."""
@@ -352,6 +369,7 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "naturalness": _number(h.get("x-retake-naturalness"), 0, 100),
         "search_stop": (str(h.get("x-retake-ultra-search-stop") or "")[:40] or None),
         "engine_seconds": _number(total, 0, 10 ** 6),
+        "stages": stage_seconds(h.get("x-retake-stage-timing")),
         "vram_peak": _number(resources.get("vram_peak"), 0, 10 ** 7),
         "vram_total": _number(resources.get("vram_total"), 0, 10 ** 7),
         "gpu_util_mean": _number(resources.get("util_mean"), 0, 100),

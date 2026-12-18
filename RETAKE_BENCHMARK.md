@@ -44,3 +44,7 @@ Senaryo başına: motor revizyonu, mod (hızlı/tam), tohum ve parametreler moto
 | Tarih | Motor | Senaryo sayısı | Kaynak |
 | --- | --- | --- | --- |
 | 18 Ara 16:11 | r125 | 0 (katalog boş) | İlk doğrulama raporu: yalnız sürüm/donanım/model bütünlüğü; GPU senaryo çalıştırması yok |
+
+## R131 — aşama süreleri
+
+Doğrulama aracının senaryo tekrarı (`-Calistir hizli|tam`) her senaryo için motorun kendi aşama sürelerini saklar. Rapor: toplam süre, en uzun üç aşama ve payı, aşamaya atanmamış süre; önceki doğrulamaya göre %10 ve 5 sn'den büyük aşama değişimleri. Bu oturumda GPU ölçümü yapılmadı; 27 dakikalık işin dağılımı kullanıcının çalıştırmasıyla gelecek.

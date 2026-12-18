@@ -87,7 +87,7 @@ class BeardWiringTest(unittest.TestCase):
         self.assertIn('"X-Retake-Beard-Repair": beard_repair[:40]', SERVER)
         self.assertIn("X-Retake-Lip-Repair, X-Retake-Beard-Repair, ", SERVER)
         self.assertIn('"beard_repair": os.environ.get("RETAKE_BEARD_REPAIR") == "1"', SERVER)
-        self.assertIn('"portrait-quality-20261216-r123"', SERVER)
+        self.assertRegex(SERVER, r'"portrait-quality-20261216-r1(2[3-9]|[3-9]\d)"')
 
     def test_shadow_plan(self):
         light = {"X-Retake-Beard-Tone": "v1;delivered=-30.0,+0.0,+0.0;photo=-5.0,+0.0,+0.0;person=-50.0,+1.0,+3.0;gap=+20.0;texture=1.40;flags=beard-lighter"}

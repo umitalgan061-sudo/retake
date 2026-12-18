@@ -37,3 +37,13 @@ test("R122 beard repair explains refusals and says nothing when off", async () =
   assert.match(describeBeardRepair("applied"), /kıl benzeri/);
   assert.match(describeBeardRepair("texture-lost"), /yama/);
 });
+
+test("R123 scene tone is described only when the opt-in step ran", async () => {
+  const { describeSceneTone } = await import("../src/diagnostics.js");
+  assert.equal(describeSceneTone("v1;status=off"), "");
+  assert.equal(describeSceneTone("v1;status=not-eligible"), "");
+  assert.match(describeSceneTone("v1;mode=skip;reason=colour-near-face;status=scene-skip"), /atlandı; fotoğrafın rengine dokunulmadı/);
+  assert.match(describeSceneTone("v1;mode=full;reason=colour-cast;status=applied"), /tam eşleme seçildi ve yalnız yüz teninde uygulandı/);
+  assert.match(describeSceneTone("v1;mode=partial;reason=low-light;status=gain-insufficient"), /küçük adım seçildi; yeterli iyileşme/);
+  assert.equal(describeSceneTone("v1;mode=partial;reason=normal;status=not-attempted"), "");
+});

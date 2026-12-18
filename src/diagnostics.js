@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r123";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r124";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v118";
+export const WEB_SHELL_VERSION = "retake-shell-v119";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -203,6 +203,8 @@ export function describeStepBudget(headers) {
   if (lipRepair) lines.push(lipRepair);
   const beardRepair = describeBeardRepair(headers["x-retake-beard-repair"]);
   if (beardRepair) lines.push(beardRepair);
+  const sceneTone = describeSceneTone(headers["x-retake-scene-tone"]);
+  if (sceneTone) lines.push(sceneTone);
   const lipTone = describeLipTone(headers["x-retake-lip-tone"]);
   if (lipTone) lines.push(lipTone);
   const beardTone = describeBeardTone(headers["x-retake-beard-tone"]);
@@ -1753,6 +1755,27 @@ export function describeBeardRepair(value) {
   if (text === "flat-risk") return "Sakal onarımı (deneysel): öneri alt yüzü düzleştireceği için uygulanmadı.";
   if (["identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected"].includes(text))
     return "Sakal onarımı (deneysel): " + RUN_RESULTS[text] + ".";
+  return "";
+}
+
+// R123: the opt-in adaptive scene tone. "off" and not-attempted say nothing.
+const SCENE_TONE_REASON = {
+  "colour-near-face": "yüzün yanındaki güçlü renk (saç, giysi) ten halkasını boyadığı için",
+  "low-light": "loş ışıkta ten halkası gürültülü olduğu için",
+  "high-key": "parlak/patlamış ışıkta ten rengi okunamadığı için",
+  "colour-cast": "fotoğrafın renk tonu sahneye ait olduğu için",
+  "normal": "sahne olağan olduğu için",
+  "unmeasured": "sahne ölçülemediği için"
+};
+export function describeSceneTone(value) {
+  const match = /^v1;mode=(full|partial|skip);reason=([a-z-]+);status=([a-z-]+)/.exec(String(value || ""));
+  if (!match) return "";
+  const [, mode, reason, status] = match;
+  const why = SCENE_TONE_REASON[reason] || "sahne profili nedeniyle";
+  if (mode === "skip") return "Sahneye uyarlanmış ten tonu (deneysel): " + why + " yüz tonu adımı atlandı; fotoğrafın rengine dokunulmadı.";
+  const label = mode === "full" ? "tam eşleme" : "küçük adım";
+  if (status === "applied") return "Sahneye uyarlanmış ten tonu (deneysel): " + why + " " + label + " seçildi ve yalnız yüz teninde uygulandı.";
+  if (RUN_RESULTS[status]) return "Sahneye uyarlanmış ten tonu (deneysel): " + why + " " + label + " seçildi; " + RUN_RESULTS[status] + ".";
   return "";
 }
 

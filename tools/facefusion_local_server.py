@@ -25,7 +25,7 @@ try:
     from .self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
     from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header, gaze_restore_candidate, gaze_shift_amount, GAZE_MIN_GAIN, lip_tone_candidate, lip_tone_deviation, LIP_MIN_GAIN
     from .finishing_search import finishing_variants, select_measured_finish
-    from .photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header
+    from .photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header, scene_tone_enabled, scene_tone_settings, scene_tone_header
     from .native_texture_finish import native_texture_candidate
     from .managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
@@ -77,7 +77,7 @@ except ImportError:
     from self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
     from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header, gaze_restore_candidate, gaze_shift_amount, GAZE_MIN_GAIN, lip_tone_candidate, lip_tone_deviation, LIP_MIN_GAIN
     from finishing_search import finishing_variants, select_measured_finish
-    from photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header
+    from photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header, scene_tone_enabled, scene_tone_settings, scene_tone_header
     from native_texture_finish import native_texture_candidate
     from managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
@@ -203,7 +203,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r123"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r124"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3134,9 +3134,35 @@ def process_swap(
         tone_status = "not-attempted"
         tone_drift = "v1;status=not-attempted"
         tone_before = visual_current.get("checks", {}).get("tone")
-        if centroid and (metadata.get("qualityDepth") == "max" or finalist_pass) and tone_before is not None and tone_before < 82:
-            # R100: operator flag for the full measured drift; default partial (×0.75, ±5).
-            tone_full = os.environ.get("RETAKE_TONE_FULL_MATCH") == "1"
+        # R100: operator flag for the full measured drift; default partial (×0.75, ±5).
+        tone_full = os.environ.get("RETAKE_TONE_FULL_MATCH") == "1"
+        tone_mode_used = "full" if tone_full else "partial"
+        scene_tone_on = scene_tone_enabled()
+        scene_tone_mode = scene_tone_reason = None
+        scene_tone = scene_tone_header(scene_tone_on)
+        tone_eligible = bool(centroid and (metadata.get("qualityDepth") == "max" or finalist_pass)
+                             and tone_before is not None and tone_before < 82)
+        if scene_tone_on and tone_eligible:
+            # R123 (opt-in, RETAKE_SCENE_TONE=1): the photo's scene profile picks
+            # the face-only tone step's setting, or skips it.
+            try:
+                scene_tone_mode, scene_tone_reason, scene_factor, scene_cap = scene_tone_settings(
+                    cv2.imread(str(target_path), cv2.IMREAD_COLOR), metadata["faceBounds"],
+                    tone_mode_used == "full")
+            except Exception as error:
+                scene_tone_mode = None
+                scene_tone = scene_tone_header(True, status=f"error:{type(error).__name__}")[:60]
+            if scene_tone_mode == "skip":
+                tone_eligible = False
+                tone_status = "scene-skip"
+                tone_mode_used = "skip"
+            elif scene_tone_mode is not None:
+                tone_mode_used = scene_tone_mode
+        elif scene_tone_on:
+            scene_tone = scene_tone_header(True, status="not-eligible")
+        if tone_eligible:
+            # R123 may have changed the mode; otherwise this is the operator's setting.
+            tone_full = tone_mode_used == "full"
             tone_factor, tone_cap = (TONE_FULL_FACTOR, TONE_FULL_CAP) if tone_full else (TONE_FACTOR, TONE_CAP)
             drift_before = None
             try:
@@ -3169,6 +3195,8 @@ def process_swap(
                 tone_drift = tone_drift_header(drift_before, drift_after, tone_factor, tone_cap)
             except Exception as error:
                 tone_drift = f"v1;status=error:{type(error).__name__}"
+        if scene_tone_mode is not None:
+            scene_tone = scene_tone_header(True, scene_tone_mode, scene_tone_reason, tone_status)
 
         mouth_status = "not-attempted"
         mouth_alignment = "v1;status=unmeasured:no-landmarks"
@@ -3642,7 +3670,7 @@ def process_swap(
         try:
             scene_light = scene_light_header(
                 cv2.imread(str(target_path), cv2.IMREAD_COLOR), metadata["faceBounds"],
-                "full" if os.environ.get("RETAKE_TONE_FULL_MATCH") == "1" else "partial")
+                tone_mode_used)
         except Exception as error:
             scene_light = f"v1;status=error:{type(error).__name__}"[:60]
         # R109: report-only beard tone/texture against the person's own profile.
@@ -3676,6 +3704,7 @@ def process_swap(
             "X-Retake-Gaze-Repair": gaze_repair[:40],
             "X-Retake-Lip-Repair": lip_repair[:40],
             "X-Retake-Beard-Repair": beard_repair[:40],
+            "X-Retake-Scene-Tone": scene_tone[:80],
             "X-Retake-Lip-Tone": lip_tone[:120],
             "X-Retake-Beard-Tone": beard_tone[:160],
             "X-Retake-Skin-Tone": tone_status,
@@ -5371,7 +5400,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Scene-Tone, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-Self-Correction-Run, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -5541,6 +5570,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "lip_repair": os.environ.get("RETAKE_LIP_REPAIR") == "1",
             # R122: opt-in beard tone repair (RETAKE_BEARD_REPAIR=1), default off.
             "beard_repair": os.environ.get("RETAKE_BEARD_REPAIR") == "1",
+            "scene_tone": os.environ.get("RETAKE_SCENE_TONE") == "1",
             # R115: local FLUX redraw requests can be captured and replayed too.
             "benchmark_redraw": True,
             "benchmark_redraw_cases": [row["slug"] for row in benchmark_cases(kind="redraw")],

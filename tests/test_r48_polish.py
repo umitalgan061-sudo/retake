@@ -191,8 +191,10 @@ class FinishingGateTest(unittest.TestCase):
         self.assertNotRegex(self.source, r'qualityDepth"\) == "max" and \(realism or nim_editors')
 
     def test_tone_finish_runs_on_finalists(self):
-        self.assertIn('if centroid and (metadata.get("qualityDepth") == "max" or finalist_pass) and tone_before is not None and tone_before < 82:',
-                      self.source)
+        # R123 kept the condition and moved it into tone_eligible (scene tone may skip it).
+        self.assertIn('tone_eligible = bool(centroid and (metadata.get("qualityDepth") == "max" or finalist_pass)\n'
+                      '                             and tone_before is not None and tone_before < 82)', self.source)
+        self.assertIn("        if tone_eligible:\n", self.source)
 
     def test_grain_finish_runs_on_finalists_below_90(self):
         self.assertRegex(self.source, r'if centroid and finalist_pass and grain_before is not None:\s+if grain_before >= 90:\s+grain_status = "not-needed"')

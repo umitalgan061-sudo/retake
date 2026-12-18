@@ -324,6 +324,33 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R117 — Ultra aramayı en iyi adayı koruyarak erken bitirme
+
+**Neden:** R115 programı §4 ve §19.2: benchmark ve uzun işler adaylar kaybolmadan güvenle
+iptal edilebilmeli.
+
+**Denetim:** motorda iş iptali yoktu. Laboratuvarda Ctrl+C yalnız istemciyi durduruyor, motor
+Ultra aramayı (Derin/En yüksek'te uzun sürebilir) sonuna kadar sürdürüyordu. Web arayüzünde de
+beklemeyi kısaltmanın yolu yoktu; sekmeyi kapatmak işi durdurmuyordu.
+
+**Yapılan:**
+- Motor: `run_ultra_search(..., should_finish=...)`. Istek varsa ızgara (en az bir doğrulanmış
+  aday sonrası), iyileştirme, ek finalist döngüleri ve asgari süre beklemesi bir sonraki güvenli
+  noktada durur. En iyi doğrulanmış aday seçilir; kimlik sınırı, gerçekçilik ve teslim kontrolleri
+  değişmeden çalışır. Kontrol hata verirse istek yokmuş gibi devam edilir.
+- `POST /api/jobs/<id>/finish`: köken ve eşleştirme denetimi sonrası yalnız sıradaki veya çalışan
+  Ultra işinde işaret koyar (202). Yeniden çizim, referans portresi ve biten iş 409, bilinmeyen 404.
+- İş durumu `finish_requested` alanını, sağlık `early_finish: true` bilgisini verir. Yeni başlık
+  `X-Retake-Early-Finish` (CORS listesinde), arama durma nedeni `user-finish`.
+- Web: bekleme ekranında "Şimdi bitir" düğmesi; yalnız motor alanı bildirdiğinde görünür, motor
+  isteği kabul edince "Bitirme istendi" olur, ulaşmazsa iş kendi süresinde sürer.
+- Laboratuvar: Ctrl+C'de motora o anki aramayı bitirmesi söylenir (yalnız yüz değiştirme);
+  senaryo `cancelled` olarak kalır, `-Devam` ile sürdürülür.
+- Revizyon r118, kabuk v113.
+
+**Ölçülmedi:** gerçek GPU'da erken bitirmenin süre kazancı, kalitesi ve kullanıcı deneyimi.
+Kayıtlı adayların yeniden üretimsiz çevrimdışı ölçümü ayrı paket.
+
 ## R116 — test laboratuvarında motor sürümü sabitleme ve otomatik güncellemeyi bekletme
 
 **Neden:** R115 programı §4: benchmark başında motor sürümünü sabitle, otomatik güncelleme

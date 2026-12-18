@@ -59,7 +59,7 @@ def read_token(home: Path | None = None) -> str:
 
 def engine_request(path: str, token: str, body: bytes | None = None, content_type: str | None = None,
                    extra: dict[str, str] | None = None, timeout: float = 60) -> tuple[int, dict[str, str], bytes]:
-    if not re.fullmatch(r"/health|/api/face-swap|/api/generate|/api/jobs/[A-Za-z0-9_-]{8,128}(?:/result)?", path):
+    if not re.fullmatch(r"/health|/api/face-swap|/api/generate|/api/jobs/[A-Za-z0-9_-]{8,128}(?:/result|/finish)?", path):
         raise ValueError("invalid local endpoint")
     headers = {"Origin": ORIGIN, **(extra or {})}
     if token:
@@ -153,7 +153,8 @@ def wait_for_resources(request: Callable[..., Any], token: str, *, clock=time.mo
 def replay(slug: str, mode: str, request: Callable[..., Any], token: str, *, clock=time.monotonic,
            sleep=time.sleep, root: Path | None = None, keep_image: bool = True,
            run_dir: Path | None = None, say=print, kind: str = "swap",
-           beat: Callable[[], None] | None = None) -> dict[str, Any]:
+           beat: Callable[[], None] | None = None,
+           on_job: Callable[[str], None] | None = None) -> dict[str, Any]:
     depth, timeout = MODES[mode]
     if kind not in KINDS:
         raise ValueError("unknown capture kind")
@@ -171,6 +172,8 @@ def replay(slug: str, mode: str, request: Callable[..., Any], token: str, *, clo
     job = accepted.get("job_id", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", job):
         return {"status": "rejected", "seconds": round(clock() - started, 1)}
+    if on_job is not None:
+        on_job(job)
     path, last = "/api/jobs/" + job, None
     while True:
         if clock() - started > timeout:
@@ -455,6 +458,19 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
         clear_hold(root, info["run_id"])
 
 
+def finish_engine_job(request: Callable[..., Any], token: str, job: str | None, kind: str) -> bool:
+    """R117: after Ctrl+C, ask the engine to finish the current Ultra search with
+    its best verified candidate so the GPU is freed sooner. Redraw jobs have no
+    search to cut short. Never raises: cancelling must always end cleanly."""
+    if kind != "swap" or not job or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", job):
+        return False
+    try:
+        code, _, _ = request(f"/api/jobs/{job}/finish", token, b"{}", "application/json", None, 10)
+    except (OSError, ValueError, urllib.error.URLError, KeyboardInterrupt):
+        return False
+    return code == 202
+
+
 def _run_cases(args: argparse.Namespace, info: dict[str, Any], run_dir: Path, root: Path, kind: str,
                pinned: Any, beat: Callable[[], None], *, request, clock, sleep, say, memory, token) -> int:
     finished = {row["case"] for row in load_rows(run_dir) if row.get("status") == "done"}
@@ -481,13 +497,19 @@ def _run_cases(args: argparse.Namespace, info: dict[str, Any], run_dir: Path, ro
                 "Sonuçlar karışmasın diye çalışma durduruldu; yeni sürümü ölçmek için yeni bir çalışma başlat.")
             break
         beat()
+        current: list[str] = []
         try:
             row = replay(slug, info["mode"], request, token, clock=clock, sleep=sleep, root=root,
-                         keep_image=not args.goruntu_kaydetme, run_dir=run_dir, say=say, kind=kind, beat=beat)
+                         keep_image=not args.goruntu_kaydetme, run_dir=run_dir, say=say, kind=kind, beat=beat,
+                         on_job=current.append)
         except KeyboardInterrupt:
             append_row(run_dir, {"case": slug, "status": "cancelled", "seconds": 0})
-            say("İptal edildi. Motor o anki işi bitirene kadar meşgul kalabilir; "
-                f"kalan senaryolar için: -Devam {info['run_id']}")
+            if finish_engine_job(request, token, current[-1] if current else None, kind):
+                say("İptal edildi. Motora o anki aramayı en iyi doğrulanmış adayla hemen bitirmesi söylendi; "
+                    f"kısa sürede boşalır. Kalan senaryolar için: -Devam {info['run_id']}")
+            else:
+                say("İptal edildi. Motor o anki işi bitirene kadar meşgul kalabilir; "
+                    f"kalan senaryolar için: -Devam {info['run_id']}")
             return 130
         except (OSError, ValueError, urllib.error.URLError) as error:
             row = {"status": "engine-unreachable" if isinstance(error, (OSError, urllib.error.URLError)) else "rejected", "seconds": 0}

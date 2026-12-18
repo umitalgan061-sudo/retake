@@ -44,6 +44,14 @@ export async function readJobStatus(response) {
   if (job.status === "error") throw jobError(job.error || "FaceFusion işlemi başarısız.", job.http_status);
   return job;
 }
+// R117: a running Ultra search can be finished early; the engine keeps its best
+// verified candidate and still runs the delivery checks. Engines older than
+// R117 send no finish_requested field, so the button stays hidden there.
+export function earlyFinishState(job) {
+  if (!job || job.ultra !== true || job.generative === true || typeof job.finish_requested !== "boolean") return "hidden";
+  if (job.status !== "running" && job.status !== "queued") return "hidden";
+  return job.finish_requested ? "requested" : "available";
+}
 export async function readJobResult(response) {
   const blob = await response.blob();
   if (!blob.size || !blob.type.startsWith("image/")) throw new Error("Geçersiz sonuç görseli");

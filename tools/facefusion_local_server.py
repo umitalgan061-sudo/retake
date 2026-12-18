@@ -201,7 +201,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r117"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r118"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3742,7 +3742,7 @@ def run_ultra_search(
     facefusion_dir: Path, pixel_boost: str, enhancer_enabled: bool,
     parsed: tuple, progress, caches: dict[str, Any] | None = None,
     clock=None, sleeper=None, on_hold=None, on_finalist=None,
-    min_duration_seconds: float | None = None, on_judge=None, on_phase=None
+    min_duration_seconds: float | None = None, on_judge=None, on_phase=None, should_finish=None
 ) -> tuple[bytes, dict[str, str]]:
     """Quality-first iterations, each on the *original* photo and 25 references.
 
@@ -3754,6 +3754,22 @@ def run_ultra_search(
     """
     clock = clock or time.monotonic
     sleeper = sleeper or time.sleep
+    # R117: the user (or the benchmark lab) asked to finish now. The search
+    # stages (grid, refinement, extra finalists) stop at the next safe point;
+    # the best verified candidate is kept and the normal finishing and delivery
+    # checks still run. Never asked: identical to before.
+    finish_seen: list[str] = []
+
+    def finish_now(stage: str) -> bool:
+        try:
+            wanted = should_finish is not None and should_finish() is True
+        except Exception:
+            wanted = False
+        if wanted and not finish_seen:
+            finish_seen.append(stage)
+            print(f"[Ultra] Erken bitirme istendi ({stage}); en iyi doğrulanmış aday korunuyor, kalan arama atlanıyor.",
+                  flush=True)
+        return wanted
     minimum = ULTRA_MIN_SECONDS if min_duration_seconds is None else max(0.0, min_duration_seconds)
     started = clock()
     # Where the time goes (v26): per-phase durations for the timing header.
@@ -3965,6 +3981,9 @@ def run_ultra_search(
             input_announced = True
             phase("input-matched", 0, 0)
     for index, variation in enumerate(schedule):
+        if best_result is not None and finish_now("search"):
+            search_stop = "user-finish"
+            break
         if not should_continue_ultra(completed, clock() - started, budget_seconds=depth.search_seconds):
             search_stop = "search-budget"
             break
@@ -4086,6 +4105,9 @@ def run_ultra_search(
         refine_started = clock()
         refine_stop = "budget"
         while True:
+            if finish_now("refine"):
+                refine_stop = "user-finish"
+                break
             if clock() - refine_started >= depth.refine_seconds:
                 refine_stop = "time"
                 break
@@ -4259,6 +4281,9 @@ def run_ultra_search(
     if extra_search_reason(best_headers, depth.name, exclude=identity_noise()):
         extra_stop = "complete"
         for _ in range(depth.extra_finalists):
+            if finish_now("extra"):
+                extra_stop = "user-finish"
+                break
             visual_turn = depth.name == "max" and extra_reasons[-2:] == ["identity", "identity"]
             exhausted = extra_budget.exhausted()
             reason = extra_search_reason(best_headers, depth.name, visual_first=visual_turn,
@@ -4486,6 +4511,9 @@ def run_ultra_search(
     remaining = minimum - (clock() - started)
     hold_started = clock()
     while remaining > 0:
+        # R117: a finish request also ends the minimum-duration wait.
+        if finish_now("hold"):
+            break
         if on_hold is not None:
             on_hold(remaining)
         sleeper(min(5.0, remaining))
@@ -4537,6 +4565,7 @@ def run_ultra_search(
         "X-Retake-Ultra-Rounds": str(completed),
         "X-Retake-Ultra-Attempted": str(attempted),
         "X-Retake-Ultra-Search-Stop": search_stop,
+        "X-Retake-Early-Finish": ("v1;at=" + finish_seen[0]) if finish_seen else "off",
         "X-Retake-Ultra-Plateau-Shadow": low_identity_plateau_header(round_scores.values(), best_headers),
         "X-Retake-Ultra-Round-Trace": adaptive_trace_header(round_trace)[:1400],
         "X-Retake-Adaptive-Profile": ("on;stopped=" + ("yes" if search_stop == "adaptive-plateau" else "no"))
@@ -4941,7 +4970,8 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
                 "calibration": getattr(server, "calibration", None),
                 "step_history": getattr(server, "step_history", None)
             },
-            on_hold=hold, on_finalist=finalist, on_judge=judging, on_phase=phase
+            on_hold=hold, on_finalist=finalist, on_judge=judging, on_phase=phase,
+            should_finish=lambda: job.get("finish_requested") is True
         )
         close_stage(time.time())
         job["result"] = result
@@ -5118,7 +5148,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -5276,6 +5306,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             # R105: local test catalog (scenario names only; the photos stay on this computer).
             "benchmark_catalog": True,
             "benchmark_cases": [row["slug"] for row in benchmark_cases()],
+            # R117: a running Ultra search can be finished early with its best verified candidate.
+            "early_finish": True,
             # R115: local FLUX redraw requests can be captured and replayed too.
             "benchmark_redraw": True,
             "benchmark_redraw_cases": [row["slug"] for row in benchmark_cases(kind="redraw")],
@@ -5340,6 +5372,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
                 "generative": bool(job.get("generative")),
                 "depth": job.get("depth", ULTRA_DEFAULT_DEPTH),
                 "phase": job.get("phase", "search"),
+                "finish_requested": job.get("finish_requested") is True,
                 "minimum_remaining_seconds": (
                     max(0.0, round(ULTRA_MIN_SECONDS - (time.time() - job["created"]), 1))
                     if not job.get("direct_portrait") and job["status"] in {"running", "queued"}
@@ -5401,6 +5434,27 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             self._send_json(503, {"ok": False, "error": "Yerel FLUX çalıştırılamadı; kurulumu ve motor durumunu kontrol et."})
         finally:
             INFERENCE_LOCK.release()
+
+    def _finish_job(self, job_id: str) -> None:
+        """R117: ask a running Ultra search to stop searching and deliver its best
+        verified candidate. Only sets a flag; the job finishes on its own thread."""
+        length = self.headers.get("Content-Length")
+        if length and length.isdigit() and 0 < int(length) <= 4096:
+            self.rfile.read(int(length))
+        with JOBS_LOCK:
+            job = JOBS.get(job_id)
+            if job is None:
+                self._send_json(404, {"ok": False, "error": "İş bulunamadı veya süresi doldu."})
+                return
+            if job.get("generative") or job.get("direct_portrait"):
+                self._send_json(409, {"ok": False, "error": "Bu iş erken bitirilemez; kendi süresinde tamamlanır."})
+                return
+            if job.get("status") not in ("queued", "running"):
+                self._send_json(409, {"ok": False, "error": "İş zaten tamamlandı."})
+                return
+            job["finish_requested"] = True
+        print("Erken bitirme istendi: arama en iyi doğrulanmış adayla sonlanacak.", flush=True)
+        self._send_json(202, {"ok": True, "finish": "requested"})
 
     def _generate(self) -> None:
         """R41: start a regeneration job (same origin, host and pairing checks as face-swap)."""
@@ -5493,6 +5547,10 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/generate":
             self._generate()
+            return
+        finish = re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{8,128})/finish", self.path)
+        if finish is not None:
+            self._finish_job(finish.group(1))
             return
         if self.path != "/api/face-swap":
             self._send_json(404, {"ok": False, "error": "Uç nokta bulunamadı."})

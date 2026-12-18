@@ -115,7 +115,7 @@ import {
   saveCachedProfile
 } from "./src/profile-storage.js";
 
-import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult } from "./src/job-delivery.js";
+import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult, earlyFinishState } from "./src/job-delivery.js";
 
 const MAX_PREVIEW_EDGE = 2048;
 const MAX_REFERENCE_EDGE = 2048;
@@ -221,6 +221,7 @@ const elements = {
   waitStage: $("#waitStage"),
   waitTitle: $("#waitTitle"),
   waitTimer: $("#waitTimer"),
+  earlyFinishButton: $("#earlyFinishButton"),
   outputSymbol: $(".output-symbol"),
   outputTitle: $("#outputTitle"),
   outputStatus: $("#outputStatus"),
@@ -2640,6 +2641,10 @@ function hideWaitStage() {
   window.clearInterval(stones.timer);
   stones.timer = null;
   elements.waitStage.hidden = true;
+  if (elements.earlyFinishButton) {
+    elements.earlyFinishButton.hidden = true;
+    elements.earlyFinishButton.onclick = null;
+  }
   elements.outputStage.classList.remove("is-waiting");
   stones.wait?.setAutopilot(false);
 }
@@ -2663,8 +2668,45 @@ async function waitForEngineJob(jobId, total, readEngine = engineFetch) {
       job.total || total,
       `${Math.min(job.step + 1, job.total || total)} / ${job.total || total} · ${job.stage}` + (remaining ? ` · ${remaining}` : "") + (minimumRemaining ? ` · Ultra min. kalan ${minimumRemaining}` : "")
     );
+    showEarlyFinish(jobId, job, readEngine);
     if (job.status === "done") return;
   }
+}
+
+// R117: "Şimdi bitir" asks the engine to stop searching and deliver the best
+// verified candidate found so far. It only appears when the engine reports the
+// field, and only says "requested" once the engine accepted the request.
+function showEarlyFinish(jobId, job, readEngine) {
+  const button = elements.earlyFinishButton;
+  if (!button) return;
+  const view = earlyFinishState(job);
+  button.hidden = view === "hidden";
+  if (view === "requested") {
+    button.disabled = true;
+    button.textContent = "Bitirme istendi";
+    button.onclick = null;
+    return;
+  }
+  if (view !== "available" || button.onclick) return;
+  button.disabled = false;
+  button.textContent = "Şimdi bitir";
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const response = await readEngine("/api/jobs/" + encodeURIComponent(jobId) + "/finish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: "{}"
+      });
+      if (response.status !== 202) throw new Error("not accepted");
+      button.textContent = "Bitirme istendi";
+      button.onclick = null;
+      showToast("Arama durduruluyor; en iyi doğrulanmış aday son kontrollerden geçirilip teslim edilecek.");
+    } catch {
+      button.disabled = false;
+      showToast("Erken bitirme isteği motora ulaşmadı; işlem kendi süresinde devam ediyor.");
+    }
+  };
 }
 
 async function drawToJpeg(image, width, height) {

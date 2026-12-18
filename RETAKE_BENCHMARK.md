@@ -52,3 +52,7 @@ Doğrulama aracının senaryo tekrarı (`-Calistir hizli|tam`) her senaryo için
 ## R132 — aynı koşullarla karşılaştırma
 
 Her çalışma `run.json` içine koşullarını yazar: deneysel bayraklar, kimlik modelleri, yeniden çizim modeli, yüz iyileştirme, piksel büyütme, varsayılan derinlik, CUDA, öz düzeltme bütçesi ve yeniden çizim tohumları. Girdi, kaydedilen isteğin aynen tekrarıdır; motor sürümü çalışma boyunca sabitlenir (R116). `retake_benchmark.py karsilastir --onceki A --yeni B` ve doğrulama aracı önce koşul farklarını yazar; bayrak veya model farkı varsa sonuç farkı motora atfedilmemelidir. Kapsam: motor aşamaları; tarayıcının baş ölçeği seçimi ve tam çözünürlükte yerleştirme tekrarda yok. Bu oturumda GPU çalıştırması yapılmadı.
+
+## R133 — öğrenilmiş sıra için bağımsız test
+
+Öğrenilmiş Ultra sırası her kişinin her beşinci işini öğrenmeye katmaz; o işte ölçülen varyasyon sıralamasını öğrenilen ortalamalarla karşılaştırır. Uyum 0,50 rastgele düzeydir; en az 10 karşılaştırmada ≥ 0,60 "destekleniyor" sayılır. Doğrulama raporunun "[Kalibrasyon]" bölümü bu sayıları verir. Bu oturumda GPU verisi yok; ilk gerçek değerler kullanıcının Ultra işlerinden gelecek.

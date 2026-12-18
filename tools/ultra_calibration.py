@@ -48,6 +48,13 @@ EXPLORATION = {"fidelity": 0.06, "balanced": 0.04, "proxy": 0.04}
 MAX_BANKS = 8
 POSE_CONTEXTS = ("near", "workable", "sparse")
 MIN_CONTEXT_JOBS = 3
+# R133: every HOLDOUT_EVERY-th job of a person is kept out of learning and
+# used only to test whether the learned order predicts independent results.
+HOLDOUT_EVERY = 5
+HOLDOUT_MIN_PAIRS = 10
+HOLDOUT_SUPPORT = 0.60
+HOLDOUT_TIE = 0.005
+MAX_BACKUPS = 3
 _SELF_FIDELITY = re.compile(r"^ssim:(-?\d+(?:\.\d+)?),deltaE:(\d+(?:\.\d+)?)$")
 
 
@@ -157,6 +164,50 @@ def _counter(value):
     return value if type(value) is int and 0<=value<=1_000_000 else 0
 
 
+def _clean_holdout(value):
+    value = value if isinstance(value, dict) else {}
+    jobs, pairs, agree = (_counter(value.get(key)) for key in ("jobs", "pairs", "agree"))
+    return {"jobs": jobs, "pairs": pairs, "agree": min(agree, pairs)}
+
+
+def holdout_status(holdout: Mapping[str, Any] | None) -> dict[str, Any]:
+    """insufficient | supported | unproven; agreement 0.5 is chance level."""
+    h = _clean_holdout(holdout)
+    agreement = h["agree"] / h["pairs"] if h["pairs"] else None
+    if h["pairs"] < HOLDOUT_MIN_PAIRS:
+        status = "insufficient"
+    else:
+        status = "supported" if agreement >= HOLDOUT_SUPPORT else "unproven"
+    return {**h, "agreement": None if agreement is None else round(agreement, 3), "status": status}
+
+
+def holdout_header(holdout: Mapping[str, Any] | None) -> str:
+    s = holdout_status(holdout)
+    agreement = "none" if s["agreement"] is None else f"{s['agreement']:.3f}"
+    return f"v1;jobs={s['jobs']};pairs={s['pairs']};agreement={agreement};status={s['status']}"
+
+
+def _holdout_pairs(entry: Mapping[str, Any], rows: Sequence[tuple[int, tuple[str, float]]]) -> tuple[int, int]:
+    """Pairs of variants measured in a held-out job whose learned means exist:
+    (pairs, pairs where the learned order matches the measured order)."""
+    variants = entry.get("variants") or {}
+    pairs = agree = 0
+    for i, (va, (kind_a, qa)) in enumerate(rows):
+        for vb, (kind_b, qb) in rows[i + 1:]:
+            if kind_a != kind_b or abs(qa - qb) < HOLDOUT_TIE:
+                continue
+            sa = (variants.get(str(va)) or {}).get(kind_a)
+            sb = (variants.get(str(vb)) or {}).get(kind_a)
+            if not (_valid_stats(sa) and _valid_stats(sb) and sa["n"] > 0 and sb["n"] > 0):
+                continue
+            ma, mb = sa["sum"] / sa["n"], sb["sum"] / sb["n"]
+            if ma == mb:
+                continue
+            pairs += 1
+            agree += (ma > mb) == (qa > qb)
+    return pairs, agree
+
+
 def _clean_entry(entry):
     if not isinstance(entry,dict) or not isinstance(entry.get("variants"),dict):
         return None
@@ -185,6 +236,8 @@ def _clean_banks(banks):
         if isinstance(contexts,dict):
             bank["contexts"]={name:valid for name in POSE_CONTEXTS
                               if (valid:=_clean_entry(contexts.get(name))) is not None}
+        if "holdout" in entry:
+            bank["holdout"]=_clean_holdout(entry.get("holdout"))
         clean[key]=bank
     return clean
 
@@ -283,6 +336,17 @@ class CalibrationStore:
             entry = data["banks"].setdefault(bank, {"variants": {}, "jobs": 0, "self_tests": 0})
             if not isinstance(entry.get("variants"), dict):
                 entry["variants"] = {}
+            holdout = _clean_holdout(entry.get("holdout"))
+            if (_counter(entry.get("jobs")) + holdout["jobs"]) % HOLDOUT_EVERY == HOLDOUT_EVERY - 1:
+                # R133: an independent test job. It measures the learned order
+                # and is never added to it, so the test cannot overfit.
+                pairs, agree = _holdout_pairs(entry, rows)
+                entry["holdout"] = {"jobs": holdout["jobs"] + 1, "pairs": holdout["pairs"] + pairs,
+                                    "agree": holdout["agree"] + agree}
+                entry["updated"] = time.time()
+                self._save(data)
+                return len(rows)
+            entry["holdout"] = holdout
             _add_rows(entry,rows,self_test)
             if context in POSE_CONTEXTS:
                 scoped=entry.setdefault("contexts",{}).setdefault(context,{"variants":{},"jobs":0,"self_tests":0})
@@ -377,12 +441,29 @@ class CalibrationStore:
                 "variants": rows,
                 "contexts": {name:{"jobs":scoped["jobs"],"self_tests":scoped["self_tests"],
                     "measured_variants":len(scoped["variants"])} for name,scoped in entry.get("contexts",{}).items()},
+                "holdout": holdout_status(entry.get("holdout")),
             }
         return out
 
-    def reset(self) -> None:
+    def holdout(self, bank: str) -> dict[str, Any]:
+        """R133: the held-out test result for one person (numbers only)."""
+        return holdout_status(self._bank(bank).get("holdout") if bank else None)
+
+    def reset(self, backup: bool = True, clock=time.time) -> str:
+        """Start learning again. R133: the old file is kept as a dated backup
+        (the newest MAX_BACKUPS), never deleted outright, so a reset can be undone."""
         with self._lock:
-            try:
+            if not self.path.exists():
+                return "empty"
+            if not backup:
                 self.path.unlink()
-            except FileNotFoundError:
-                pass
+                return "deleted"
+            target = self.path.with_name(f"{self.path.stem}.{time.strftime('%Y%m%d-%H%M%S', time.localtime(clock()))}.bak")
+            os.replace(self.path, target)
+            olds = sorted(self.path.parent.glob(f"{self.path.stem}.*.bak"))
+            for old in olds[:-MAX_BACKUPS]:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+            return "backed-up"

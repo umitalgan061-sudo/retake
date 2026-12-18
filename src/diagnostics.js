@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r131";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r132";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v127";
+export const WEB_SHELL_VERSION = "retake-shell-v128";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -521,6 +521,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (correction) lines.push(correction);
   const correctionRun = describeSelfCorrectionRun(headers["x-retake-self-correction-run"]);
   if (correctionRun) lines.push(correctionRun);
+  const holdout = describeCalibrationHoldout(headers["x-retake-calibration-holdout"]);
+  if (holdout) lines.push(holdout);
   const inputIdentity = describeInputIdentity(headers["x-retake-input-identity"], headers["x-retake-similarity-before"],
     headers["x-retake-identity-photo-level"]);
   if (inputIdentity) lines.push(inputIdentity);
@@ -1767,6 +1769,20 @@ export function describeSelfCorrectionRun(value) {
   const ms = Number(fields.ms);
   const time = Number.isFinite(ms) ? ` (ek tur süresi ${(ms / 1000).toFixed(1)} sn, bütçe ${fields.budget || "?"} sn)` : "";
   return "Öz düzeltme ek turu (deneysel, bölge bazlı): " + rows.join("; ") + "." + time;
+}
+
+// R133: the learned Ultra order is tested on held-out jobs it never learned from.
+const HOLDOUT_STATUS = {
+  insufficient: "henüz yeterli bağımsız test yok",
+  supported: "bağımsız testler öğrenilen sırayı destekliyor",
+  unproven: "bağımsız testler öğrenilen sırayı desteklemiyor (rastgele düzeye yakın)"
+};
+export function describeCalibrationHoldout(value) {
+  const match = /^v1;jobs=(\d{1,7});pairs=(\d{1,7});agreement=(none|\d\.\d{3});status=(insufficient|supported|unproven)$/
+    .exec(String(value || ""));
+  if (!match) return "";
+  const agreement = match[3] === "none" ? "ölçülmedi" : Number(match[3]).toFixed(2).replace(".", ",");
+  return `Öğrenilmiş Ultra sırası: ${HOLDOUT_STATUS[match[4]]} (${match[1]} bağımsız iş, ${match[2]} karşılaştırma, uyum ${agreement}; 0,50 rastgele düzeydir). Seçim kuralları değişmedi.`;
 }
 
 // R120: the opt-in gaze repair. "off" and nothing-to-do say nothing.

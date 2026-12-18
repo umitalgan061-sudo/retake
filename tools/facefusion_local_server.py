@@ -37,7 +37,7 @@ try:
     from .head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from .portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from .nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
-    from .ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
+    from .ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context, holdout_header
     from .nvidia_judge import (
         MAX_CANDIDATES as JUDGE_MAX_CANDIDATES, build_judge, face_crop_jpeg, judge_headers,
         judge_status, judge_transport, judged_winner
@@ -93,7 +93,7 @@ except ImportError:
     from head_view import generate_head_view, angular_identity_ok, MAX_BODY as MAX_HEAD_REQUEST
     from portrait_edit import PortraitEdit, openai_available, portrait_indices, local_portrait_candidates, select_portrait_candidate
     from nim_photo_edit import configured_editors, candidate_from_editor, interior_texture_gain, editor_quality_rank, select_editor_candidate
-    from ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context
+    from ultra_calibration import CalibrationStore, bank_key, schedule_signature, pose_learning_context, holdout_header
     from nvidia_judge import (
         MAX_CANDIDATES as JUDGE_MAX_CANDIDATES, build_judge, face_crop_jpeg, judge_headers,
         judge_status, judge_transport, judged_winner
@@ -211,7 +211,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r131"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r132"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -4225,6 +4225,12 @@ def run_ultra_search(
         except Exception as error:  # learning is advisory
             schedule, schedule_mode, schedule_samples = list(ULTRA_VARIATIONS), "default", 0
             print(f"[Ultra] Öğrenilmiş sıra kullanılamadı: {error}", flush=True)
+    holdout_text = "v1;status=off"
+    if calibration is not None and bank:
+        try:  # R133: shadow report of the independent test; decisions unchanged
+            holdout_text = holdout_header(calibration.holdout(bank))
+        except Exception:
+            holdout_text = "v1;status=error"
     if schedule_mode != "default":
         print(f"[Ultra] Öğrenilmiş sıra ({schedule_mode}, {schedule_samples} ölçüm): {schedule[:6]}…", flush=True)
     # R38: steps that measured no gain in this person's recent jobs run in a
@@ -4934,6 +4940,7 @@ def run_ultra_search(
         "X-Retake-Ultra-Schedule": schedule_mode,
         "X-Retake-Ultra-Order": ",".join(str(v) for v in schedule[:8]),
         "X-Retake-Calibration-Samples": str(schedule_samples),
+        "X-Retake-Calibration-Holdout": holdout_text,
         "X-Retake-Ultra-Depth": depth.name,
         "X-Retake-Ultra-Search-Budget": str(int(depth.search_seconds)),
         "X-Retake-Ultra-Refinements": f"{refine_wins}/{refine_attempts}",
@@ -5488,7 +5495,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "Access-Control-Expose-Headers",
             "X-Retake-Identity-Median-Similarity, X-Retake-Identity-Outliers, "
             "X-Retake-Identity-Photo-Level, X-Retake-Identity-Sufficient, X-Retake-Self-Fidelity, "
-            "X-Retake-Ultra-Schedule, X-Retake-Ultra-Order, X-Retake-Calibration-Samples, "
+            "X-Retake-Ultra-Schedule, X-Retake-Ultra-Order, X-Retake-Calibration-Samples, X-Retake-Calibration-Holdout, "
             "X-Retake-Pixel-Boost, X-Retake-Face-Enhancer, X-Retake-Identity-Weighted-Votes, "
             "X-Retake-Variation, X-Retake-Similarity, X-Retake-Similarity-Before, X-Retake-Real-Face, "
             "X-Retake-Edit-Mode, X-Retake-Portrait-Edit, X-Retake-Portrait-Provider, X-Retake-Portrait-References, "
@@ -5913,6 +5920,25 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             if not started:
                 INFERENCE_LOCK.release()
 
+    def _reset_calibration(self) -> None:
+        """R133: the user starts the learned Ultra order again. The old store
+        is kept as a dated backup; never while a photo is being processed."""
+        store = getattr(self.server, "calibration", None)
+        if store is None:
+            self._send_json(200, {"ok": True, "result": "disabled"})
+            return
+        if not INFERENCE_LOCK.acquire(blocking=False):
+            self._send_json(409, {"ok": False, "error": "Retake şu anda bir fotoğrafı işliyor; kalibrasyon sıfırlanmadı."})
+            return
+        try:
+            result = store.reset()
+        except OSError as error:
+            self._send_json(500, {"ok": False, "error": f"Kalibrasyon sıfırlanamadı ({type(error).__name__})."})
+            return
+        finally:
+            INFERENCE_LOCK.release()
+        self._send_json(200, {"ok": True, "result": result})
+
     def do_POST(self) -> None:
         if not self._host_allowed() or not self._origin_allowed(required=True):
             self._send_json(403, {"ok": False, "error": "Bu web kaynağından gelen isteğe izin verilmiyor."})
@@ -5932,6 +5958,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
         finish = re.fullmatch(r"/api/jobs/([A-Za-z0-9_-]{8,128})/finish", self.path)
         if finish is not None:
             self._finish_job(finish.group(1))
+            return
+        if self.path == "/api/calibration/reset":
+            self._reset_calibration()
             return
         if self.path != "/api/face-swap":
             self._send_json(404, {"ok": False, "error": "Uç nokta bulunamadı."})

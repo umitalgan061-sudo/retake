@@ -263,7 +263,8 @@ def run_scenarios(mode: str, scenarios: str, offline: bool, root: Path) -> dict[
     if run_id is None:
         return {"status": "not-run", "exit": code}
     _, summary = lab.load_side(run_id, root)
-    return {"status": "done" if code == 0 else "partial", "exit": code, "run_id": run_id, "cases": summary}
+    return {"status": "done" if code == 0 else "partial", "exit": code, "run_id": run_id, "cases": summary,
+            "conditions": lab.load_conditions(run_id, root)}
 
 
 # R131: where the engine's time goes on this GPU, from the replayed scenarios'
@@ -320,7 +321,10 @@ def compare_runs(previous: dict[str, Any] | None, current: dict[str, Any] | None
     if not prior.get("cases"):
         return ["Karşılaştırılacak önceki doğrulama çalışması yok; bu çalışma bir sonrakinin tabanı olacak."]
     import retake_benchmark as lab
-    return lab.compare(prior["cases"], current["cases"])
+    # R132: say when the two runs were not made under the same flags/models.
+    changes = catalog.condition_changes(prior.get("conditions"), current.get("conditions"))
+    head = ["Koşul farkı: " + line for line in changes] if changes else ["Koşullar aynı: bayraklar ve modeller değişmedi."]
+    return head + lab.compare(prior["cases"], current["cases"])
 
 
 # ------------------------------------------------------------------ report

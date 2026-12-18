@@ -1,6 +1,6 @@
 # Retake — bilinen sorunlar
 
-Son güncelleme: 18 Aralık 2026 (R131). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+Son güncelleme: 18 Aralık 2026 (R132). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
 
 | # | Sorun | Kaynak | Durum / plan |
 | --- | --- | --- | --- |
@@ -15,3 +15,4 @@ Son güncelleme: 18 Aralık 2026 (R131). "Kullanıcı gözlemi" satırları kull
 | 8 | Kişisel LoRA bağımsız doğrulanmadı | R52 | Deneme modunda; yeni eğitim yok, A/B kullanıcı onayıyla |
 | 9 | Canlı siteye bu oturumdan doğrudan erişim yok (vekil sunucu 403) | Ortam sınırı | Yayın iş akışının canlı bayt doğrulaması (`verified`, 158/158) kullanılır |
 | 10 | PR #153 açık | Geçmiş | Kapatma kararı kullanıcıda |
+| 12 | Uçtan uca tekrar tarayıcı aşamalarını kapsamıyor (baş ölçeği seçimi, tam çözünürlükte yerleştirme) | R132 incelemesi | Açık. Motor tekrarı kaydedilen isteği oynatır; tarayıcı aşamaları web testleriyle sınanır. Yeniden çizim raporunda yazılı |

@@ -5,8 +5,8 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R129** (`be00c03`, `retake-shell-v126`); R130 PR'ı birleşince v127 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true`, 158/158 dosya, 0 fark |
-| Kalite hattı (motor, main) | `portrait-quality-20261216-r130` (R129); R130 ile `r131` | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
+| Web (Hosting) | **Canlıda R130** (`acfd6fa`, `retake-shell-v127`); R131–R132 web değiştirmedi | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true`, 158/158 dosya, 0 fark |
+| Kalite hattı (motor, main) | `portrait-quality-20261216-r131` (R130); R131–R132 motoru değiştirmedi | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125, R128, R129) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
 | Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
@@ -142,3 +142,7 @@ Yalnız web (v124): yeniden çizim adaylarında R73 göz çevresi çizgi ölçü
 ### R131 — GPU süre dağılımı
 
 Yalnız doğrulama aracı ve katalog özeti değişti; motor (r131) ve web (v127) aynı. GPU ölçümü kullanıcıda.
+
+### R132 — çalışma koşulları
+
+Yalnız test laboratuvarı ve doğrulama aracı değişti; motor (r131) ve web (v127) aynı. Gerçek GPU karşılaştırması kullanıcının çalıştırmasıyla gelecek.

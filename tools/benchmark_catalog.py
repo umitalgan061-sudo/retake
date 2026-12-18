@@ -326,6 +326,72 @@ def _fields(value: Any) -> dict[str, str]:
     return {key: item for key, _, item in (row.partition("=") for row in rows[1:]) if key}
 
 
+# R132: the conditions a run was made under, so an old/new comparison can say
+# when it is not like for like. Keys mirror retake_full_validation.FLAGS.
+EXPERIMENTAL_FLAG_KEYS = ("persistent_realism", "self_correction_executor", "gaze_repair", "lip_repair",
+                          "beard_repair", "scene_tone", "anatomy_first", "reference_weights", "expression_lock",
+                          "self_correction_regions", "local_calibration")
+MODEL_NAME = re.compile(r"[A-Za-z0-9_./:-]{1,80}")
+
+
+def run_conditions(health: dict[str, Any] | None) -> dict[str, Any]:
+    """Flags, models and engine parameters from /health; no paths, no secrets."""
+    h = health if isinstance(health, dict) else {}
+    models = [m for m in (h.get("identity_models") or []) if isinstance(m, str) and MODEL_NAME.fullmatch(m)][:8]
+    generative = h.get("generative") if isinstance(h.get("generative"), dict) else {}
+    providers = generative.get("providers") if isinstance(generative.get("providers"), dict) else {}
+    redraw = providers.get("local") if isinstance(providers.get("local"), dict) else {}
+    redraw_model = redraw.get("model") if isinstance(redraw.get("model"), str) and MODEL_NAME.fullmatch(redraw["model"]) else None
+    boost = h.get("pixel_boost")
+    return {
+        "flags": {key: h.get(key) is True for key in EXPERIMENTAL_FLAG_KEYS if key in h},
+        "identity_models": models,
+        "redraw_model": redraw_model,
+        "face_enhancer": h.get("face_enhancer_enabled") is True,
+        "pixel_boost": boost if isinstance(boost, str) and re.fullmatch(r"\d{3,4}x\d{3,4}", boost) else None,
+        "default_depth": h.get("ultra_default_depth") if isinstance(h.get("ultra_default_depth"), str)
+        and re.fullmatch(r"[a-z]{1,12}", h["ultra_default_depth"]) else None,
+        "cuda": h.get("cuda") is True if "cuda" in h else None,
+        "self_correction_budget_s": h.get("self_correction_budget_s")
+        if isinstance(h.get("self_correction_budget_s"), (int, float)) else None,
+    }
+
+
+CONDITION_LABELS = {"identity_models": "kimlik modelleri", "redraw_model": "yeniden çizim modeli",
+                    "face_enhancer": "yüz iyileştirme", "pixel_boost": "piksel büyütme",
+                    "default_depth": "varsayılan derinlik", "cuda": "CUDA",
+                    "self_correction_budget_s": "öz düzeltme süre bütçesi (sn)",
+                    "redraw_seeds": "yeniden çizim tohumları"}
+
+
+def flags_line(conditions: dict[str, Any] | None) -> str:
+    flags = (conditions or {}).get("flags") if isinstance(conditions, dict) else None
+    if not isinstance(flags, dict) or not flags:
+        return "Deneysel bayraklar: kayıtlı değil."
+    on = sorted(key for key, value in flags.items() if value)
+    return "Deneysel bayraklar: " + ("açık: " + ", ".join(on) if on else "hepsi kapalı") + "."
+
+
+def condition_changes(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[str]:
+    """Turkish lines for every condition that differs between two runs.
+    An empty list means like for like (or both unknown: then one line says so)."""
+    if not isinstance(before, dict) or not isinstance(after, dict) or not before or not after:
+        return ["Çalışma koşulları (bayraklar, modeller) önceki çalışmada kayıtlı değil; karşılaştırma koşulları doğrulanamadı."]
+    lines = []
+    flags_a, flags_b = before.get("flags") or {}, after.get("flags") or {}
+    state = lambda flags, key: "kayıtlı değil" if key not in flags else ("açık" if flags[key] else "kapalı")
+    for key in EXPERIMENTAL_FLAG_KEYS:
+        # missing vs off is only an older engine, not a different condition
+        if bool(flags_a.get(key)) != bool(flags_b.get(key)):
+            lines.append(f"Deneysel bayrak {key}: {state(flags_a, key)} → {state(flags_b, key)}")
+    for key, label in CONDITION_LABELS.items():
+        a, b = before.get(key), after.get(key)
+        if a != b and not (a is None and b is None):
+            show = lambda v: "bilinmiyor" if v is None else (", ".join(v) if isinstance(v, list) else str(v))
+            lines.append(f"{label}: {show(a)} → {show(b)}")
+    return lines
+
+
 STAGE_KEY = re.compile(r"[a-z][a-z-]{0,23}")
 
 

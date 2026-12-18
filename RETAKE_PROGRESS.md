@@ -324,6 +324,30 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R118 — kalıcı gerçekçilik işçisi ve model yaşam döngüsü (isteğe bağlı)
+
+**Neden:** R115 programı §3: modeli bir kez yükle, oturumu yeniden kullan, VRAM bütçesi,
+sızıntı kontrolü, çökme kurtarma, süre sınırı ve süreç tabanlı geri dönüş.
+
+**Denetim:** ArcFace ölçümü zaten kalıcı bir sunucuda (v25). Difüzyon gerçekçilik işçisi ise her
+finalistte yeni süreçle açılıyor, modelleri her seferinde baştan yüklüyordu. FLUX işçisi bu
+paketin dışında bırakıldı (başka bir çalışmanın alanı).
+
+**Yapılan:**
+- `retake_realism_worker.py`: işleme gövdesi `render_request(args, cache)` oldu; tek seferlik
+  çalışma aynen sürüyor. `--serve` modu hazır satırı yazar, her JSON isteğine kimliğiyle bir rapor
+  döner, hatalı istekte kapanmaz; raporda yükleme/yeniden kullanım sayısı ve bellek bilgisi var.
+- Yeni `tools/realism_service.py`: `PersistentRealismWorker` (başlatma, istek, süre sınırı,
+  çökmede tek seferlik sürece geri dönüş, iki hatada kapanma, bellek büyümesi ve düşük boş bellekte
+  yeniden başlatma, kapatma).
+- Motor: `RETAKE_PERSISTENT_REALISM=1` olduğunda işin ilk finalistinde işçi açılır; rapor aynı
+  doğrulamadan geçer. İş sonunda ve `cleanup_after_job` içinde kapatılır. Yeni başlık
+  `X-Retake-Realism-Persistent`, sağlıkta `persistent_realism`.
+- Varsayılan kapalı; bayrak yokken davranış birebir aynı. Revizyon r119, kabuk v114.
+
+**Ölçülmedi:** gerçek GPU'da süre kazancı, ArcFace sunucusuyla birlikte VRAM, sızıntı eşiklerinin
+uygunluğu. Bayrağın açılması gerçek GPU karşılaştırmasından sonra önerilecek.
+
 ## R117 — Ultra aramayı en iyi adayı koruyarak erken bitirme
 
 **Neden:** R115 programı §4 ve §19.2: benchmark ve uzun işler adaylar kaybolmadan güvenle

@@ -76,6 +76,8 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R118: `RETAKE_PERSISTENT_REALISM=1` (varsayılan kapalı) iş boyunca tek gerçekçilik işçisi tutar
+(`--serve`, `tools/realism_service.py`); `X-Retake-Realism-Persistent`. Revizyon r119, kabuk v114.
 R117: Ultra arama "Şimdi bitir" ile (`POST /api/jobs/<id>/finish`) en iyi doğrulanmış adayla erken biter;
 `X-Retake-Early-Finish`, laboratuvarda Ctrl+C aynı isteği yollar. Revizyon r118, kabuk v113.
 R116: laboratuvar çalışması motor sürümünü sabitler (`~/.retake/benchmark/hold.json`); otomatik güncelleme

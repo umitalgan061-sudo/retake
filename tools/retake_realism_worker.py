@@ -72,20 +72,115 @@ def write_checkpoint(output_dir, outputs, renderer, load_seconds, render_seconds
     temporary.replace(checkpoint)
 
 
-def main() -> int:
+READY_PREFIX = "RETAKE_REALISM_READY="
+REPORT_PREFIX = "RETAKE_REALISM_REPORT="
+
+
+def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models-dir", required=True, type=Path)
-    parser.add_argument("--swapped", required=True, type=Path)
-    parser.add_argument("--target", required=True, type=Path)
-    parser.add_argument("--bounds", required=True)
-    parser.add_argument("--identity-file", required=True, type=Path)
-    parser.add_argument("--out-dir", required=True, type=Path)
+    parser.add_argument("--swapped", type=Path)
+    parser.add_argument("--target", type=Path)
+    parser.add_argument("--bounds")
+    parser.add_argument("--identity-file", type=Path)
+    parser.add_argument("--out-dir", type=Path)
     parser.add_argument("--landmarks", type=Path, default=None, help="478-point mesh of the face (JSON, image px)")
     parser.add_argument("--seed-base", type=int, default=7, help="first diffusion seed (another finalist uses another base)")
     parser.add_argument("--check", action="store_true", help="only load the models")
-    args = parser.parse_args()
-    use_system_certificates()
+    parser.add_argument("--serve", action="store_true",
+                        help="R118: stay alive and render one JSON request per stdin line (opt-in engine flag)")
+    args = parser.parse_args(argv)
+    if not args.check and not args.serve:
+        missing = [name for name in ("swapped", "target", "bounds", "identity_file", "out_dir") if getattr(args, name) is None]
+        if missing:
+            parser.error("eksik argüman: " + ", ".join("--" + name.replace("_", "-") for name in missing))
+    return args
 
+
+def memory_info() -> dict:
+    """R118: device memory after a request (MB), only if torch is already loaded."""
+    torch = sys.modules.get("torch")
+    try:
+        if torch is None or not torch.cuda.is_available():
+            return {}
+        free, total = torch.cuda.mem_get_info()
+        return {"allocated_mb": round(torch.cuda.memory_allocated() / 2**20),
+                "reserved_mb": round(torch.cuda.memory_reserved() / 2**20),
+                "free_mb": round(free / 2**20), "total_mb": round(total / 2**20)}
+    except Exception:
+        return {}
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    use_system_certificates()
+    if args.serve:
+        return serve(args.models_dir)
+    code, report = render_request(args)
+    print(REPORT_PREFIX + json.dumps(report), flush=True)
+    return code
+
+
+REQUEST_FIELDS = ("swapped", "target", "bounds", "identity_file", "out_dir")
+
+
+def request_args(models_dir: Path, request: dict) -> argparse.Namespace:
+    """One served request as the same arguments the one-shot run takes."""
+    if not isinstance(request, dict) or any(not isinstance(request.get(name), str) for name in REQUEST_FIELDS):
+        raise ValueError("invalid request")
+    seed = request.get("seed_base", 7)
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("invalid seed")
+    landmarks = request.get("landmarks")
+    return argparse.Namespace(
+        models_dir=models_dir, swapped=Path(request["swapped"]), target=Path(request["target"]),
+        bounds=request["bounds"], identity_file=Path(request["identity_file"]), out_dir=Path(request["out_dir"]),
+        landmarks=Path(landmarks) if isinstance(landmarks, str) else None, seed_base=seed, check=False, serve=False)
+
+
+def serve(models_dir: Path, stdin=None, stdout=None) -> int:
+    """R118: persistent mode. The diffusion model stays loaded between the
+    finalists of one job; the engine closes the worker at job end. Each request
+    gets exactly one report line carrying its id; a failing request never ends
+    the worker, but the engine may restart it (memory growth, timeout)."""
+    stdin = stdin or sys.stdin
+    stdout = stdout or sys.stdout
+    cache: dict = {}
+
+    def emit(prefix, payload):
+        stdout.write(prefix + json.dumps(payload) + "\n")
+        stdout.flush()
+    emit(READY_PREFIX, {"ok": True})
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request = json.loads(line)
+        except json.JSONDecodeError:
+            emit(REPORT_PREFIX, {"ok": False, "outputs": [], "reason": "bad-request", "id": None})
+            continue
+        request_id = request.get("id") if isinstance(request, dict) else None
+        if isinstance(request, dict) and request.get("op") == "close":
+            break
+        try:
+            code, report = render_request(request_args(models_dir, request), cache)
+        except SystemExit as error:
+            report = {"ok": False, "outputs": [], "reason": "refused", "message": str(error)[:300]}
+        except Exception as error:
+            report = {"ok": False, "outputs": [], "reason": type(error).__name__}
+        report["id"] = request_id
+        report["memory"] = memory_info()
+        emit(REPORT_PREFIX, report)
+    cache.clear()
+    gc.collect()
+    return 0
+
+
+def render_request(args: argparse.Namespace, cache: dict | None = None) -> tuple[int, dict]:
+    """One render. With ``cache`` (persistent mode) the last loaded renderer is
+    kept and reused when the next plan needs the same model; switching between
+    the generic and the personal model still loads, exactly as before."""
     started = time.time()
     paths = model_paths(args.models_dir)
     missing = [name for name, path in paths.items() if not path.exists()]
@@ -104,13 +199,26 @@ def main() -> int:
         identity = validated_identity(np.asarray(json.loads(args.identity_file.read_text(encoding="utf-8")), np.float32))
         crop = face_crop(swapped.shape[:2], bounds)
         if float(face_mask(swapped.shape[:2], changed_mask(swapped, target), bounds, crop).max()) < .5:
-            print("RETAKE_REALISM_REPORT=" + json.dumps({"ok": False, "outputs": [], "reason": "no-edit-region"}), flush=True)
-            return 1
+            return 1, {"ok": False, "outputs": [], "reason": "no-edit-region"}
     personal, personal_mode = selection(args.models_dir)
+    counts = {"loads": 0, "reused": 0}
+
     def load_renderer(folder):
-        return Renderer(str(paths["checkpoint"]), vae=str(paths["vae"]),
-                        faceid_dir=str(paths["faceid"]),
-                        personal_dir=str(folder) if folder else None)
+        key = str(folder) if folder else ""
+        if cache is not None and cache.get("key") == key and cache.get("renderer") is not None:
+            counts["reused"] += 1
+            return cache["renderer"]
+        if cache is not None and cache.get("renderer") is not None:
+            cache.clear()
+            release_gpu()
+        renderer = Renderer(str(paths["checkpoint"]), vae=str(paths["vae"]),
+                            faceid_dir=str(paths["faceid"]),
+                            personal_dir=str(folder) if folder else None)
+        counts["loads"] += 1
+        if cache is not None:
+            cache.update(key=key, renderer=renderer)
+        return renderer
+
     def release_gpu():
         gc.collect()
         import torch
@@ -118,11 +226,10 @@ def main() -> int:
             torch.cuda.empty_cache()
     if args.check:
         renderer = load_renderer(personal)
-        print("RETAKE_REALISM_REPORT=" + json.dumps({
+        return 0, {
             "ok": True, "device": renderer.device, "personal": renderer.personal,
             "personal_mode": personal_mode, "faceid_embeddings": renderer.identity
-        }), flush=True)
-        return 0
+        }
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     points = None
@@ -149,6 +256,8 @@ def main() -> int:
             renderer = load_renderer(folder)
         except Exception as error:
             failures.append({"plan": "load", "personal": bool(folder), "type": type(error).__name__})
+            if cache is not None:
+                cache.clear()
         load_seconds += time.time()-load_started
         if renderer is None:
             release_gpu()
@@ -211,11 +320,11 @@ def main() -> int:
         render_seconds += time.time()-loaded
         personal_rendered |= bool(folder) and len(outputs)>previous_count
         del renderer
-        release_gpu()
+        if cache is None:
+            release_gpu()
     if not outputs:
-        print("RETAKE_REALISM_REPORT=" + json.dumps({"ok": False, "outputs": [], "failures": failures}), flush=True)
-        return 1
-    print("RETAKE_REALISM_REPORT=" + json.dumps({
+        return 1, {"ok": False, "outputs": [], "failures": failures, **counts}
+    return 0, {
         "ok": True,
         "device": device,
         "personal": personal_rendered,
@@ -224,8 +333,8 @@ def main() -> int:
         "failures": failures,
         "load_seconds": round(load_seconds, 1),
         "render_seconds": round(render_seconds, 1),
-    }), flush=True)
-    return 0
+        **counts,
+    }
 
 
 if __name__ == "__main__":

@@ -739,3 +739,12 @@ h1 em { display: inline-block; color: var(--ink); font-family: var(--font-serif)
 .inspector-layer img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 .inspector-layer #inspectorResult { clip-path: inset(0 0 0 var(--split)); }
 .inspector-frame.is-before #inspectorResult { visibility: hidden; }
+/* R135: compare with another candidate, side by side with the same zoom. */
+.inspector-compare { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
+.inspector-compare select { padding: 5px 8px; color: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-3, #222); }
+.inspector-side { display: grid; flex: 1 1 auto; grid-template-columns: 1fr 1fr; gap: 8px; min-height: 200px; }
+.inspector-side[hidden] { display: none; }
+.inspector-pane { position: relative; margin: 0; overflow: hidden; border-radius: 8px; background: #000; touch-action: none; cursor: grab; }
+.inspector-pane.is-panning { cursor: grabbing; }
+.inspector-pane figcaption { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; font-size: .8rem; color: #fff; border-radius: 6px; background: rgba(0,0,0,.6); pointer-events: none; }
+@media (max-width: 700px) { .inspector-side { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }

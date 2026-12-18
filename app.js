@@ -21,7 +21,10 @@ import {
   getFaceCropRect,
   createFaceAlphaMask
 } from "./src/nvidia-pipeline.js";
-import { clampView, zoomAt, panBy, resetView, zoomLabel, stepIndex, inspectorAction, evictionIndex, ZOOM_STEP } from "./src/studio.js";
+import {
+  clampView, zoomAt, panBy, resetView, zoomLabel, stepIndex, inspectorAction, evictionIndex, ZOOM_STEP,
+  compareChoices, resolveCompareBase, inspectorStrength
+} from "./src/studio.js";
 import { alphaMaskFromRGBA, binaryExtentFromRGBA, compositeMaskedRGBA, compositePreblendedRGBA, inspectOutsideMaskIntegrity } from "./src/face-only.js";
 import { calculateReferenceWeight, getSimilarityTransform, weightedAverageRGBA, summarizeReferenceCoverage, describeReferenceBankCoverage } from "./src/identity-profile.js";
 import {
@@ -176,6 +179,14 @@ const elements = {
   inspectorOriginal: $("#inspectorOriginal"),
   inspectorResult: $("#inspectorResult"),
   inspectorSplit: $("#inspectorSplit"),
+  inspectorBase: $("#inspectorBase"),
+  inspectorLayout: $("#inspectorLayout"),
+  inspectorSide: $("#inspectorSide"),
+  inspectorSideBase: $("#inspectorSideBase"),
+  inspectorSideResult: $("#inspectorSideResult"),
+  inspectorSideBaseLabel: $("#inspectorSideBaseLabel"),
+  inspectorSideResultLabel: $("#inspectorSideResultLabel"),
+  inspectorNote: $("#inspectorNote"),
   inspectorPosition: $("#inspectorPosition"),
   inspectorZoom: $("#inspectorZoom"),
   inspectorPrev: $("#inspectorPrev"),
@@ -887,29 +898,79 @@ function toggleFavorite() {
   showToast(item.favorite ? "Favorilere eklendi; geçmiş dolduğunda bu görünüm silinmez (bu oturum boyunca)." : "Favorilerden çıkarıldı.");
 }
 
-const inspector = { view: resetView(), drag: null };
+const inspector = { view: resetView(), base: null, side: false };
+
+// R135: the surface the view is sized to: the overlay frame, or one pane side by side.
+function inspectorSurface() {
+  return inspector.side ? elements.inspectorSide.querySelector(".inspector-pane") : elements.inspectorFrame;
+}
 
 function inspectorFrameSize() {
-  const box = elements.inspectorFrame.getBoundingClientRect();
+  const box = inspectorSurface().getBoundingClientRect();
   return { width: box.width, height: box.height };
 }
 
 function applyInspectorView(view) {
   inspector.view = clampView(view, inspectorFrameSize());
   const { scale, x, y } = inspector.view;
-  elements.inspectorLayer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  const transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  for (const layer of elements.inspectorDialog.querySelectorAll(".inspector-layer")) layer.style.transform = transform;
   elements.inspectorZoom.textContent = zoomLabel(inspector.view);
+}
+
+function renderInspectorChoices() {
+  const select = elements.inspectorBase;
+  select.replaceChildren(...compareChoices(state.results, state.result).map(({ value, label }) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    return option;
+  }));
+  select.value = inspector.base ? String(state.results.indexOf(inspector.base)) : "original";
 }
 
 function showInspectorItem() {
   const index = state.results.indexOf(state.result);
   if (index < 0 || !state.target) return;
-  elements.inspectorOriginal.src = state.target.url;
+  inspector.base = resolveCompareBase(state.results, state.result, inspector.base);
+  const base = inspector.base;
+  const baseUrl = base ? base.url : state.target.url;
+  const baseLabel = base ? "Görünüm " + (state.results.indexOf(base) + 1) : "Orijinal";
+  const strength = inspectorStrength(state.result, base, resultStrength());
+  elements.inspectorOriginal.src = baseUrl;
+  elements.inspectorSideBase.src = baseUrl;
   elements.inspectorResult.src = state.result.url;
+  elements.inspectorSideResult.src = state.result.url;
+  // The result is shown as it will be saved: at the chosen strength over the original.
+  elements.inspectorResult.style.opacity = String(strength);
+  elements.inspectorSideResult.style.opacity = "1";
+  elements.inspectorSideBaseLabel.textContent = baseLabel;
+  elements.inspectorSideResultLabel.textContent = "Görünüm " + (index + 1);
+  elements.inspectorOriginal.alt = baseLabel;
+  elements.inspectorBefore.textContent = base ? "Görünüm " + (state.results.indexOf(base) + 1) : "Önce";
   elements.inspectorPosition.textContent = `Görünüm ${index + 1} / ${state.results.length}`;
   elements.inspectorPrev.disabled = index <= 0;
   elements.inspectorNext.disabled = index >= state.results.length - 1;
+  const notes = [];
+  if (base) notes.push("İki aday motordan geldiği gibi karşılaştırılıyor (güç %100).");
+  else if (strength < 1 && !inspector.side) notes.push(`Sonuç seçtiğin güçte (%${Math.round(strength * 100)}) gösteriliyor; indirilecek görüntü budur.`);
+  if (inspector.side && !base && strength < 1) notes.push("Yan yana düzende sonuç %100 güçte gösterilir; indirme seçtiğin gücü kullanır.");
+  elements.inspectorNote.textContent = notes.join(" ");
+  elements.inspectorNote.hidden = notes.length === 0;
+  renderInspectorChoices();
   showFavoriteState(state.result);
+}
+
+function setInspectorLayout(side) {
+  inspector.side = side === true;
+  elements.inspectorSide.hidden = !inspector.side;
+  elements.inspectorFrame.hidden = inspector.side;
+  elements.inspectorSplit.hidden = inspector.side;
+  elements.inspectorBefore.hidden = inspector.side;
+  elements.inspectorLayout.setAttribute("aria-pressed", String(inspector.side));
+  elements.inspectorLayout.textContent = inspector.side ? "Üst üste" : "Yan yana";
+  showInspectorItem();
+  applyInspectorView(inspector.view);
 }
 
 function openInspector() {
@@ -938,6 +999,7 @@ function zoomInspector(factor, point = { x: 0, y: 0 }) {
 }
 
 function toggleInspectorBefore(force) {
+  if (inspector.side) return;
   const on = typeof force === "boolean" ? force : !elements.inspectorFrame.classList.contains("is-before");
   elements.inspectorFrame.classList.toggle("is-before", on);
   elements.inspectorBefore.setAttribute("aria-pressed", String(on));
@@ -951,42 +1013,27 @@ function toggleInspectorFullscreen() {
   } else showToast("Tam ekran bu tarayıcıda desteklenmiyor; inceleme penceresi kullanılabilir.");
 }
 
-function initializeInspector() {
-  if (!elements.inspectorDialog || !elements.inspectButton) return;
-  elements.inspectButton.addEventListener("click", openInspector);
-  elements.favoriteButton.addEventListener("click", toggleFavorite);
-  elements.inspectorFavorite.addEventListener("click", toggleFavorite);
-  elements.inspectorClose.addEventListener("click", closeInspector);
-  elements.inspectorPrev.addEventListener("click", () => stepInspector(-1));
-  elements.inspectorNext.addEventListener("click", () => stepInspector(1));
-  elements.inspectorZoomIn.addEventListener("click", () => zoomInspector(ZOOM_STEP));
-  elements.inspectorZoomOut.addEventListener("click", () => zoomInspector(1 / ZOOM_STEP));
-  elements.inspectorReset.addEventListener("click", () => applyInspectorView(resetView()));
-  elements.inspectorBefore.addEventListener("click", () => toggleInspectorBefore());
-  elements.inspectorFullscreen.addEventListener("click", toggleInspectorFullscreen);
-  elements.inspectorSplit.addEventListener("input", () => {
-    elements.inspectorFrame.style.setProperty("--split", Number(elements.inspectorSplit.value) + "%");
-  });
-  const frame = elements.inspectorFrame;
+// Wheel, double click, drag and pinch on one surface; every surface shares the view.
+function bindInspectorSurface(surface) {
   const centred = (event) => {
-    const box = frame.getBoundingClientRect();
+    const box = surface.getBoundingClientRect();
     return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 };
   };
-  frame.addEventListener("wheel", (event) => {
+  surface.addEventListener("wheel", (event) => {
     event.preventDefault();
     zoomInspector(event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, centred(event));
   }, { passive: false });
-  frame.addEventListener("dblclick", (event) => {
+  surface.addEventListener("dblclick", (event) => {
     if (inspector.view.scale > 1) applyInspectorView(resetView());
     else zoomInspector(2, centred(event));
   });
   const pointers = new Map();
-  frame.addEventListener("pointerdown", (event) => {
-    frame.setPointerCapture?.(event.pointerId);
+  surface.addEventListener("pointerdown", (event) => {
+    surface.setPointerCapture?.(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    frame.classList.add("is-panning");
+    surface.classList.add("is-panning");
   });
-  frame.addEventListener("pointermove", (event) => {
+  surface.addEventListener("pointermove", (event) => {
     const last = pointers.get(event.pointerId);
     if (!last) return;
     if (pointers.size === 2) {
@@ -1003,11 +1050,37 @@ function initializeInspector() {
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-    frame.addEventListener(type, (event) => {
+    surface.addEventListener(type, (event) => {
       pointers.delete(event.pointerId);
-      if (!pointers.size) frame.classList.remove("is-panning");
+      if (!pointers.size) surface.classList.remove("is-panning");
     });
   }
+}
+
+function initializeInspector() {
+  if (!elements.inspectorDialog || !elements.inspectButton) return;
+  elements.inspectButton.addEventListener("click", openInspector);
+  elements.favoriteButton.addEventListener("click", toggleFavorite);
+  elements.inspectorFavorite.addEventListener("click", toggleFavorite);
+  elements.inspectorClose.addEventListener("click", closeInspector);
+  elements.inspectorPrev.addEventListener("click", () => stepInspector(-1));
+  elements.inspectorNext.addEventListener("click", () => stepInspector(1));
+  elements.inspectorZoomIn.addEventListener("click", () => zoomInspector(ZOOM_STEP));
+  elements.inspectorZoomOut.addEventListener("click", () => zoomInspector(1 / ZOOM_STEP));
+  elements.inspectorReset.addEventListener("click", () => applyInspectorView(resetView()));
+  elements.inspectorBefore.addEventListener("click", () => toggleInspectorBefore());
+  elements.inspectorFullscreen.addEventListener("click", toggleInspectorFullscreen);
+  elements.inspectorLayout.addEventListener("click", () => setInspectorLayout(!inspector.side));
+  elements.inspectorBase.addEventListener("change", () => {
+    const value = elements.inspectorBase.value;
+    inspector.base = value === "original" ? null : state.results[Number(value)] || null;
+    showInspectorItem();
+  });
+  elements.inspectorSplit.addEventListener("input", () => {
+    elements.inspectorFrame.style.setProperty("--split", Number(elements.inspectorSplit.value) + "%");
+  });
+  bindInspectorSurface(elements.inspectorFrame);
+  for (const pane of elements.inspectorSide.querySelectorAll(".inspector-pane")) bindInspectorSurface(pane);
   elements.inspectorDialog.addEventListener("keydown", (event) => {
     const action = inspectorAction(event);
     if (!action) return;
@@ -1020,6 +1093,7 @@ function initializeInspector() {
     else if (action === "fullscreen") toggleInspectorFullscreen();
     else if (action === "before") toggleInspectorBefore();
     else if (action === "favorite") toggleFavorite();
+    else if (action === "layout") setInspectorLayout(!inspector.side);
   });
   window.addEventListener("resize", () => {
     if (elements.inspectorDialog.open) applyInspectorView(inspector.view);

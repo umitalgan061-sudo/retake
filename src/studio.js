@@ -56,7 +56,8 @@ export function stepIndex(current, delta, length) {
 
 const KEYS = {
   ArrowLeft: "previous", ArrowRight: "next", "+": "zoom-in", "=": "zoom-in", "-": "zoom-out",
-  "0": "reset", f: "fullscreen", F: "fullscreen", b: "before", B: "before", s: "favorite", S: "favorite"
+  "0": "reset", f: "fullscreen", F: "fullscreen", b: "before", B: "before", s: "favorite", S: "favorite",
+  l: "layout", L: "layout"
 };
 
 /** Inspector shortcuts; typing in a field or holding a modifier never triggers one. */
@@ -75,4 +76,31 @@ export function evictionIndex(items, protectedItem) {
   if (ordinary >= 0) return ordinary;
   const any = list.findIndex((item) => item !== protectedItem);
   return any < 0 ? 0 : any;
+}
+
+// R135: compare the shown result with the original or with another candidate.
+
+/** Choices for "Karşılaştır": the original, then every other result of the history. */
+export function compareChoices(items, current) {
+  const list = Array.isArray(items) ? items : [];
+  const choices = [{ value: "original", label: "Orijinal" }];
+  list.forEach((item, index) => {
+    if (item && item !== current) choices.push({ value: String(index), label: `Görünüm ${index + 1}${item.favorite ? " ★" : ""}` });
+  });
+  return choices;
+}
+
+/** The chosen candidate stays the base only while it is still in the history and is not the shown one. */
+export function resolveCompareBase(items, current, base) {
+  return base && base !== current && Array.isArray(items) && items.includes(base) ? base : null;
+}
+
+/**
+ * How strongly the shown result covers the original in the inspector: the
+ * same rule as the result view and the download (a regenerated photo is
+ * always whole). Two candidates are compared as they came from the engine.
+ */
+export function inspectorStrength(item, base, strength) {
+  if (base || item?.generative === true) return 1;
+  return Math.min(1, Math.max(0, finite(strength, 1)));
 }

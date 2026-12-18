@@ -351,6 +351,10 @@
         <span id="inspectorZoom" class="inspector-zoom">%100</span>
         <button id="inspectorZoomIn" type="button" aria-label="Yakınlaştır">+</button>
         <button id="inspectorReset" type="button">Sığdır</button>
+        <label class="inspector-compare">Karşılaştır
+          <select id="inspectorBase" aria-label="Neyle karşılaştırılacak"><option value="original">Orijinal</option></select>
+        </label>
+        <button id="inspectorLayout" type="button" aria-pressed="false">Yan yana</button>
         <button id="inspectorBefore" type="button" aria-pressed="false">Önce</button>
         <button id="inspectorFavorite" type="button" aria-pressed="false">☆ Favori</button>
         <button id="inspectorFullscreen" type="button">Tam ekran</button>
@@ -363,8 +367,19 @@
         <img id="inspectorResult" alt="Seçili sonuç">
       </div>
     </div>
+    <div id="inspectorSide" class="inspector-side" hidden>
+      <figure class="inspector-pane">
+        <div class="inspector-layer"><img id="inspectorSideBase" alt="Karşılaştırılan görüntü"></div>
+        <figcaption id="inspectorSideBaseLabel">Orijinal</figcaption>
+      </figure>
+      <figure class="inspector-pane">
+        <div class="inspector-layer"><img id="inspectorSideResult" alt="Seçili sonuç"></div>
+        <figcaption id="inspectorSideResultLabel">Seçili sonuç</figcaption>
+      </figure>
+    </div>
+    <p id="inspectorNote" class="tool-hint" hidden></p>
     <input id="inspectorSplit" class="tool-range" type="range" min="0" max="100" value="0" aria-label="Önce ve sonra karşılaştırma">
-    <p class="tool-hint">Tekerlek veya +/− ile yakınlaştır, sürükleyerek kaydır. ←/→ görünümler arasında geçer, B orijinali gösterir, S favoriye ekler. Görüntü yalnız büyütülür; piksel değişmez.</p>
+    <p class="tool-hint">Tekerlek veya +/− ile yakınlaştır, sürükleyerek kaydır. ←/→ görünümler arasında geçer, B karşılaştırılanı gösterir, L yan yana düzene geçer, S favoriye ekler. Görüntü yalnız büyütülür; piksel değişmez.</p>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="./app.js"></script>

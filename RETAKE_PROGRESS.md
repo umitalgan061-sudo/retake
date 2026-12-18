@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R135 — adayları yan yana karşılaştırma
+
+- `src/studio.js`: `compareChoices`, `resolveCompareBase`, `inspectorStrength`, L kısayolu.
+- `index.html`: `#inspectorBase` seçimi, `#inspectorLayout`, `#inspectorSide` iki panel, `#inspectorNote`.
+- `app.js`: ortak görünüm tüm panellere uygulanır (`bindInspectorSurface`), pencere sonucu seçilen güçte gösterir.
+- Testler: `tests/r135-candidate-compare.test.js` (4). Motor değişmedi (r132), web v130.
+
 ## R134 — sonuç inceleme penceresi
 
 - `src/studio.js` (yeni): `clampView`, `zoomAt`, `panBy`, `resetView`, `zoomLabel`, `stepIndex`, `inspectorAction`, `evictionIndex`.

@@ -719,3 +719,23 @@ h1 em { display: inline-block; color: var(--ink); font-family: var(--font-serif)
 #useResultAsTargetButton { width: 100%; margin-top: 8px; }
 .generative-polish { display: flex; gap: 8px; align-items: center; font-size: 11px; margin: 2px 0 6px; }
 .generative-polish input { width: 16px; height: 16px; accent-color: var(--lime); }
+
+/* R134: result inspector (zoom, pan, before/after, favourites). */
+.tool-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.tool-actions .download-button { flex: 1 1 auto; }
+.history-item.is-favorite { border-color: color-mix(in srgb, var(--lime) 55%, transparent); }
+.inspector-dialog { width: min(1200px, 96vw); height: min(900px, 94vh); max-width: none; max-height: none; padding: 12px; display: none; flex-direction: column; gap: 8px; color: var(--text, #eee); border: 1px solid var(--line); border-radius: 14px; background: var(--surface, #111); }
+.inspector-dialog[open] { display: flex; }
+.inspector-dialog::backdrop { background: rgba(0,0,0,.72); }
+.inspector-dialog:fullscreen { width: 100vw; height: 100vh; border-radius: 0; }
+.inspector-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.inspector-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.inspector-actions button { min-width: 36px; padding: 6px 10px; color: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-3, #222); cursor: pointer; }
+.inspector-actions button[aria-pressed="true"] { color: var(--lime); border-color: var(--lime); }
+.inspector-zoom { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.inspector-frame { --split: 0%; position: relative; flex: 1 1 auto; min-height: 200px; overflow: hidden; border-radius: 8px; background: #000; touch-action: none; cursor: grab; }
+.inspector-frame.is-panning { cursor: grabbing; }
+.inspector-layer { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
+.inspector-layer img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.inspector-layer #inspectorResult { clip-path: inset(0 0 0 var(--split)); }
+.inspector-frame.is-before #inspectorResult { visibility: hidden; }

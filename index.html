@@ -136,6 +136,10 @@
               <input id="strengthRange" class="tool-range" type="range" min="30" max="100" value="100" aria-label="Dönüşüm gücü">
               <div class="tool-row"><span>Görünümler</span><span id="historyCount" class="tool-hint"></span></div>
               <div id="historyStrip" class="history-strip" role="group" aria-label="Oluşturulan görünümler"></div>
+              <div class="tool-actions">
+                <button id="inspectButton" class="download-button" type="button" title="Sonucu büyük görünümde yakınlaştırarak incele">İncele</button>
+                <button id="favoriteButton" class="download-button" type="button" aria-pressed="false" title="Favori görünüm, geçmiş dolduğunda silinmez (bu oturum boyunca)">☆ Favori</button>
+              </div>
               <button id="useResultAsTargetButton" class="download-button" type="button" hidden>Bu görünümü hedef fotoğraf yap</button>
             </div>
             <div class="engine-status">
@@ -335,6 +339,32 @@
       <button id="dialogCancel" class="dialog-button secondary" type="submit" value="cancel">Vazgeç</button>
       <button id="dialogConfirm" class="dialog-button primary" type="submit" value="confirm">Devam et</button>
     </form>
+  </dialog>
+  <dialog id="inspectorDialog" class="inspector-dialog" aria-labelledby="inspectorTitle">
+    <div class="inspector-bar">
+      <strong id="inspectorTitle">Sonucu incele</strong>
+      <span id="inspectorPosition" class="tool-hint"></span>
+      <div class="inspector-actions">
+        <button id="inspectorPrev" type="button" aria-label="Önceki görünüm">‹</button>
+        <button id="inspectorNext" type="button" aria-label="Sonraki görünüm">›</button>
+        <button id="inspectorZoomOut" type="button" aria-label="Uzaklaştır">−</button>
+        <span id="inspectorZoom" class="inspector-zoom">%100</span>
+        <button id="inspectorZoomIn" type="button" aria-label="Yakınlaştır">+</button>
+        <button id="inspectorReset" type="button">Sığdır</button>
+        <button id="inspectorBefore" type="button" aria-pressed="false">Önce</button>
+        <button id="inspectorFavorite" type="button" aria-pressed="false">☆ Favori</button>
+        <button id="inspectorFullscreen" type="button">Tam ekran</button>
+        <button id="inspectorClose" type="button">Kapat</button>
+      </div>
+    </div>
+    <div id="inspectorFrame" class="inspector-frame">
+      <div id="inspectorLayer" class="inspector-layer">
+        <img id="inspectorOriginal" alt="Orijinal fotoğraf">
+        <img id="inspectorResult" alt="Seçili sonuç">
+      </div>
+    </div>
+    <input id="inspectorSplit" class="tool-range" type="range" min="0" max="100" value="0" aria-label="Önce ve sonra karşılaştırma">
+    <p class="tool-hint">Tekerlek veya +/− ile yakınlaştır, sürükleyerek kaydır. ←/→ görünümler arasında geçer, B orijinali gösterir, S favoriye ekler. Görüntü yalnız büyütülür; piksel değişmez.</p>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="./app.js"></script>

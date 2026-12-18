@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R127 — gözlük kalıntısı ikinci bakışı
+
+- `src/generative.js`: `eyewearResidue` (kaldır: kalıntı olası / belirgin çizgi yok / belirsiz / ölçülemedi; koru-otomatik: yarım kalmış çerçeve), `describeEyewearResidue`, `eyewearResidueDiagnostic`.
+- `app.js`: yeniden çizim adaylarının etiketi, sonuç bildirimi ve tanı satırı; aday seçimi değişmedi.
+- `src/diagnostics.js`: `describeEyewearResidueDiagnostic`. Kabuk v124 (motor değişmedi, r128).
+- Testler: `tests/r127-eyewear-residue.test.js` (5). Gerçek fotoğraf/GPU ölçümü yok.
+
 ## R126 — saç uyumu ölçümü
 
 - Yeni `tools/hair_match.py`: saç çizgisi bandı + şakaklar; tenden göreli açıklık, renk ve yoğunluk; referans yayılımına göre karar, en az 5 referans.

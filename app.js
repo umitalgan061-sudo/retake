@@ -52,6 +52,7 @@ import {
 import {
   chooseGenerativeReferences, referenceCoverage, describeGenerativeCost, fitWithin, generativeFaceBounds, MAX_LOCAL_REFERENCES,
   MAX_GENERATIVE_REFERENCES, MIN_GENERATIVE_REFERENCES, PROVIDER_LABELS, PROVIDER_ORDER, REFERENCE_MAX_EDGE, SCENE_MAX_EDGE,
+  eyewearResidue, describeEyewearResidue, eyewearResidueDiagnostic,
   EDIT_METHODS, chooseEditRoute, describeEditRoute, normalizeAccessoryPolicy, hasAccessoryPreference, buildAccessoryInstruction, accessoryDiagnostic, planLocalRecovery, allowEarlyRecovery,
   REDRAW_HEAD_SCALE, REDRAW_SEARCH_FACTORS, chooseRedrawCandidate, redrawDeliveryOrder, historyEvictionIndex, snapshotShownResults, needsChainRestore, describeHeadScale, redrawHeadScale, redrawRunDiagnostics, AUTO_REDRAW_CANDIDATES,
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
@@ -3057,6 +3058,8 @@ async function runGenerativeEdit(options = {}) {
       nativeValue = nativeCompositeDiagnostic(plan, done);
     }
     const redrawSeconds = Math.max(0, Math.round((Date.now() - redrawStarted) / 1000));
+    // R127: second look at each candidate when eyewear removal was asked.
+    const residueOf = (candidate) => eyewearResidue(diagnostics["x-retake-redraw-eyewear-shadow"], candidate.rank, accessories);
     const scaleDiagnostics = (candidate) => ({
       "browser-redraw-head-scale": Number.isFinite(candidate.scale) ? candidate.scale.toFixed(3) : "",
       "browser-redraw-head-limits": `${REDRAW_HEAD_SCALE.min}-${REDRAW_HEAD_SCALE.max}`,
@@ -3069,6 +3072,7 @@ async function runGenerativeEdit(options = {}) {
       ...(local ? {"browser-redraw-native-output":candidate.nativeOutput || "engine-copy"} : {}),
       ...(options.recovery === true ? {"browser-redraw-recovery":"comparison-only:low-identity-plateau"} : {}),
       ...(accessoryEvidence ? { "browser-redraw-accessories": accessoryEvidence } : {}),
+      ...(residueOf(candidate) ? { "browser-redraw-eyewear-residue": eyewearResidueDiagnostic(residueOf(candidate)) } : {}),
       ...(diagnostics["x-retake-redraw-eyewear-shadow"] ? {"browser-redraw-eyewear-shadow": diagnostics["x-retake-redraw-eyewear-shadow"]} : {}),
       ...(diagnostics["x-retake-redraw-semantic"] ? {"browser-redraw-semantic": diagnostics["x-retake-redraw-semantic"]} : {}),
       ...(candidate.rank === 1 && diagnostics["x-retake-redraw-eyewear-repair"] ? {"browser-redraw-eyewear-repair": diagnostics["x-retake-redraw-eyewear-repair"]} : {}),
@@ -3077,7 +3081,7 @@ async function runGenerativeEdit(options = {}) {
       ...redrawRunDiagnostics(ranked, redrawSeconds, decision.index)
     });
     const label = (candidate, text) => (options.recovery === true ? "Deneysel karşılaştırma · " : "") + text + (Number.isFinite(candidate.scale) ? " · " + describeHeadScale(candidate.scale)
-      : decision.index === null ? " · baş ölçülemedi" : "") + (accessoryEvidence ? " · aksesuar kontrolü bekliyor" : "");
+      : decision.index === null ? " · baş ölçülemedi" : "") + ((residueText) => residueText ? " · " + residueText : accessoryEvidence ? " · aksesuar kontrolü bekliyor" : "")(describeEyewearResidue(residueOf(candidate)));
     const shownBefore = state.result;
     const saveOptions = { protect: shownBefore, select: options.recovery !== true };
     if (!deliveryOrder.length) {
@@ -3090,6 +3094,8 @@ async function runGenerativeEdit(options = {}) {
         : "Yeniden çizilen adayların hepsinde baş boyutu değişti; hiçbir aday uygulanmadı.");
     }
     const chosen = ranked[decision.index];
+    const chosenResidue = residueOf(chosen);
+    const otherClear = deliveryOrder.some(index => index !== decision.index && residueOf(ranked[index])?.status === "clear");
     const candidateScores = candidate => ({
       ...base, similarity: candidate.similarity,
       diagnostics: { ...redrawCandidateEvidence(diagnostics, candidate.rank), ...scaleDiagnostics(candidate),
@@ -3110,7 +3116,9 @@ async function runGenerativeEdit(options = {}) {
       polishMeta = scaleDiagnostics(ranked[decision.index]);
     }
     showToast(options.recovery === true ? "Karşılaştırma adayları hazır; önceki sonuç seçili."
-      : "Yeniden üretim hazır · " + (describeSimilarity(chosen.similarity, before, level) || "kimlik ölçülemedi") + " · motor adayı ölçümü" + (accessoryEvidence ? " · aksesuar tercihi otomatik doğrulanmadı." : "."));
+      : "Yeniden üretim hazır · " + (describeSimilarity(chosen.similarity, before, level) || "kimlik ölçülemedi") + " · motor adayı ölçümü" + (accessoryEvidence ? " · aksesuar tercihi otomatik doğrulanmadı." : ".") +
+        (["residue", "partial"].includes(chosenResidue?.status) ? " Seçilen adayda " + describeEyewearResidue(chosenResidue) + " (ölçüm, görsel kontrol gerekli)" +
+          (otherClear ? "; geçmişte kalıntı çizgisi ölçülmeyen bir aday var, karşılaştırabilirsin." : "; yeniden denemek yeni tohumlar dener.") : ""));
     setRuntimeStatus(accessoryEvidence ? "Aday hazır · aksesuar kontrolü bekliyor" : "Yeniden üretim tamamlandı · sonuç hazır");
   } catch (error) {
     console.error("Yeniden üretim başarısız:", error);

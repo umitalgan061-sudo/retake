@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r129";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r130";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v125";
+export const WEB_SHELL_VERSION = "retake-shell-v126";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -1743,13 +1743,28 @@ const RUN_RESULTS = {
   "gain-insufficient": "yeterli iyileşme ölçülmediği için uygulanmadı", "visual-rejected": "görsel kontrolden geçmediği için uygulanmadı",
   "detail-rejected": "ayrıntı kontrolünden geçmediği için uygulanmadı", "no-candidate": "öneri üretilemedi, görüntü değişmedi"
 };
+// R129: per-region results; a neighbour that got worse keeps the old pixels.
+const REGION_RESULTS = {
+  "side-regressed-gaze": "bakış yönünü bozacağı ölçüldüğü için uygulanmadı",
+  "side-regressed-lips": "dudak/diş tonunu bozacağı ölçüldüğü için uygulanmadı",
+  "budget-skipped": "süre bütçesi dolduğu için denenmedi"
+};
 export function describeSelfCorrectionRun(value) {
   const text = String(value || "");
   if (text === "v1;step=none") return "Öz düzeltme ek turu (deneysel): çalıştırılacak ek onarım yoktu.";
   const match = /^v1;step=(eyes|mouth);result=([a-z-]+)$/.exec(text);
-  if (!match) return "";
-  return "Öz düzeltme ek turu (deneysel): " + CORRECTION_STEPS[match[1]] + " adımı bir kez daha denendi, "
+  if (match) return "Öz düzeltme ek turu (deneysel): " + CORRECTION_STEPS[match[1]] + " adımı bir kez daha denendi, "
     + (RUN_RESULTS[match[2]] || "sonuç bilinmiyor, görüntü değişmedi") + ".";
+  if (!/^v1;(eyes|mouth)=/.test(text)) return "";
+  const fields = Object.fromEntries(text.slice(3).split(";").map((part) => {
+    const at = part.indexOf("=");
+    return at < 0 ? [part, ""] : [part.slice(0, at), part.slice(at + 1)];
+  }));
+  const rows = ["eyes", "mouth"].filter((step) => fields[step]).map((step) => CORRECTION_STEPS[step] + ": "
+    + (RUN_RESULTS[fields[step]] || REGION_RESULTS[fields[step]] || "sonuç bilinmiyor, görüntü değişmedi"));
+  const ms = Number(fields.ms);
+  const time = Number.isFinite(ms) ? ` (ek tur süresi ${(ms / 1000).toFixed(1)} sn, bütçe ${fields.budget || "?"} sn)` : "";
+  return "Öz düzeltme ek turu (deneysel, bölge bazlı): " + rows.join("; ") + "." + time;
 }
 
 // R120: the opt-in gaze repair. "off" and nothing-to-do say nothing.

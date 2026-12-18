@@ -24,7 +24,7 @@ try:
     from .identity_limits import identity_limit_header
     from .reference_quality import reference_weights_enabled, measure_paths, measure_face_luma, dynamic_weights, reference_quality_header
     from .hair_match import measure_hair_match
-    from .self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
+    from .self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header, executable_retries, regions_enabled as self_correction_regions_enabled, budget_seconds as self_correction_budget, side_regressed, regions_run_header, SIDE_CHECK
     from .fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header, gaze_restore_candidate, gaze_shift_amount, GAZE_MIN_GAIN, lip_tone_candidate, lip_tone_deviation, LIP_MIN_GAIN
     from .finishing_search import finishing_variants, select_measured_finish
     from .photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header, scene_tone_enabled, scene_tone_settings, scene_tone_header
@@ -79,7 +79,7 @@ except ImportError:
     from identity_limits import identity_limit_header
     from reference_quality import reference_weights_enabled, measure_paths, measure_face_luma, dynamic_weights, reference_quality_header
     from hair_match import measure_hair_match
-    from self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header
+    from self_correction import correction_header, executor_enabled as self_correction_enabled, executable_retry, run_header as self_correction_run_header, executable_retries, regions_enabled as self_correction_regions_enabled, budget_seconds as self_correction_budget, side_regressed, regions_run_header, SIDE_CHECK
     from fine_features import open_mouth_candidate, open_eye_candidate, eye_open_ratio, EYE_MIN_GAIN, eye_height_header, mouth_alignment_header, gaze_shift_header, lip_tone_header, gaze_restore_candidate, gaze_shift_amount, GAZE_MIN_GAIN, lip_tone_candidate, lip_tone_deviation, LIP_MIN_GAIN
     from finishing_search import finishing_variants, select_measured_finish
     from photo_naturalness import face_tone_candidate, face_tone_drift, tone_drift_header, TONE_FACTOR, TONE_CAP, TONE_FULL_FACTOR, TONE_FULL_CAP, grain_match_candidate, scene_light_header, scene_tone_enabled, scene_tone_settings, scene_tone_header
@@ -209,7 +209,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r129"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r130"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3427,15 +3427,24 @@ def process_swap(
         # newer measurement still sees but the step's own trigger missed. Only
         # the eye (R97 height trigger) and mouth (R98 alignment) steps can run;
         # same tournament, gates and identity floor. At most one pass.
+        # R129: with RETAKE_SELF_CORRECTION_REGIONS=1 one pass per region;
+        # a winner that worsens its neighbour (eyes -> gaze, mouth -> lips) is
+        # not applied; no new pass starts past the time budget.
         self_correction_run = "off"
         if centroid and metadata.get("targetLandmarks") and self_correction_enabled():
             try:
-                retry = executable_retry({
+                retry = executable_retries({
                     "X-Retake-Eye-Height": eye_height, "X-Retake-Eye-Opening": eye_status,
-                    "X-Retake-Mouth-Alignment": mouth_alignment, "X-Retake-Mouth-Preservation": mouth_status})
-                step = retry[0] if retry else None
-                result = "no-candidate"
-                if step is not None:
+                    "X-Retake-Mouth-Alignment": mouth_alignment, "X-Retake-Mouth-Preservation": mouth_status},
+                    self_correction_regions_enabled())
+                correction_budget = self_correction_budget()
+                correction_started = time.monotonic()
+                correction_results: list = []
+                for step in retry:
+                    if time.monotonic() - correction_started > correction_budget:
+                        correction_results.append((step, "budget-skipped"))
+                        continue
+                    result = "no-candidate"
                     source = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
                     baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
                     marks, width = metadata["targetLandmarks"], metadata["faceBounds"]["width"]
@@ -3455,6 +3464,19 @@ def process_swap(
                             winner, result = measured_finish(baseline, pixels, "sc-mouth",
                                                              lambda _path, strength: strength, .35)
                     if winner:
+                        # R129 cross-region guard, measured on the winning pixels.
+                        proposal = cv2.imread(str(winner[0]), cv2.IMREAD_UNCHANGED)
+                        if step == "eyes":
+                            both = ("eye_r", "eye_l")
+                            regressed = side_regressed(gaze_shift_amount(source, baseline, marks, both),
+                                                       gaze_shift_amount(source, proposal, marks, both), GAZE_MIN_GAIN)
+                        else:
+                            regressed = side_regressed(lip_tone_deviation(source, baseline, marks),
+                                                       lip_tone_deviation(source, proposal, marks), LIP_MIN_GAIN)
+                        if regressed:
+                            result = "side-regressed-" + SIDE_CHECK[step]
+                            winner = None
+                    if winner:
                         path, strength, _, value = winner
                         shutil.copyfile(path, final_output)
                         advance_visual(path)
@@ -3463,7 +3485,9 @@ def process_swap(
                         verified_probe = visible_probes.get(path)
                         finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
                         print(f"[Retake] Öz düzeltme ek turu ({step}) doğrulandı: güç {strength:.2f}", flush=True)
-                self_correction_run = self_correction_run_header(step, result)
+                    correction_results.append((step, result))
+                self_correction_run = regions_run_header(
+                    correction_results, round((time.monotonic() - correction_started) * 1000), correction_budget)
             except Exception as error:
                 self_correction_run = f"v1;status=error:{type(error).__name__}"[:60]
 
@@ -5643,6 +5667,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "persistent_realism": persistent_realism_enabled(),
             # R119: opt-in self-correction executor (RETAKE_SELF_CORRECTION=1), default off.
             "self_correction_executor": self_correction_enabled(),
+            # R129: one pass per region (opt-in) and the extra-pass time budget.
+            "self_correction_regions": self_correction_regions_enabled(),
+            "self_correction_budget_s": self_correction_budget(),
             # R120: opt-in gaze repair (RETAKE_GAZE_REPAIR=1), default off.
             "gaze_repair": os.environ.get("RETAKE_GAZE_REPAIR") == "1",
             # R121: opt-in lip/teeth tone repair (RETAKE_LIP_REPAIR=1), default off.

@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R129 — bölge bazlı öz düzeltme
+
+- `tools/self_correction.py`: `regions_enabled`, `budget_seconds`, `executable_retries`, `side_regressed`, `regions_run_header`, `SIDE_CHECK`.
+- Motor: R119 bloğu bölge döngüsüne çevrildi; her turdan önce bütçe, uygulamadan önce komşu ölçüm (bakış / dudak tonu); `/health` ayarları.
+- Web: `describeSelfCorrectionRun` yeni biçimi ve eski R119 biçimini okur.
+- Testler: `tests/test_r129_region_self_correction.py` (9) + `tests/r129-region-self-correction.test.js` (2). Gerçek GPU ölçümü yok.
+
 ## R128 — ifade kilidi ve onarımların kimlik etkisi
 
 - Motor: `restoration_identity_header`, `X-Retake-Restoration-Identity` (ağız, göz, bakış, dudak, sakal, öz düzeltme); `mouthState` ayrıştırma (geçersiz → bilinmiyor); `/health` `expression_lock`.

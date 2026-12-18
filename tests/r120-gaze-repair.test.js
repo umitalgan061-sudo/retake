@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { describeGazeRepair, describeSelfCorrectionRun, describeSelfCorrection } from "../src/diagnostics.js";
+
+test("R120 gaze repair is described only when it did something", () => {
+  assert.equal(describeGazeRepair("off"), "");
+  assert.equal(describeGazeRepair("matched"), "");
+  assert.match(describeGazeRepair("applied"), /orijinalden/);
+  assert.match(describeGazeRepair("identity-rejected"), /uygulanmadı/);
+  assert.equal(describeGazeRepair("<b>"), "");
+});
+
+test("R119 extra pass is described without inventing results", () => {
+  assert.equal(describeSelfCorrectionRun("off"), "");
+  assert.match(describeSelfCorrectionRun("v1;step=none"), /ek onarım yoktu/);
+  assert.match(describeSelfCorrectionRun("v1;step=eyes;result=applied"), /göz adımı.*uygulandı/);
+  assert.match(describeSelfCorrectionRun("v1;step=mouth;result=weird"), /bilinmiyor/);
+  assert.equal(describeSelfCorrectionRun("v1;step=tone;result=applied"), "");
+});
+
+test("R120 the shadow plan can name the gaze step", () => {
+  assert.match(describeSelfCorrection("v1;mode=shadow;defects=1;gaze-shifted=gaze:not-tried;would_retry=gaze;max_passes=1"), /bakış adımı/);
+});

@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r120";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r121";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v115";
+export const WEB_SHELL_VERSION = "retake-shell-v116";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -197,6 +197,8 @@ export function describeStepBudget(headers) {
   if (eyeHeight) lines.push(eyeHeight);
   const gazeShift = describeGazeShift(headers["x-retake-gaze-shift"]);
   if (gazeShift) lines.push(gazeShift);
+  const gazeRepair = describeGazeRepair(headers["x-retake-gaze-repair"]);
+  if (gazeRepair) lines.push(gazeRepair);
   const lipTone = describeLipTone(headers["x-retake-lip-tone"]);
   if (lipTone) lines.push(lipTone);
   const beardTone = describeBeardTone(headers["x-retake-beard-tone"]);
@@ -497,6 +499,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (identityLimit) lines.push(identityLimit);
   const correction = describeSelfCorrection(headers["x-retake-self-correction"]);
   if (correction) lines.push(correction);
+  const correctionRun = describeSelfCorrectionRun(headers["x-retake-self-correction-run"]);
+  if (correctionRun) lines.push(correctionRun);
   const inputIdentity = describeInputIdentity(headers["x-retake-input-identity"], headers["x-retake-similarity-before"],
     headers["x-retake-identity-photo-level"]);
   if (inputIdentity) lines.push(inputIdentity);
@@ -1683,7 +1687,7 @@ const CORRECTION_OUTCOMES = {
   "not-tried": "onarım adımı çalışmadı", "trigger-missed": "onarım adımı kusuru görmedi",
   "cannot-measure": "onarım adımı ölçemedi", "no-method": "henüz onarım yöntemi yok", unknown: "onarım durumu bilinmiyor"
 };
-const CORRECTION_STEPS = { eyes: "göz", mouth: "ağız", tone: "ten tonu", grain: "gren", texture: "doku" };
+const CORRECTION_STEPS = { eyes: "göz", mouth: "ağız", tone: "ten tonu", grain: "gren", texture: "doku", gaze: "bakış" };
 export function describeSelfCorrection(value) {
   const text = String(value || "");
   if (!text.startsWith("v1;mode=shadow;")) return "";
@@ -1701,6 +1705,31 @@ export function describeSelfCorrection(value) {
   const retry = ((fields.find(([key]) => key === "would_retry") || [])[1] || "").split(",").filter(name => CORRECTION_STEPS[name]);
   return "Öz düzeltme (gölge): kalan kusurlar: " + rows.join("; ") + "."
     + (retry.length ? " Plan: " + retry.map(name => CORRECTION_STEPS[name]).join(", ") + " adımı bir kez daha denenirdi; şimdilik uygulanmadı." : " Ek onarım planlanmadı.");
+}
+
+// R119: the opt-in extra pass that actually ran. "off" says nothing.
+const RUN_RESULTS = {
+  applied: "doğrulandı ve uygulandı", "identity-rejected": "kimlik tabanını korumadığı için uygulanmadı",
+  "gain-insufficient": "yeterli iyileşme ölçülmediği için uygulanmadı", "visual-rejected": "görsel kontrolden geçmediği için uygulanmadı",
+  "detail-rejected": "ayrıntı kontrolünden geçmediği için uygulanmadı", "no-candidate": "öneri üretilemedi, görüntü değişmedi"
+};
+export function describeSelfCorrectionRun(value) {
+  const text = String(value || "");
+  if (text === "v1;step=none") return "Öz düzeltme ek turu (deneysel): çalıştırılacak ek onarım yoktu.";
+  const match = /^v1;step=(eyes|mouth);result=([a-z-]+)$/.exec(text);
+  if (!match) return "";
+  return "Öz düzeltme ek turu (deneysel): " + CORRECTION_STEPS[match[1]] + " adımı bir kez daha denendi, "
+    + (RUN_RESULTS[match[2]] || "sonuç bilinmiyor, görüntü değişmedi") + ".";
+}
+
+// R120: the opt-in gaze repair. "off" and nothing-to-do say nothing.
+export function describeGazeRepair(value) {
+  const text = String(value || "");
+  if (text === "applied") return "Bakış onarımı (deneysel): fotoğrafın kendi göz içi geri verildi, bakış yönü orijinalden geldi.";
+  if (["identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected"].includes(text))
+    return "Bakış onarımı (deneysel): " + RUN_RESULTS[text] + ".";
+  if (text === "alignment-uncertain") return "Bakış onarımı (deneysel): göz hizası doğrulanamadı, dokunulmadı.";
+  return "";
 }
 
 // R114: the user's opt-in adaptive finishing. "off" says nothing.

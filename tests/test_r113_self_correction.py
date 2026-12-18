@@ -18,7 +18,7 @@ class SelfCorrectionTest(unittest.TestCase):
         headers = {**LOWERED, **SHIFTED, "X-Retake-Eye-Opening": "matched"}
         self.assertEqual(correction_header(headers),
                          "v1;mode=shadow;defects=2;eyes-lowered=eyes:trigger-missed;"
-                         "gaze-shifted=none:no-method;would_retry=eyes;max_passes=1")
+                         "gaze-shifted=gaze:not-tried;would_retry=eyes;max_passes=1")
 
     def test_rejected_or_applied_repairs_are_not_retried(self):
         for status, result in (("gain-insufficient", "tried-rejected"), ("applied", "repaired-still-flagged"),

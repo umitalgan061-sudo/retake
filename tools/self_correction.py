@@ -31,6 +31,7 @@ STEPS = {
     "mouth-opening": ("mouth", "x-retake-mouth-preservation"),
     "tone-drift": ("tone", "x-retake-skin-tone"),
     "region-tone": ("tone", "x-retake-skin-tone"),
+    "gaze-shifted": ("gaze", "x-retake-gaze-repair"),
     "region-grain": ("grain", "x-retake-grain-match"),
     "region-detail": ("texture", "x-retake-native-skin"),
 }

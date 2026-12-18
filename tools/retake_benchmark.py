@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import quality_benchmark  # noqa: E402  (R55 run log and revision comparison, reused)
 from benchmark_catalog import (  # noqa: E402
     FEATURES, KIND_LABELS, KINDS, REPLAY_HEADER, SCENARIOS, catalog_root, clear_hold, write_hold, engine_headers, list_cases, load_case,
-    parse_report_headers, replay_body, summarize,
+    parse_report_headers, replay_body, summarize, run_conditions, condition_changes, flags_line,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +37,27 @@ LIVE_SHELL = "https://retake06-ua.web.app/sw.js"
 MIN_FREE_RAM_MB = 4096
 RUN_ID = r"\d{8}-\d{6}(?:-\d)?"
 RESOURCE_WAIT_SECONDS = 15 * 60
+
+
+def conditions_now(state: dict[str, Any] | None) -> dict[str, Any]:
+    """R132: what this run was made under (flags, models, seeds), from /health."""
+    conditions = run_conditions(state)
+    try:
+        import generative_portrait
+        conditions["redraw_seeds"] = generative_portrait.redraw_seeds(generative_portrait.DEFAULT_CANDIDATES)
+    except Exception:  # noqa: BLE001 - the seed list is informative only
+        conditions["redraw_seeds"] = None
+    return conditions
+
+
+def load_conditions(value: str, root: Path) -> dict[str, Any] | None:
+    if not re.fullmatch(RUN_ID, value):
+        return None
+    try:
+        info = json.loads((root / "runs" / value / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return info.get("conditions") if isinstance(info.get("conditions"), dict) else None
 MODES = {"hizli": ("standard", 45 * 60), "tam": (None, 150 * 60)}
 # R115: which capture a run replays. A redraw replays the local FLUX request
 # unchanged (quality depth does not apply); the mode sets only the time limit.
@@ -373,6 +394,9 @@ def build_report(info: dict[str, Any], rows: list[dict[str, Any]]) -> str:
               if expected else "- Sürüm sabitleme: motor sürümü okunamadığı için yapılamadı."),
              *(["Not: yeniden çizimde tarayıcının yaptığı baş ölçeği seçimi ve yerel çözünürlükte yerleştirme "
                 "bu raporda yoktur; yalnız motorun ürettiği en iyi aday ölçüldü."] if kind == "redraw" else []),
+             "- " + flags_line(info.get("conditions")),
+             ("- Tohumlar ve parametreler: her senaryonun ham motor başlıklarında (varyasyon, parametre) ve çalışma kaydında."
+              if info.get("conditions") else "- Çalışma koşulları bu eski çalışmada kayıtlı değil."),
              "Senaryolar:"]
     for index, row in enumerate(rows, 1):
         lines += describe_row(index, row, expected)
@@ -434,7 +458,8 @@ def run(args: argparse.Namespace, *, request=engine_request, clock=time.monotoni
         active = state.get("quality_revision") if isinstance(state.get("quality_revision"), str) else None
         info = {"run_id": run_id, "mode": args.mod, "kind": kind, "cases": cases, "skipped": [s for s in wanted if s not in available],
                 "versions": {"installed": installed_revision(), "active": active,
-                             "live_shell": None if args.cevrimdisi else live_shell(shell_fetch)}}
+                             "live_shell": None if args.cevrimdisi else live_shell(shell_fetch)},
+                "conditions": conditions_now(state)}
         (run_dir / "run.json").write_text(json.dumps(info, ensure_ascii=True), encoding="utf-8")
         if info["skipped"]:
             say("Katalogda olmadığı için atlandı: " + ", ".join(SCENARIOS[s] for s in info["skipped"]))
@@ -664,6 +689,11 @@ def main(argv: list[str] | None = None) -> int:
         print("Karşılaştırılacak çalışma veya rapor dosyası okunamadı.")
         return 2
     print("Retake karşılaştırması (R105): önceki → yeni")
+    if re.fullmatch(RUN_ID, args.onceki) or re.fullmatch(RUN_ID, args.yeni):
+        changes = condition_changes(load_conditions(args.onceki, root), load_conditions(args.yeni, root))
+        print("Koşul farkları: " + ("yok, aynı bayrak ve modellerle karşılaştırıldı." if not changes else ""))
+        for line in changes:
+            print("- " + line)
     print("\n".join(compare(before, after)))
     return 0
 

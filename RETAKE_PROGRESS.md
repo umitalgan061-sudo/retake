@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R132 — uçtan uca karşılaştırmada çalışma koşulları
+
+- `tools/benchmark_catalog.py`: `run_conditions`, `condition_changes`, `flags_line`.
+- `tools/retake_benchmark.py`: `run.json` → `conditions` (tohumlar dahil); rapor bayrak satırı; `karsilastir` koşul farkları.
+- `tools/retake_full_validation.py`: `compare_runs` önce koşul farklarını yazar.
+- Testler: `tests/test_r132_run_conditions.py` (4). İptal/devam/sabitleme mevcut testlerle (R105, R116) doğrulandı. GPU çalıştırması yok.
+
 ## R131 — GPU süre dağılımı ölçümü
 
 - `tools/benchmark_catalog.py`: `stage_seconds`; `summarize` artık `stages` döndürür.

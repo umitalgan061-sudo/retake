@@ -48,3 +48,7 @@ Senaryo başına: motor revizyonu, mod (hızlı/tam), tohum ve parametreler moto
 ## R131 — aşama süreleri
 
 Doğrulama aracının senaryo tekrarı (`-Calistir hizli|tam`) her senaryo için motorun kendi aşama sürelerini saklar. Rapor: toplam süre, en uzun üç aşama ve payı, aşamaya atanmamış süre; önceki doğrulamaya göre %10 ve 5 sn'den büyük aşama değişimleri. Bu oturumda GPU ölçümü yapılmadı; 27 dakikalık işin dağılımı kullanıcının çalıştırmasıyla gelecek.
+
+## R132 — aynı koşullarla karşılaştırma
+
+Her çalışma `run.json` içine koşullarını yazar: deneysel bayraklar, kimlik modelleri, yeniden çizim modeli, yüz iyileştirme, piksel büyütme, varsayılan derinlik, CUDA, öz düzeltme bütçesi ve yeniden çizim tohumları. Girdi, kaydedilen isteğin aynen tekrarıdır; motor sürümü çalışma boyunca sabitlenir (R116). `retake_benchmark.py karsilastir --onceki A --yeni B` ve doğrulama aracı önce koşul farklarını yazar; bayrak veya model farkı varsa sonuç farkı motora atfedilmemelidir. Kapsam: motor aşamaları; tarayıcının baş ölçeği seçimi ve tam çözünürlükte yerleştirme tekrarda yok. Bu oturumda GPU çalıştırması yapılmadı.

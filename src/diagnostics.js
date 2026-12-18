@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r130";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r131";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v126";
+export const WEB_SHELL_VERSION = "retake-shell-v127";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -597,6 +597,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (restoration) lines.push(restoration);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
+  const orchestration = describeOrchestration(health && typeof health === "object" ? health.orchestration : null);
+  if (orchestration) lines.push(orchestration);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
   if (relative !== null) {
     lines.push(`${redrawIdentityScope(headers) ? "Motor adayının kimliği" : "Kimlik"} kendi fotoğraflarına göre: %${relative} (%100 = kişinin kendi fotoğraflarının ortak kimliğe tipik benzerliği; ` +
@@ -1881,6 +1883,20 @@ export function hairRedrawAdvice(value, route) {
   if (!parsed || parsed.status !== "differs") return "";
   if (!/(^|:)swap(:|$)/.test(String(route || ""))) return "";
   return "Saç girişteki fotoğraftan kaldı ve referanslarından farklı ölçüldü. Saçın da değişmesi için Baştan çiz yöntemini seçebilirsin.";
+}
+
+// R130: the engine's map of editing paths on this PC. Labels are fixed here,
+// never taken from the payload, so the report cannot carry other text.
+const ORCHESTRATION_LABELS = { swap: "yüz değiştirme", redraw: "yerel baştan çizim", realism: "gerçekçilik işçisi",
+  personal_lora: "kişisel LoRA", nim_editor: "yerel NIM", external_judge: "harici değerlendirme", paid_redraw: "ücretli API" };
+export function describeOrchestration(value) {
+  const rows = Array.isArray(value?.paths) ? value.paths : null;
+  if (!rows) return "";
+  const available = rows.filter((row) => row?.available === true && Object.hasOwn(ORCHESTRATION_LABELS, row.id));
+  if (!available.length) return "";
+  const names = available.map((row) => ORCHESTRATION_LABELS[row.id] + (row.paid ? " (yalnız açık seçimle)" : row.external ? " (yalnız onayla)" : ""));
+  const warn = value.paid_automatic === true || value.external_default === true ? " UYARI: ücretli veya dışarı gönderen bir yol varsayılan görünüyor." : "";
+  return "Bu bilgisayardaki düzenleme yolları: " + names.join(", ") + ". Hiçbiri GPU ile kalibre edilmedi." + warn;
 }
 
 // R128: identity change of each accepted restoration from the photo's own

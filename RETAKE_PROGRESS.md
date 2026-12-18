@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R130 — düzenleme yolları haritası
+
+- Yeni `tools/model_orchestrator.py` (`paths`, `summary`): yedi yol, her biri kullanılabilirlik, varsayılan, dışarı gönderim, ücret ve `calibrated=false` ile.
+- Motor `/health` → `orchestration`; doğrulama aracı `orchestration_paths` ve "[Düzenleme yolları]".
+- Web: `describeOrchestration` tanı raporunda; etiketler sabit, yanıttaki metin kullanılmaz.
+- Testler: `tests/test_r130_orchestration.py` (6) + `tests/r130-orchestration.test.js` (2). Yönlendirme değişmedi.
+
 ## R129 — bölge bazlı öz düzeltme
 
 - `tools/self_correction.py`: `regions_enabled`, `budget_seconds`, `executable_retries`, `side_regressed`, `regions_run_header`, `SIDE_CHECK`.

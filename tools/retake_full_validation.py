@@ -228,6 +228,14 @@ def experimental_flags(health: dict | None) -> list[dict[str, Any]]:
             for key, label in FLAGS if key in health]
 
 
+def orchestration_paths(health: dict | None) -> list[dict[str, Any]]:
+    """R130: the engine's own map of editing paths (labels and flags only)."""
+    block = health.get("orchestration") if isinstance(health, dict) else None
+    rows = block.get("paths") if isinstance(block, dict) else None
+    keep = ("id", "label", "available", "default", "external", "paid", "calibrated")
+    return [{k: row.get(k) for k in keep} for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
 def previous_report(out_dir: Path, current: str | None = None) -> dict[str, Any] | None:
     stamps = sorted(p.name for p in out_dir.iterdir() if p.is_dir() and STAMP.fullmatch(p.name)) if out_dir.is_dir() else []
     for stamp in reversed(stamps):
@@ -291,6 +299,7 @@ def build(ctx: doctor.Context, *, run_mode: str | None = None, scenarios: str = 
         "models": {"status": "skipped"} if skip_hash else model_integrity(models_dir),
         "catalog": catalog_state(root),
         "flags": experimental_flags(health),
+        "paths": orchestration_paths(health),
         "doctor": [asdict(check) for check in checks],
         "benchmark": None,
         "comparison": [],
@@ -361,6 +370,17 @@ def render_text(report: dict[str, Any]) -> str:
               "  Eksik: " + (", ".join(row["label"] for row in c["missing"]) or "yok")]
     if report["flags"]:
         lines += ["", "[Deneysel bayraklar]"] + [f"  {'AÇIK ' if f['on'] else 'kapalı'} {f['label']}" for f in report["flags"]]
+    if report.get("paths"):
+        def tags(p):
+            out = ["varsayılan" if p["default"] else "isteğe bağlı"]
+            if p["external"]:
+                out.append("dışarı gönderir")
+            if p["paid"]:
+                out.append("ücretli")
+            out.append("kalibre edildi" if p["calibrated"] else "GPU kalibrasyonu yok")
+            return ", ".join(out)
+        lines += ["", "[Düzenleme yolları]"] + [
+            f"  {'var ' if p['available'] else 'yok '} {p['label']} ({tags(p)})" for p in report["paths"]]
     b = report.get("benchmark")
     if b:
         lines += ["", "[Senaryo çalıştırma]"]

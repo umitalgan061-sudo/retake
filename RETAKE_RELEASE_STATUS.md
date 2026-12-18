@@ -5,8 +5,8 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R135** (`40aedf6`, `retake-shell-v130`); R136 PR'ı birleşince v131 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (193 dosya) |
-| Kalite hattı (motor, main) | `portrait-quality-20261216-r132` (R133) | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
+| Web (Hosting) | **Canlıda R136** (`43244f7`, `retake-shell-v131`); R137 PR'ı birleşince v132 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (194 dosya) |
+| Kalite hattı (motor, main) | `portrait-quality-20261216-r132` (R133); R137 ile `r133` | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125, R128, R129) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
 | Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
@@ -162,3 +162,7 @@ Web v130 (Karşılaştır seçimi, Yan yana düzen, sonucun indirme gücünde g�
 ### R136 — isteğe bağlı kalıcı görünüm geçmişi
 
 Web v131 (varsayılan kapalı "Son oturumu bu tarayıcıda sakla"; IndexedDB, ağ isteği yok; onaylı geri yükleme ve silme; favori ♥). Motor değişmedi (r132). Gerçek tarayıcıda IndexedDB'ye büyük görsel yazma bu oturumda denenmedi; birim testleri kayıt kurallarını doğrular.
+
+### R137 — iş iptali
+
+Motor r133 (`/api/jobs/<id>/cancel`, güvenli noktada `JobCancelled`, temizlik ve kilit bırakma testli), web v132 ("İptal et" düğmesi, iptalin sakin gösterimi). Karar mantığı değişmedi; iptal istenmedikçe iş aynı. PC'deki motor kendi otomatik güncellemesiyle r133'e geçer; bu oturumda doğrulanmadı. Gerçek GPU'da iptal süresi ölçülmedi.

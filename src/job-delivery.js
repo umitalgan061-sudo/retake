@@ -41,8 +41,20 @@ export async function readJobWithRetry(request, consume, {
 export async function readJobStatus(response) {
   const job = await response.json();
   if (!job || !["queued", "running", "done", "error"].includes(job.status)) throw new Error("Geçersiz iş durumu");
-  if (job.status === "error") throw jobError(job.error || "FaceFusion işlemi başarısız.", job.http_status);
+  if (job.status === "error") {
+    const error = jobError(job.error || "FaceFusion işlemi başarısız.", job.http_status);
+    // R137: a cancelled job is the person's choice, not a failure.
+    if (job.cancelled === true) error.cancelled = true;
+    throw error;
+  }
   return job;
+}
+// R137: a running job can be cancelled at its next safe point. Engines older
+// than R137 send no cancel_requested field, so the button stays hidden there.
+export function cancelState(job) {
+  if (!job || typeof job.cancel_requested !== "boolean") return "hidden";
+  if (job.status !== "running" && job.status !== "queued") return "hidden";
+  return job.cancel_requested ? "requested" : "available";
 }
 // R117: a running Ultra search can be finished early; the engine keeps its best
 // verified candidate and still runs the delivery checks. Engines older than

@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r122";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r123";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v117";
+export const WEB_SHELL_VERSION = "retake-shell-v118";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -201,6 +201,8 @@ export function describeStepBudget(headers) {
   if (gazeRepair) lines.push(gazeRepair);
   const lipRepair = describeLipRepair(headers["x-retake-lip-repair"]);
   if (lipRepair) lines.push(lipRepair);
+  const beardRepair = describeBeardRepair(headers["x-retake-beard-repair"]);
+  if (beardRepair) lines.push(beardRepair);
   const lipTone = describeLipTone(headers["x-retake-lip-tone"]);
   if (lipTone) lines.push(lipTone);
   const beardTone = describeBeardTone(headers["x-retake-beard-tone"]);
@@ -1689,7 +1691,7 @@ const CORRECTION_OUTCOMES = {
   "not-tried": "onarım adımı çalışmadı", "trigger-missed": "onarım adımı kusuru görmedi",
   "cannot-measure": "onarım adımı ölçemedi", "no-method": "henüz onarım yöntemi yok", unknown: "onarım durumu bilinmiyor"
 };
-const CORRECTION_STEPS = { eyes: "göz", mouth: "ağız", tone: "ten tonu", grain: "gren", texture: "doku", gaze: "bakış", lips: "dudak/diş tonu" };
+const CORRECTION_STEPS = { eyes: "göz", mouth: "ağız", tone: "ten tonu", grain: "gren", texture: "doku", gaze: "bakış", lips: "dudak/diş tonu", beard: "sakal tonu" };
 export function describeSelfCorrection(value) {
   const text = String(value || "");
   if (!text.startsWith("v1;mode=shadow;")) return "";
@@ -1740,6 +1742,17 @@ export function describeLipRepair(value) {
   if (text === "applied") return "Dudak/diş tonu onarımı (deneysel): dudakların tene göre rengi fotoğraftaki hâline yaklaştırıldı; ağız açıklığı değişmedi.";
   if (["identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected"].includes(text))
     return "Dudak/diş tonu onarımı (deneysel): " + RUN_RESULTS[text] + ".";
+  return "";
+}
+
+// R122: the opt-in beard repair. "off" and nothing-to-do say nothing.
+export function describeBeardRepair(value) {
+  const text = String(value || "");
+  if (text === "applied") return "Sakal onarımı (deneysel): yalnız kıl benzeri pikseller senin sakal tonuna doğru koyulaştırıldı; çıplak ten ve renk değişmedi.";
+  if (text === "texture-lost") return "Sakal onarımı (deneysel): sakal dokusu kaybolduğu için koyulaştırılmadı; düz koyu bir yama oluşurdu.";
+  if (text === "flat-risk") return "Sakal onarımı (deneysel): öneri alt yüzü düzleştireceği için uygulanmadı.";
+  if (["identity-rejected", "gain-insufficient", "visual-rejected", "detail-rejected"].includes(text))
+    return "Sakal onarımı (deneysel): " + RUN_RESULTS[text] + ".";
   return "";
 }
 

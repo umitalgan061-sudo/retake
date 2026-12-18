@@ -208,3 +208,91 @@ def beard_tone_header(target, result, landmarks, face_width, person_offset=None)
     if person is not None and person[0] <= BEARD_FULL and texture is not None and texture < BEARD_SMOOTH:
         flags.append("beard-smoothed")
     return "v1;" + ";".join(parts) + (";flags=" + ",".join(flags) if flags else "")
+
+
+# R122: beard repair (opt-in). Where R109 flags the delivered beard as clearly
+# lighter than the person's own (from the 25-photo profile), only hair-like
+# pixels (already darker than the cheek) are darkened, in proportion to how
+# hair-like they are; bare skin between hairs does not move, colour does not
+# change. A proposal that would flatten the lower face (less tonal spread or
+# less fine detail than before) is refused: no dark flat patch is painted to
+# make the beard "match". The caller verifies every strength as usual.
+BEARD_REPAIR_SHARE = 0.8
+BEARD_MIN_GAIN = 4.0       # L units of the gap removed worth keeping
+
+
+def _beard_inputs(target, result, landmarks, face_width):
+    import math
+    if (target is None or result is None or target.ndim != 3 or result.ndim != 3
+            or target.shape[:2] != result.shape[:2] or result.shape[2] != 4
+            or not math.isfinite(face_width) or face_width < 48):
+        return None
+    try:
+        points = np.asarray(landmarks, np.float32)
+    except (TypeError, ValueError):
+        return None
+    if points.shape != (478, 2) or not np.isfinite(points).all():
+        return None
+    return points
+
+
+def beard_gap(target, image, landmarks, face_width, person_offset) -> float | None:
+    """Delivered lower-face/cheek L minus the person's (positive: lighter beard)."""
+    header = beard_tone_header(target, image, landmarks, face_width, person_offset)
+    if "gap=" not in header:
+        return None
+    try:
+        return float(header.split("gap=")[1].split(";")[0])
+    except ValueError:
+        return None
+
+
+def _spread(luma: np.ndarray, lower: np.ndarray, sigma: float) -> tuple[float, float]:
+    return float(luma[lower].std()), _fine_energy(luma, lower, sigma)
+
+
+def beard_repair_candidate(target, result, landmarks, face_width, person_offset):
+    """(candidate | None, status): darken hair-like lower-face pixels toward the person's beard."""
+    points = _beard_inputs(target, result, landmarks, face_width)
+    if points is None:
+        return None, "unmeasured"
+    if person_offset is None:
+        return None, "no-profile"
+    header = beard_tone_header(target, result, landmarks, face_width, person_offset)
+    if "status=unmeasured" in header:
+        return None, "too-small"
+    if "beard-lighter" not in header:
+        return None, "matched"
+    if "beard-smoothed" in header:
+        # Darkening a beard whose hair texture is gone paints a flat patch.
+        return None, "texture-lost"
+    gap = beard_gap(target, result, landmarks, face_width, person_offset)
+    if gap is None or gap <= 0:
+        return None, "matched"
+    lower, cheeks = face_regions(points, target.shape[:2], face_width)
+    matte = result[:, :, 3].astype(np.float32) / 255.0
+    visible = np.where(matte[:, :, None] > 0, result[:, :, :3], target[:, :, :3]).astype(np.uint8)
+    lab = _lab(visible)
+    inside = lower & (matte > 0.5)
+    if int(inside.sum()) < BEARD_MIN_PIXELS or int(cheeks.sum()) < BEARD_MIN_PIXELS // 3:
+        return None, "too-small"
+    cheek_l = float(lab[cheeks][:, 0].mean())
+    hair = np.clip((cheek_l - lab[:, :, 0]) / 40.0, 0.0, 1.0) ** 0.7
+    soft = cv2.GaussianBlur(lower.astype(np.float32), (0, 0), max(1.5, face_width * 0.03)) * lower
+    weight = soft * hair * matte
+    mean_weight = float(weight[lower].mean())
+    if mean_weight < 0.05:
+        return None, "no-hair"
+    darken = float(np.clip(BEARD_REPAIR_SHARE * gap / mean_weight, 0.0, MAX_DARKEN))
+    corrected = lab.copy()
+    corrected[:, :, 0] -= weight * darken
+    converted = cv2.cvtColor(np.clip(corrected, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+    touched = weight > 1e-3
+    out = result.copy()
+    out[:, :, :3][touched] = converted[touched]
+    sigma = max(0.8, face_width * 0.006)
+    before = _spread(lab[:, :, 0], lower, sigma)
+    after = _spread(_lab(np.where(matte[:, :, None] > 0, out[:, :, :3], target[:, :, :3]))[:, :, 0], lower, sigma)
+    if after[0] < 0.98 * before[0] or after[1] < 0.98 * before[1]:
+        return None, "flat-risk"
+    return out, "proposed"

@@ -29,3 +29,11 @@ test("R121 lip repair is described only when it did something", async () => {
   assert.match(describeLipRepair("applied"), /ağız açıklığı değişmedi/);
   assert.match(describeLipRepair("gain-insufficient"), /uygulanmadı/);
 });
+
+test("R122 beard repair explains refusals and says nothing when off", async () => {
+  const { describeBeardRepair } = await import("../src/diagnostics.js");
+  assert.equal(describeBeardRepair("off"), "");
+  assert.equal(describeBeardRepair("matched"), "");
+  assert.match(describeBeardRepair("applied"), /kıl benzeri/);
+  assert.match(describeBeardRepair("texture-lost"), /yama/);
+});

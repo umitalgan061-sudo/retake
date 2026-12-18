@@ -324,6 +324,25 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R122 — sakal onarımı (isteğe bağlı)
+
+**Neden:** R115 programı §9 ve §19.8: "Koyu ve düz bir renk yaması oluşturarak sakal
+benzerliğini yapay biçimde artırma."
+
+**Denetim:** birleştirmede `match_beard` sakalı profile doğru koyulaştırıyor (çıplak tene de %25
+ağırlıkla). R109 teslim edilen sakalı ölçüyor ama yalnız raporluyordu.
+
+**Yapılan:**
+- `retake_appearance.beard_repair_candidate`: yalnız `beard-lighter`; ağırlık yalnız kıl
+  benzerliği (çıplak tene taban ağırlık yok), yalnız L kanalı; `beard-smoothed` varsa
+  `texture-lost`, alt yüzü düzleştiren öneri `flat-risk`. `beard_gap` kazanç ölçüsü.
+- Motor: dudak adımından sonra, `RETAKE_BEARD_REPAIR=1` ise `measured_finish` kapılarıyla. Başlık
+  `X-Retake-Beard-Repair`, sağlıkta `beard_repair`, web tanısı. R113 planına eklendi; bilerek
+  reddedilen durumlar tekrar denenmez.
+- Varsayılan kapalı; bayrak yokken davranış birebir aynı. Revizyon r123, kabuk v118.
+
+**Ölçülmedi:** gerçek fotoğraflarda kabul oranı, kirli sakal. Laboratuvarda A/B gerekli.
+
 ## R121 — dudak ve diş tonu onarımı (isteğe bağlı)
 
 **Neden:** R115 programı §8 ve §19.7: "Orijinal fotoğrafta açık olan ağzı yapay biçimde

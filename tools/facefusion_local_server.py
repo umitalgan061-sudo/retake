@@ -203,7 +203,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r122"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r123"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -3298,6 +3298,41 @@ def process_swap(
                 lip_repair = "error"
                 print(f"[Retake] Dudak tonu onarımı atlandı: {type(error).__name__}", flush=True)
 
+        # R122 (opt-in, RETAKE_BEARD_REPAIR=1): a beard clearly lighter than
+        # the person's own gets its hair-like pixels darkened; bare skin and
+        # colour stay, a smoothed beard or a flattening proposal is refused
+        # (no dark flat patch). Same tournament.
+        beard_repair = "off"
+        if centroid and metadata.get("targetLandmarks") and os.environ.get("RETAKE_BEARD_REPAIR") == "1":
+            try:
+                try:
+                    from .retake_appearance import beard_repair_candidate, beard_gap, BEARD_MIN_GAIN
+                except ImportError:
+                    from retake_appearance import beard_repair_candidate, beard_gap, BEARD_MIN_GAIN
+                source = cv2.imread(str(target_path), cv2.IMREAD_COLOR)
+                baseline = cv2.imread(str(final_output), cv2.IMREAD_UNCHANGED)
+                marks, width = metadata["targetLandmarks"], float(metadata["faceBounds"]["width"])
+                person = beard["offset"] if beard else None
+                pixels, beard_repair = beard_repair_candidate(source, baseline, marks, width, person)
+                if pixels is not None:
+                    gap_before = beard_gap(source, baseline, marks, width, person)
+
+                    def beard_gain(path, _strength):
+                        after = beard_gap(source, cv2.imread(str(path), cv2.IMREAD_UNCHANGED), marks, width, person)
+                        return None if after is None or gap_before is None else gap_before - after
+                    winner, beard_repair = measured_finish(baseline, pixels, "beard", beard_gain, BEARD_MIN_GAIN)
+                    if winner:
+                        path, strength, _, value = winner
+                        shutil.copyfile(path, final_output)
+                        advance_visual(path)
+                        result_similarity = value
+                        verified_probe = visible_probes.get(path)
+                        finish_floor = advance_finishing_floor(finish_floor, value, reference_level, before_similarity)
+                        print(f"[Retake] Sakal tonu doğrulanmış güç: {strength:.2f}", flush=True)
+            except Exception as error:
+                beard_repair = "error"
+                print(f"[Retake] Sakal onarımı atlandı: {type(error).__name__}", flush=True)
+
         # R119 (opt-in, RETAKE_SELF_CORRECTION=1): one extra pass for a defect a
         # newer measurement still sees but the step's own trigger missed. Only
         # the eye (R97 height trigger) and mouth (R98 alignment) steps can run;
@@ -3640,6 +3675,7 @@ def process_swap(
             "X-Retake-Gaze-Shift": gaze_shift[:120],
             "X-Retake-Gaze-Repair": gaze_repair[:40],
             "X-Retake-Lip-Repair": lip_repair[:40],
+            "X-Retake-Beard-Repair": beard_repair[:40],
             "X-Retake-Lip-Tone": lip_tone[:120],
             "X-Retake-Beard-Tone": beard_tone[:160],
             "X-Retake-Skin-Tone": tone_status,
@@ -5335,7 +5371,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-NVIDIA-Judge-Agreement, X-Retake-NVIDIA-Judge-Models, X-Retake-NVIDIA-Judge-Error, X-Retake-NVIDIA-Judge-Reason, "
             "X-Retake-Identity-Reinforced, X-Retake-Reinforce-Guard, "
             "X-Retake-Ultra-Depth, X-Retake-Ultra-Search-Budget, X-Retake-Ultra-Refinements, X-Retake-Ultra-Refine-Stop, X-Retake-Step-Budget, X-Retake-FLUX-Stop, X-Retake-FLUX-Edits, "
-            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
+            "X-Retake-Ultra-Realism-Finalists, X-Retake-Ultra-Search-Stop, X-Retake-Ultra-Plateau-Shadow, X-Retake-Ultra-Round-Trace, X-Retake-Adaptive-Rounds, X-Retake-Multi-Objective, X-Retake-Adaptive-Profile, X-Retake-Early-Finish, X-Retake-Realism-Persistent, X-Retake-Gaze-Repair, X-Retake-Lip-Repair, X-Retake-Beard-Repair, X-Retake-Variation-Params, X-Retake-Variation-Refined, "
             "X-Retake-Fine-Features, X-Retake-Fine-Detail, X-Retake-Catchlights, X-Retake-Sclera, X-Retake-Catchlight-Detail, X-Retake-Sclera-Detail, X-Retake-Neck-Reason, X-Retake-Border-Channel, X-Retake-Tone-Shift, "
             "X-Retake-Fine-Quality, X-Retake-Mouth-Preservation, X-Retake-Mouth-Alignment, X-Retake-Eye-Opening, X-Retake-Eye-Height, X-Retake-Gaze-Shift, X-Retake-Lip-Tone, X-Retake-Beard-Tone, X-Retake-Skin-Tone, X-Retake-Tone-Drift, X-Retake-Scene-Light, X-Retake-Native-Skin, X-Retake-Native-Lower-Face, X-Retake-Redraw-Polish, X-Retake-Grain-Match, X-Retake-Grain-Detail, X-Retake-FLUX-Failure, X-Retake-FLUX-Error-Class, X-Retake-FLUX-Retry, X-Retake-FLUX-Time, X-Retake-Ultra-Unverified, X-Retake-Extra-Search-Stop, X-Retake-Ultra-Realism-Stop, X-Retake-Realism-Worker, X-Retake-Realism-Crash, X-Retake-Realism-Reload, X-Retake-Identity-Limit, X-Retake-Self-Correction, X-Retake-Self-Correction-Run, X-Retake-NVIDIA-Judge-Runoff, X-Retake-NVIDIA-Judge-Transient-Retry, X-Retake-Ultra-Timing, X-Retake-Engine-Stats, X-Retake-Identity-Score-Cache, X-Retake-NVIDIA-Judge-Layout, "
             "X-Retake-Input-Identity, X-Retake-Finished-At, "
@@ -5503,6 +5539,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "gaze_repair": os.environ.get("RETAKE_GAZE_REPAIR") == "1",
             # R121: opt-in lip/teeth tone repair (RETAKE_LIP_REPAIR=1), default off.
             "lip_repair": os.environ.get("RETAKE_LIP_REPAIR") == "1",
+            # R122: opt-in beard tone repair (RETAKE_BEARD_REPAIR=1), default off.
+            "beard_repair": os.environ.get("RETAKE_BEARD_REPAIR") == "1",
             # R115: local FLUX redraw requests can be captured and replayed too.
             "benchmark_redraw": True,
             "benchmark_redraw_cases": [row["slug"] for row in benchmark_cases(kind="redraw")],

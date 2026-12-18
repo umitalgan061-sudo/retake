@@ -57,6 +57,7 @@ FLAGS = (
     ("anatomy_first", "R124 önce anatomi seçimi"),
     ("reference_weights", "R125 fotoğrafa göre referans ağırlıkları"),
     ("expression_lock", "R128 yeniden çizimde ifade kilidi"),
+    ("self_correction_regions", "R129 bölge bazlı öz düzeltme"),
     ("local_calibration", "Yerel kalibrasyon"),
 )
 STATUS_TR = {"ok": "TAMAM", "warn": "UYARI", "fail": "SORUN", "info": "BİLGİ", "unmeasured": "ÖLÇÜLMEDİ"}

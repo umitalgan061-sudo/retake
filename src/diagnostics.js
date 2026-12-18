@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r124";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r125";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v119";
+export const WEB_SHELL_VERSION = "retake-shell-v120";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -571,6 +571,10 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (memoryBudget) lines.push(memoryBudget);
   const multiObjective = describeMultiObjective(headers["x-retake-multi-objective"]);
   if (multiObjective) lines.push(multiObjective);
+  const anatomyFirst = describeAnatomyFirst(headers["x-retake-anatomy-first"]);
+  if (anatomyFirst) lines.push(anatomyFirst);
+  const identityMethod = describeIdentityMethod(headers["x-retake-identity-method"]);
+  if (identityMethod) lines.push(identityMethod);
   const generativeLine = describeGenerative(headers);
   if (generativeLine) lines.push(generativeLine);
   const relative = relativeIdentity(headers["x-retake-similarity"], headers["x-retake-identity-photo-level"]);
@@ -1777,6 +1781,43 @@ export function describeSceneTone(value) {
   if (status === "applied") return "Sahneye uyarlanmış ten tonu (deneysel): " + why + " " + label + " seçildi ve yalnız yüz teninde uygulandı.";
   if (RUN_RESULTS[status]) return "Sahneye uyarlanmış ten tonu (deneysel): " + why + " " + label + " seçildi; " + RUN_RESULTS[status] + ".";
   return "";
+}
+
+// R124: opt-in anatomy-first selection. "off" says nothing.
+export function describeAnatomyFirst(value) {
+  const match = /^v1;on;switched=(\d+);kept_clean=(\d+)$/.exec(String(value || ""));
+  if (!match) return "";
+  const switched = Number(match[1]), kept = Number(match[2]);
+  if (!switched && !kept) return "Önce anatomi seçimi (deneysel): adaylar arasında anatomi farkı seçimi değiştirmedi.";
+  const parts = [];
+  if (switched) parts.push(switched + " kez daha az anatomi kusuru olan, kimliği yakın aday seçildi");
+  if (kept) parts.push(kept + " kez kimlik puanı daha yüksek ama anatomisi bozuk aday reddedildi");
+  return "Önce anatomi seçimi (deneysel): " + parts.join("; ") + ".";
+}
+
+// R124: report-only, which identity swap model made the candidates.
+const IDENTITY_MODEL_NAMES = { hyperswap_1b_256: "HyperSwap", alphaface_256: "AlphaFace", inswapper_128: "InSwapper" };
+export function describeIdentityMethod(value) {
+  const text = String(value || "");
+  if (!text.startsWith("v1;winner=")) return "";
+  const fields = text.split(";").slice(1);
+  const name = (model) => IDENTITY_MODEL_NAMES[model] || model;
+  const rows = [];
+  let winner = "", would = "";
+  for (const field of fields) {
+    const [key, raw] = field.split("=");
+    if (key === "winner") winner = raw;
+    else if (key === "anatomy_first_would") would = raw;
+    else {
+      const parts = /^(\d+)\/(\d\.\d{3}|-?\d\.\d{3})\/(\d+)$/.exec(raw || "");
+      if (parts) rows.push(name(key) + " " + parts[1] + " aday (" + parts[3] + " anatomisi temiz)");
+    }
+  }
+  if (!rows.length) return "";
+  let line = "Kimlik yöntemi (yalnız rapor): " + rows.join(", ") + ".";
+  if (winner && winner !== "unknown") line += " Seçilen sonuç " + name(winner) + " ile üretildi.";
+  if (would && would !== "none" && would !== winner) line += " Anatomisi temiz adaylar arasında en iyi kimlik " + name(would) + " ile geldi.";
+  return line;
 }
 
 // R114: the user's opt-in adaptive finishing. "off" says nothing.

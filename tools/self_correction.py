@@ -91,3 +91,31 @@ def correction_header(headers: dict[str, Any]) -> str:
     parts.append("would_retry=" + (",".join(row["would_retry"]) or "none"))
     parts.append(f"max_passes={MAX_EXTRA_PASSES}")
     return "v1;" + ";".join(parts)
+
+
+# R119: the executor (opt-in). Of the planned extra passes only the two steps
+# whose own trigger has a measured alternative can run: the eye step with the
+# R97 opening-height trigger, and the mouth step with the R98 alignment. Both
+# use the same candidate tournament, detail/visual gates and identity floor as
+# the first pass; a rejected proposal leaves the image untouched.
+EXECUTABLE = ("eyes", "mouth")
+EXECUTOR_FLAG = "RETAKE_SELF_CORRECTION"
+
+
+def executor_enabled(environ=None) -> bool:
+    import os
+    return (environ if environ is not None else os.environ).get(EXECUTOR_FLAG) == "1"
+
+
+def executable_retry(headers: dict[str, Any]) -> list[str]:
+    """The planned extra pass, if it is one the executor can run (at most one)."""
+    steps = [name for _defect, name, result in plan(headers)["defects"]
+             if name in EXECUTABLE and result in ("not-tried", "trigger-missed")]
+    return list(dict.fromkeys(steps))[:MAX_EXTRA_PASSES]
+
+
+def run_header(step: str | None, result: str) -> str:
+    """X-Retake-Self-Correction-Run: off, v1;step=none, or v1;step=eyes;result=applied."""
+    if step is None:
+        return "v1;step=none"
+    return f"v1;step={step};result={result}"

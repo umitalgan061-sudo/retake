@@ -1,6 +1,6 @@
 # Retake — bilinen sorunlar
 
-Son güncelleme: 19 Aralık 2026 (R150 adayı). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+Son güncelleme: 19 Aralık 2026 (R151). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
 
 | # | Sorun | Kaynak | Durum / plan |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ Son güncelleme: 19 Aralık 2026 (R150 adayı). "Kullanıcı gözlemi" satırlar
 | 9 | Canlı siteye bu oturumdan doğrudan erişim yok (vekil sunucu 403) | Ortam sınırı | Yayın iş akışının canlı bayt doğrulaması (`verified`, 158/158) kullanılır |
 | 10 | PR #153 açık | Geçmiş | Kapatma kararı kullanıcıda |
 | 17 | Sayfa yenilenince sürmekte olan işin sonucu sayfaya geri getirilemez | R142 incelemesi | Kısmen çözüldü: iş görünür ve durdurulabilir, çıkışta onay istenir. Sonucu geri getirmek orijinal fotoğrafın yeniden seçilmesini ve aynı kırpımın doğrulanmasını gerektirir; yapılmadı |
-| 16 | Bölgesel yeniden üretim yok; bölgesel düzeltme yalnız orijinale geri boyar. Çok büyük fotoğraflarda (≈12 MP üstü) kaydetme sırasında tarayıcı belleği yüksek kullanılır | R138 incelemesi | Bölgesel yeniden üretim motor değişikliği ve GPU testi ister (gölge mod). Bellek kullanımı telefonda ölçülmedi |
+| 16 | Bölgesel yeniden üretim yok; bölgesel düzeltme yalnız orijinale geri boyar. Çok büyük fotoğraflarda (≈12 MP üstü) kaydetme sırasında tarayıcı belleği yüksek kullanılır | R138 incelemesi | Bölgesel yeniden üretim motor değişikliği ve GPU testi ister (gölge mod). R151: kaydetme artık yalnız boyanan alanı tam çözünürlükte okuyup karıştırıyor; tam boy maske ve piksel kopyaları kalktı. Telefonda gerçek bellek ölçümü yapılmadı |
 | 15 | İptal, çalışan GPU adımını kesmez; yerel yeniden çizimde FLUX adayları bitmeden iptal gerçekleşmez | R137 incelemesi | Bilinçli sınır. İptal güvenli noktalarda çalışır; gerçek GPU'da iptalden durmaya kadar geçen süre ölçülmedi |
 | 14 | Sonuç geçmişi ve favoriler sayfa yenilenince kaybolur | R134 incelemesi | Kısmen çözüldü (R136). "Son oturumu bu tarayıcıda sakla" açıksa en yeni oturum geri yüklenebilir; varsayılan kapalı olduğundan açılmadıkça davranış aynı. Yalnız bir oturum saklanır; telefonda gerçek tarayıcı denemesi yapılmadı |
 | 13 | Öğrenilmiş Ultra sırasının gerçekten daha iyi olduğu bağımsız veriyle gösterilmedi | R133 incelemesi | Açık. R133 her beşinci işi bağımsız test yapar ve uyumu raporlar; karar etkisi yok. Veri kullanıcının GPU işlerinden birikecek |

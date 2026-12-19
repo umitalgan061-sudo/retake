@@ -209,3 +209,6 @@ R78–R80 ana dala alındı (PR #209–211). R81: replace modunda nihai PNG kan�
 
 ### R92 devir güncellemesi
 R91 #223 merge 5e1e9e7, PR CI 50022958520 başarılı. R92 aday web v92/motor r89; gerçek native PNG üzerinde geometri ölçümü, motor kimliği ayrı. JPEG ya da sonradan pekiştirilmiş fotoğraf için eski native kanıtı kullanma. Sıradaki P0: gerçek nihai ArcFace, yerel kalibrasyon profilleri ve fiziksel test. Firebase kota engeli, ücretsiz kal; otomatik silme yok.
+
+### R151
+Bölgesel düzeltme kaydı yalnız boyanan kutuyu tam çözünürlükte işler (web v140). Motor değişmedi (r135).

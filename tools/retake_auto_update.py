@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -62,7 +63,18 @@ DECISIONS = frozenset({
     "known-bad", "ci-pending", "ci-failed", "ci-unknown", "busy", "deferred",
     "engine-offline", "manual-engine", "benchmark-running",
     "updated", "updated-web-failed", "rolled-back", "rollback-failed", "locked", "error",
+    "low-disk",
 })
+# R144: a fetch, a checkout and a restart need room; a full disk would leave a
+# half-installed update to roll back. Below this, the check waits (nothing changes).
+UPDATE_MIN_FREE_MB = 1024
+
+
+def disk_free_mb(root: Path, usage: Callable[[str], Any] = shutil.disk_usage) -> float | None:
+    try:
+        return float(usage(str(root)).free) / (1024 * 1024)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
 
 
 def state_path() -> Path:
@@ -212,7 +224,8 @@ def benchmark_running(path: Path, clock: Callable[[], float] = time.time) -> boo
 def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
                fetch: Callable[..., Any] = http_json, update: Callable[..., int] | None = None,
                sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time,
-               state_file: Path | None = None) -> dict[str, Any]:
+               state_file: Path | None = None,
+               disk_usage: Callable[[str], Any] = shutil.disk_usage) -> dict[str, Any]:
     """Run one guarded update check and persist its decision."""
     hold_file = (state_file or state_path()).parent.joinpath(*BENCHMARK_HOLD)
     git = git or Git(root)
@@ -256,6 +269,9 @@ def check_once(root: Path, *, publish_web: bool = False, git: Git | None = None,
         if head == target:
             state["installed"] = head
             return finish("up-to-date")
+        free = disk_free_mb(root, disk_usage)
+        if free is not None and free < UPDATE_MIN_FREE_MB:
+            return finish("low-disk", free_mb=round(free), target=target[:12])
         if not git.ok("merge-base", "--is-ancestor", head, target):
             return finish("not-fast-forward")
         bad = [sha for sha in state.get("bad", []) if isinstance(sha, str) and SHA.match(sha)]

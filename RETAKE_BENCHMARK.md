@@ -57,6 +57,6 @@ Her çalışma `run.json` içine koşullarını yazar: deneysel bayraklar, kimli
 
 Öğrenilmiş Ultra sırası her kişinin her beşinci işini öğrenmeye katmaz; o işte ölçülen varyasyon sıralamasını öğrenilen ortalamalarla karşılaştırır. Uyum 0,50 rastgele düzeydir; en az 10 karşılaştırmada ≥ 0,60 "destekleniyor" sayılır. Doğrulama raporunun "[Kalibrasyon]" bölümü bu sayıları verir. Bu oturumda GPU verisi yok; ilk gerçek değerler kullanıcının Ultra işlerinden gelecek.
 
-## R134–R143 — benchmark etkisi yok
+## R134–R144 — benchmark etkisi yok
 
 Web görünümü (inceleme, karşılaştırma, kalıcı geçmiş) ve iş iptali eklendi; iptal istenmedikçe motor yolu aynı, tekrar oynatma değişmedi, yeni ölçüm yok.

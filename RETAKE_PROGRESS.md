@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R142 — yarım kalan iş
+
+- `src/job-delivery.js`: `pendingJobRecord`, `parsePendingJob` (2 saat sınırı), `orphanJobState`.
+- `app.js`: `waitForEngineJob` iş kimliğini bekleme süresince hatırlar (`try/finally`); `beforeunload` uyarısı; açılışta `checkOrphanJob` → not ve "Motordaki işi durdur". Kabuk v137.
+- Test: `tests/r142-orphan-job.test.js` (4).
+
 ## R141 — düşük disk koruması
 
 - Motor: `min_free_disk_mb`, `free_disk_mb`, `low_disk_refusal`; `/api/face-swap` ve `/api/generate` GPU kilidinden önce 507 döner; `/health` → `disk_free_mb`, `disk_min_mb`. Kalite hattı r134.

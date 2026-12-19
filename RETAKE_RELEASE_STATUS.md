@@ -5,8 +5,8 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R140** (`933c4d5`, `retake-shell-v135`); R141 PR'ı birleşince v136 beklenir | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (197 dosya) |
-| Kalite hattı (motor, main) | `portrait-quality-20261216-r133` (R137); R141 ile `r134` | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
+| Web (Hosting) | **Canlıda R141** (`32ae7b1`, `retake-shell-v136`); R142 PR'ı birleşince v137 beklenir | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (197 dosya) |
+| Kalite hattı (motor, main) | `portrait-quality-20261216-r134` (R141); R142 motoru değiştirmedi | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125, R128, R129) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
 | Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
@@ -182,3 +182,7 @@ Yalnız web (v135): seçili görünüm için 10 kontrol satırı. Motor değişm
 ### R141 — düşük disk koruması
 
 Motor r134 (iş başlamadan disk denetimi, 507), web v136 (Disk satırı). Karar mantığı değişmedi; yeterli disk varken iş aynı. PC'deki motor kendi otomatik güncellemesiyle r134'e geçer; bu oturumda doğrulanmadı.
+
+### R142 — yarım kalan iş
+
+Yalnız web (v137): yenileme/çıkış onayı, motorda kalan işi görme ve durdurma. Motor değişmedi. Gerçek tarayıcıda yenileme denemesi bu oturumda yapılmadı.

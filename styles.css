@@ -777,3 +777,6 @@ h1 em { display: inline-block; color: var(--ink); font-family: var(--font-serif)
 .qc-list li[data-status="fail"] .qc-status { color: var(--danger, #e55); border-color: currentColor; }
 .qc-list li[data-status="unmeasured"] .qc-status, .qc-list li[data-status="info"] .qc-status { color: var(--muted, #9aa); }
 @media (max-width: 520px) { .qc-list li { grid-template-columns: 1fr auto; } .qc-list li span:last-child { grid-column: 1 / -1; } }
+/* R142: a job left running in the engine after a page refresh. */
+.orphan-job-note { margin: -4px 0 13px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warning, #d93) 40%, var(--line)); border-radius: 11px; background: color-mix(in srgb, var(--warning, #d93) 8%, var(--glass)); }
+.orphan-job-note p { margin: 0 0 8px; }

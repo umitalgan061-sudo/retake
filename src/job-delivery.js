@@ -69,3 +69,36 @@ export async function readJobResult(response) {
   if (!blob.size || !blob.type.startsWith("image/")) throw new Error("Geçersiz sonuç görseli");
   return { response, blob };
 }
+
+// R142: a page refresh in the middle of a job used to forget the engine job,
+// which kept the GPU busy with nobody waiting for it. Only the job id, its
+// kind and the start time are kept, in this tab's sessionStorage (no photo).
+export const PENDING_JOB_KEY = "retake-pending-job-v1";
+export const PENDING_JOB_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+const JOB_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
+export function pendingJobRecord(jobId, kind, startedAt) {
+  if (!JOB_ID.test(String(jobId || "")) || !["swap", "redraw"].includes(kind) || !Number.isFinite(startedAt)) return null;
+  return JSON.stringify({ v: 1, jobId, kind, startedAt: Math.round(startedAt) });
+}
+
+export function parsePendingJob(text, nowMs) {
+  try {
+    const record = JSON.parse(String(text || ""));
+    if (!record || record.v !== 1 || !JOB_ID.test(String(record.jobId || "")) || !["swap", "redraw"].includes(record.kind)) return null;
+    if (!Number.isFinite(record.startedAt) || !Number.isFinite(nowMs)) return null;
+    const age = nowMs - record.startedAt;
+    return age >= 0 && age <= PENDING_JOB_MAX_AGE_MS ? { jobId: record.jobId, kind: record.kind, startedAt: record.startedAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What an orphaned job is now: still "running", "finished" (done/error), or "gone". */
+export function orphanJobState(status, job) {
+  if (status === 404) return "gone";
+  if (!job || typeof job !== "object") return "unknown";
+  if (job.status === "queued" || job.status === "running") return "running";
+  if (job.status === "done" || job.status === "error") return "finished";
+  return "unknown";
+}

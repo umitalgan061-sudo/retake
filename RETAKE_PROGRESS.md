@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R144 — güncellemede düşük disk
+
+- `tools/retake_auto_update.py`: `UPDATE_MIN_FREE_MB = 1024`, `disk_free_mb`, yeni karar `low-disk` (güncel değilse ve disk azsa, betik çalışmadan).
+- `tools/retake_doctor.py` ve `src/engine-status.js`: `low-disk` Türkçe etiketi. Kabuk v139.
+- Test: `tests/test_r144_update_low_disk.py` (4).
+
 ## R143 — model bütünlüğü
 
 - Yeni `tools/model_integrity.py` (`crc32_file`, `model_integrity`, `public_summary`, `BackgroundModelCheck`); `retake_full_validation.py` bunu kullanır.

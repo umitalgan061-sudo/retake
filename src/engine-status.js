@@ -22,11 +22,12 @@ export const AUTO_UPDATE_TEXT = Object.freeze({
   "manual-engine": "motor elle başlatılmış, güncelleme atlandı",
   "benchmark-running": "test koşusu sürüyordu, ertelendi",
   "locked": "başka bir güncelleme sürüyordu",
-  "error": "hata"
+  "error": "hata",
+  "low-disk": "diskte yer az, güncelleme bekletildi"
 });
 
 const BAD_UPDATES = new Set(["rollback-failed", "error", "updated-web-failed"]);
-const WARN_UPDATES = new Set(["rolled-back", "fetch-failed", "ci-failed", "known-bad", "not-fast-forward", "dirty-worktree", "not-main"]);
+const WARN_UPDATES = new Set(["low-disk", "rolled-back", "fetch-failed", "ci-failed", "known-bad", "not-fast-forward", "dirty-worktree", "not-main"]);
 
 // Opt-in engine behaviours that must stay off until real GPU tests (R55 §4.5).
 export const EXPERIMENTAL_FLAGS = Object.freeze([

@@ -831,6 +831,7 @@ AUTO_UPDATE_TEXT = {
     "fetch-failed": ("warn", "GitHub'dan main alınamadı (ağ/kimlik)."),
     "locked": ("info", "Önceki güncelleme kontrolü hâlâ sürüyordu."),
     "error": ("warn", "Güncelleme kontrolü hata verdi."),
+    "low-disk": ("warn", "Diskte 1 GB'tan az boş alan var; yarım kalmasın diye güncelleme bekletildi. Hiçbir dosya silinmedi."),
 }
 
 

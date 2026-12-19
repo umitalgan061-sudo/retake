@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R148 — sürüm başına görsel karşılaştırma
+
+- `tools/benchmark_catalog.py`: `visual_checks` (saç, ayrıntı kontrolü, baş kutusu dışı piksel, FLUX yeniden deneme), `summarize` içinde.
+- `tools/retake_benchmark.py`: senaryo satırında ve iki çalışma karşılaştırmasında bu denetimler; gerileme bir kez sayılır.
+- Test: `tests/test_r148_version_metrics.py` (4).
+
 ## R146 — entegrasyon denetimi
 
 - `tests/test_r146_integration_audit.py` (7): okunan başlıklar açık, açılmayan başlıklar bilinçli listede, iş durumu ve `/health` alanları motorda, kabuk listesi tam ve dosyalar mevcut, her modül yükleniyor, web/motor sürümleri ve kabuk sürümleri eşleşiyor. Bulunan entegrasyon hatası yok.

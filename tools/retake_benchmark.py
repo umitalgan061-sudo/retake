@@ -310,6 +310,44 @@ def describe_bottlenecks(s: dict[str, Any]) -> str:
             + (f". GPU örneklerin %{idle:.0f}'inde %20 kullanımın altında." if idle is not None else "."))
 
 
+HAIR_TEXT = {"similar": "saç referanslara benziyor", "differs": "saç referanslardan farklı", "unmeasured": "saç ölçülmedi"}
+
+
+def visual_parts(s: dict[str, Any]) -> list[str]:
+    """R148: hair, regional detail, outside-the-box pixels and FLUX retry, when measured."""
+    parts = []
+    if s.get("hair"):
+        parts.append(HAIR_TEXT[s["hair"]])
+    if s.get("detail_gate"):
+        parts.append("ayrıntı kontrolü " + ("geçti" if s["detail_gate"] == "passed" else "geçmedi"))
+    if s.get("outside_changed") is not None:
+        parts.append("baş kutusu dışında değişen piksel yok" if s["outside_changed"] == 0
+                     else f"baş kutusu dışında {s['outside_changed']} piksel değişti (kural ihlali)")
+    if s.get("flux_retry"):
+        parts.append("FLUX yeniden denendi")
+    return parts
+
+
+def visual_changes(a: dict[str, Any], b: dict[str, Any]) -> tuple[list[str], int]:
+    """R148: worse/better between two versions on the visual checks; regressions counted."""
+    notes, regressions = [], 0
+    if a.get("hair") in ("similar", "differs") and b.get("hair") in ("similar", "differs") and a["hair"] != b["hair"]:
+        worse = b["hair"] == "differs"
+        notes.append("saç " + ("gerileme" if worse else "iyileşme"))
+        regressions += worse
+    if a.get("detail_gate") and b.get("detail_gate") and a["detail_gate"] != b["detail_gate"]:
+        worse = b["detail_gate"] == "failed"
+        notes.append("ayrıntı kontrolü " + ("gerileme" if worse else "iyileşme"))
+        regressions += worse
+    if a.get("outside_changed") is not None and b.get("outside_changed") is not None:
+        if a["outside_changed"] == 0 and b["outside_changed"] > 0:
+            notes.append(f"baş kutusu dışı gerileme ({b['outside_changed']} piksel)")
+            regressions += 1
+        elif a["outside_changed"] > 0 and b["outside_changed"] == 0:
+            notes.append("baş kutusu dışı iyileşme")
+    return notes, regressions
+
+
 def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[str]:
     label = SCENARIOS.get(row.get("case"), str(row.get("case")))
     status = row.get("status")
@@ -362,6 +400,7 @@ def describe_row(index: int, row: dict[str, Any], expected: str | None) -> list[
         parts.append(f"adaptif bütçe {minutes(s['adaptive_saved_s'])} kazandırırdı (gölge)")
     elif s["adaptive"]:
         parts.append(f"adaptif bütçe: {s['adaptive']}")
+    parts += visual_parts(s)
     lines = [f"{index}. {label}: tamamlandı · " + " · ".join(parts) + "."]
     bottleneck = describe_bottlenecks(s)
     if bottleneck:
@@ -610,6 +649,9 @@ def compare(before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]])
         for key, name in (("ram_peak", "RAM tepe"), ("vram_peak", "VRAM tepe")):
             if a.get(key) is not None and b.get(key) is not None:
                 parts.append(f"{name} {a[key]:.0f} → {b[key]:.0f} MB")
+        visual, visual_regressions = visual_changes(a, b)
+        parts += visual
+        regressions += visual_regressions and "gerileme" not in verdicts[:2]
         lines.append(f"- {label} ({revs}): " + " · ".join(parts) + ".")
     failures = lambda side: sum(1 for row in side.values() if row.get("status") != "done")
     lines.append(f"Başarısız iş: önceki {failures(before)}/{len(before)}, yeni {failures(after)}/{len(after)}.")

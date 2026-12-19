@@ -202,3 +202,7 @@ Yalnız yerel doğrulama aracı: raporda 12 durumluk güvenilirlik bölümü. We
 ### R146 — entegrasyon denetimi
 
 Yalnız test (CI koruması). Web ve motor değişmedi; entegrasyon hatası bulunmadı.
+
+### R148 — sürüm başına görsel karşılaştırma
+
+Yalnız yerel test aracı. Web ve motor değişmedi. R147 (gerçek GPU benchmarkı) kullanıcının bilgisayarında bekliyor.

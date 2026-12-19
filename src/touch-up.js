@@ -115,23 +115,69 @@ export function rasterizeStrokes(strokes, width, height) {
 /** Bilinear resize of a mask, so a preview-sized mask drives the full photo. */
 export function resizeMask(mask, width, height, targetWidth, targetHeight) {
   if (width === targetWidth && height === targetHeight) return Float32Array.from(mask);
-  const out = new Float32Array(targetWidth * targetHeight);
-  for (let y = 0; y < targetHeight; y++) {
+  return resizeMaskRegion(mask, width, height, targetWidth, targetHeight,
+    { x: 0, y: 0, width: targetWidth, height: targetHeight });
+}
+
+/**
+ * R151: the same bilinear resize, computed only for one rectangle of the target.
+ * Every value equals the matching value of resizeMask, so saving a touch-up on a
+ * large photo no longer needs full-size mask and pixel copies.
+ */
+export function resizeMaskRegion(mask, width, height, targetWidth, targetHeight, region) {
+  const out = new Float32Array(region.width * region.height);
+  for (let ry = 0; ry < region.height; ry++) {
+    const y = region.y + ry;
     const sy = clamp(((y + 0.5) * height) / targetHeight - 0.5, 0, height - 1);
     const y0 = Math.floor(sy);
     const y1 = Math.min(height - 1, y0 + 1);
     const fy = sy - y0;
-    for (let x = 0; x < targetWidth; x++) {
+    for (let rx = 0; rx < region.width; rx++) {
+      const x = region.x + rx;
       const sx = clamp(((x + 0.5) * width) / targetWidth - 0.5, 0, width - 1);
       const x0 = Math.floor(sx);
       const x1 = Math.min(width - 1, x0 + 1);
       const fx = sx - x0;
       const top = mask[y0 * width + x0] * (1 - fx) + mask[y0 * width + x1] * fx;
       const bottom = mask[y1 * width + x0] * (1 - fx) + mask[y1 * width + x1] * fx;
-      out[y * targetWidth + x] = top * (1 - fy) + bottom * fy;
+      out[ry * region.width + rx] = top * (1 - fy) + bottom * fy;
     }
   }
   return out;
+}
+
+/** R151: the smallest box holding every painted (non-zero) mask pixel, or null. */
+export function maskBounds(mask, width, height) {
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!(mask[y * width + x] > 0)) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  return right < 0 ? null : { left, top, right, bottom };
+}
+
+/**
+ * R151: the target rectangle that can hold any non-zero resized mask value for a
+ * painted box (one source pixel of margin for the bilinear neighbours). Outside
+ * it every resized value is exactly zero, so those pixels stay the result's.
+ */
+export function targetRegion(bounds, width, height, targetWidth, targetHeight) {
+  if (!bounds) return null;
+  const sx = targetWidth / width;
+  const sy = targetHeight / height;
+  const x = Math.max(0, Math.floor((bounds.left - 1) * sx) - 1);
+  const y = Math.max(0, Math.floor((bounds.top - 1) * sy) - 1);
+  const right = Math.min(targetWidth, Math.ceil((bounds.right + 2) * sx) + 1);
+  const bottom = Math.min(targetHeight, Math.ceil((bounds.bottom + 2) * sy) + 1);
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
 }
 
 /** result × (1 − mask) + original × mask, per channel (alpha included). */

@@ -30,7 +30,7 @@ import {
 } from "./src/result-history.js";
 import {
   DEFAULT_BRUSH, MAX_POINTS_PER_STROKE, MAX_STROKES, addStroke, canRedo, canUndo, clampBrush, compositeTouchUp,
-  createTouchUpHistory, describeTouchUp, paintStroke, previewSize, rasterizeStrokes, redoStroke, resizeMask,
+  createTouchUpHistory, describeTouchUp, paintStroke, previewSize, rasterizeStrokes, redoStroke, resizeMaskRegion, maskBounds, targetRegion,
   restoredShare, touchUpAction, undoStroke
 } from "./src/touch-up.js";
 import { engineStatusRows } from "./src/engine-status.js";
@@ -1248,6 +1248,17 @@ function touchUpPixels(image, width, height) {
   return context.getImageData(0, 0, width, height).data;
 }
 
+// R151: one rectangle of a photo at its natural size (1:1, no scaling).
+function touchUpRegionPixels(image, region) {
+  const canvas = document.createElement("canvas");
+  canvas.width = region.width;
+  canvas.height = region.height;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Düzeltme alanı oluşturulamadı.");
+  context.drawImage(image, region.x, region.y, region.width, region.height, 0, 0, region.width, region.height);
+  return context.getImageData(0, 0, region.width, region.height).data;
+}
+
 function renderTouchUp() {
   touchUp.frame = 0;
   const { size, mask } = touchUp;
@@ -1355,13 +1366,23 @@ async function saveTouchUp() {
     [original, result] = await Promise.all([loadImage(state.target.file), loadImage(item.blob)]);
     const width = original.image.naturalWidth;
     const height = original.image.naturalHeight;
-    const fullMask = resizeMask(touchUp.mask, touchUp.size.width, touchUp.size.height, width, height);
-    const out = compositeTouchUp(touchUpPixels(original.image, width, height), touchUpPixels(result.image, width, height),
-      fullMask, width, height);
+    // R151: only the painted box is read and blended. Outside it the mask is
+    // exactly zero, so those pixels are the result's, drawn once onto the canvas.
+    // A 12 MP photo no longer needs four full-size pixel and mask copies.
+    const region = targetRegion(maskBounds(touchUp.mask, touchUp.size.width, touchUp.size.height),
+      touchUp.size.width, touchUp.size.height, width, height);
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    canvas.getContext("2d").putImageData(new ImageData(out, width, height), 0, 0);
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Görsel oluşturulamadı.");
+    context.drawImage(result.image, 0, 0, width, height);
+    if (region && region.width > 0 && region.height > 0) {
+      const mask = resizeMaskRegion(touchUp.mask, touchUp.size.width, touchUp.size.height, width, height, region);
+      const out = compositeTouchUp(touchUpRegionPixels(original.image, region),
+        context.getImageData(region.x, region.y, region.width, region.height).data, mask, region.width, region.height);
+      context.putImageData(new ImageData(out, region.width, region.height), region.x, region.y);
+    }
     const blob = await new Promise((resolve, reject) => canvas.toBlob(
       (value) => (value ? resolve(value) : reject(new Error("Görsel oluşturulamadı."))), "image/png"));
     const share = restoredShare(touchUp.original, touchUp.result, touchUp.mask);

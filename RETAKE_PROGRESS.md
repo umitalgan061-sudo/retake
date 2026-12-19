@@ -1348,3 +1348,10 @@ Kullanılabilir referanslar sıralama bütçesinden önce filtrelenir; kullanıl
 R91 #223, merge 5e1e9e7, PR Web quality başarılı (50022958520). Kalibrasyon PNG ve eşli makbuz doğrulaması tamamlandı; fiziksel GPU ayrı. R92 aday: doğrulanmış native PNG'nin baş ölçeği ve çözünürlüğü tarayıcıda yeniden ölçülür; motor kimlik skoru açıkça motor adayına ait olarak etiketlenir. Rapor/ölçüm değişikliği, seçim kuralı yok.
 
 R94 aday: mevcut yerel 25 referansın poz descriptor ve kalite ağırlıklarından yaklaşık 2B görünüm kapsamı; önden görünümde en az 3 geçerli örnekle gözler arası mesafeye normalize medyan bölgesel ölçüler. Kullanıcıya yerel profil panelinde gösterilir, model seçimi değişmez. Gerçek fotoğraf/3B anatomik doğrulama açık.
+
+## R151 — bölgesel düzeltmede bellek (19 Aralık 2026)
+
+- Sorun (bilinen sorun #16): bölgesel düzeltme kaydedilirken orijinal, sonuç, çıktı ve maske tam çözünürlükte ayrı ayrı kopyalanıyordu; 12 MP bir fotoğrafta bu yaklaşık 190 MB ek dizi demek, iPhone'daki tuval bellek sınırına takılabilir.
+- Yapılan: `src/touch-up.js` `maskBounds`, `targetRegion`, `resizeMaskRegion`. Kaydetme sonucu tuvale bir kez çiziyor; yalnız boyanan kutunun tam çözünürlükteki karşılığını okuyup karıştırıyor. Kutu dışında maske tam sıfır olduğundan çıktı piksel piksel aynı.
+- Kanıt: `tests/r151-touch-up-region.test.js` dört farklı boyutta bölge maskesinin tam maskeyle birebir eşit olduğunu ve kutu dışında sıfır kaldığını, bölgesel karıştırmanın tam karıştırmayla aynı fotoğrafı verdiğini sınar. Web v140.
+- Ölçülmedi: telefonda gerçek bellek kullanımı.

@@ -5,7 +5,7 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R144** (`cd373a8`, `retake-shell-v139`); R145–R148 web'i değiştirmedi | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (197 dosya); R145, R146 ve R148 birleşmelerinden sonra da aynı doğrulama yeşil |
+| Web (Hosting) | R151 bölgesel düzeltme bellek düzeltmesi (`retake-shell-v140`) yayına alınıyor; önceki canlı R144 (`cd373a8`, v139) | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (197 dosya); R145, R146 ve R148 birleşmelerinden sonra da aynı doğrulama yeşil |
 | Kalite hattı (motor, main) | `portrait-quality-20261216-r135` (R143); R144–R148 motoru değiştirmedi | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125, R128, R129) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |

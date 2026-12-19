@@ -140,6 +140,7 @@
               <div class="tool-actions">
                 <button id="inspectButton" class="download-button" type="button" title="Sonucu büyük görünümde yakınlaştırarak incele">İncele</button>
                 <button id="favoriteButton" class="download-button" type="button" aria-pressed="false" title="Favori görünüm, geçmiş dolduğunda silinmez (geçmiş saklama kapalıysa bu sekme açık kaldıkça)">♡ Favori</button>
+                <button id="touchUpButton" class="download-button" type="button" title="Fırçayla boyadığın yerleri orijinal fotoğrafa döndür; sonuç yeni bir görünüm olarak eklenir">Düzelt</button>
               </div>
               <button id="useResultAsTargetButton" class="download-button" type="button" hidden>Bu görünümü hedef fotoğraf yap</button>
             </div>
@@ -353,6 +354,25 @@
       <button id="dialogCancel" class="dialog-button secondary" type="submit" value="cancel">Vazgeç</button>
       <button id="dialogConfirm" class="dialog-button primary" type="submit" value="confirm">Devam et</button>
     </form>
+  </dialog>
+  <dialog id="touchUpDialog" class="inspector-dialog touch-up-dialog" aria-labelledby="touchUpTitle">
+    <div class="inspector-bar">
+      <strong id="touchUpTitle">Bölgesel düzeltme</strong>
+      <div class="inspector-actions">
+        <button id="touchUpRestore" type="button" aria-pressed="true" title="Boyadığın yer orijinal fotoğrafa döner">Orijinale boya</button>
+        <button id="touchUpKeep" type="button" aria-pressed="false" title="Boyadığın yer yeniden sonuca döner">Sonuca boya</button>
+        <label class="inspector-compare">Fırça
+          <input id="touchUpBrush" type="range" min="1" max="20" value="4" aria-label="Fırça boyutu">
+        </label>
+        <button id="touchUpUndo" type="button" disabled title="Geri al (Ctrl+Z)">Geri al</button>
+        <button id="touchUpRedo" type="button" disabled title="Yinele (Ctrl+Shift+Z)">Yinele</button>
+        <button id="touchUpShowMask" type="button" aria-pressed="false">Alanı göster</button>
+        <button id="touchUpCancel" type="button">Vazgeç</button>
+        <button id="touchUpSave" type="button" disabled>Yeni görünüm olarak ekle</button>
+      </div>
+    </div>
+    <div id="touchUpFrame" class="touch-up-frame"><canvas id="touchUpCanvas" aria-label="Düzeltme alanı"></canvas></div>
+    <p id="touchUpNote" class="tool-hint">Fırçayla boyadığın yerler orijinal fotoğrafa döner. Mevcut görünüm değişmez; sonuç yeni bir görünüm olarak eklenir. Fotoğraf bu cihazdan çıkmaz.</p>
   </dialog>
   <dialog id="inspectorDialog" class="inspector-dialog" aria-labelledby="inspectorTitle">
     <div class="inspector-bar">

@@ -1,6 +1,6 @@
 # Retake — bilinen sorunlar
 
-Son güncelleme: 18 Aralık 2026 (R137). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+Son güncelleme: 19 Aralık 2026 (R138). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
 
 | # | Sorun | Kaynak | Durum / plan |
 | --- | --- | --- | --- |
@@ -15,6 +15,7 @@ Son güncelleme: 18 Aralık 2026 (R137). "Kullanıcı gözlemi" satırları kull
 | 8 | Kişisel LoRA bağımsız doğrulanmadı | R52 | Deneme modunda; yeni eğitim yok, A/B kullanıcı onayıyla |
 | 9 | Canlı siteye bu oturumdan doğrudan erişim yok (vekil sunucu 403) | Ortam sınırı | Yayın iş akışının canlı bayt doğrulaması (`verified`, 158/158) kullanılır |
 | 10 | PR #153 açık | Geçmiş | Kapatma kararı kullanıcıda |
+| 16 | Bölgesel yeniden üretim yok; bölgesel düzeltme yalnız orijinale geri boyar. Çok büyük fotoğraflarda (≈12 MP üstü) kaydetme sırasında tarayıcı belleği yüksek kullanılır | R138 incelemesi | Bölgesel yeniden üretim motor değişikliği ve GPU testi ister (gölge mod). Bellek kullanımı telefonda ölçülmedi |
 | 15 | İptal, çalışan GPU adımını kesmez; yerel yeniden çizimde FLUX adayları bitmeden iptal gerçekleşmez | R137 incelemesi | Bilinçli sınır. İptal güvenli noktalarda çalışır; gerçek GPU'da iptalden durmaya kadar geçen süre ölçülmedi |
 | 14 | Sonuç geçmişi ve favoriler sayfa yenilenince kaybolur | R134 incelemesi | Kısmen çözüldü (R136). "Son oturumu bu tarayıcıda sakla" açıksa en yeni oturum geri yüklenebilir; varsayılan kapalı olduğundan açılmadıkça davranış aynı. Yalnız bir oturum saklanır; telefonda gerçek tarayıcı denemesi yapılmadı |
 | 13 | Öğrenilmiş Ultra sırasının gerçekten daha iyi olduğu bağımsız veriyle gösterilmedi | R133 incelemesi | Açık. R133 her beşinci işi bağımsız test yapar ve uyumu raporlar; karar etkisi yok. Veri kullanıcının GPU işlerinden birikecek |

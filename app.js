@@ -33,6 +33,7 @@ import {
   createTouchUpHistory, describeTouchUp, paintStroke, previewSize, rasterizeStrokes, redoStroke, resizeMask,
   restoredShare, touchUpAction, undoStroke
 } from "./src/touch-up.js";
+import { engineStatusRows } from "./src/engine-status.js";
 import { alphaMaskFromRGBA, binaryExtentFromRGBA, compositeMaskedRGBA, compositePreblendedRGBA, inspectOutsideMaskIntegrity } from "./src/face-only.js";
 import { calculateReferenceWeight, getSimilarityTransform, weightedAverageRGBA, summarizeReferenceCoverage, describeReferenceBankCoverage } from "./src/identity-profile.js";
 import {
@@ -70,7 +71,7 @@ import {
   REDRAW_ATTEMPTS_KEY, redrawPhotoKey, advanceRedrawAttempt,
   parseRedrawBox, nativeCompositePlan, nativeCompositeDiagnostic, compareProtectedTile, nativeProofPassed, verifiedNativeDelivery
 } from "./src/generative.js";
-import { hairRedrawAdvice, describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, resultShellEvidence, redrawPolishEvidence, finalNativeGeometryEvidence, describeFinalNativeGeometry, redrawIdentityScope, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY } from "./src/diagnostics.js";
+import { hairRedrawAdvice, describePortraitEdit, buildDiagnosticReport, recommendNextStep, redrawCaution, collectDiagnosticHeaders, redrawCandidateEvidence, resultShellEvidence, redrawPolishEvidence, finalNativeGeometryEvidence, describeFinalNativeGeometry, redrawIdentityScope, describeUltraTiming, describeQualityCompatibility, WEB_QUALITY_REVISION, validQualityRevision, comparisonContext, withComparisonOutput, createQualityBaseline, readQualityBaseline, compareQualityBaseline, QUALITY_BASELINE_KEY, EXPECTED_QUALITY_REVISION, describeResources } from "./src/diagnostics.js";
 import { MIN_UPSCALE, describeNativeFinish, finishUpscaledFace } from "./src/grain.js";
 import {
   bestResultIndex,
@@ -285,6 +286,10 @@ const elements = {
   outputStatus: $("#outputStatus"),
   engineTitle: $("#engineTitle"),
   engineDescription: $("#engineDescription"),
+  engineCentre: $("#engineCentre"),
+  engineCentreList: $("#engineCentreList"),
+  engineCentreTime: $("#engineCentreTime"),
+  engineCentreRefresh: $("#engineCentreRefresh"),
   disabledNote: $("#disabledNote"),
   referencesEmpty: $("#referencesEmpty"),
   referencesGrid: $("#referencesGrid"),
@@ -524,12 +529,15 @@ function updateSwapAvailability() {
 
 async function checkFaceFusionStatus() {
   const base = localFaceFusionBase();
+  state.engineHealth = null;
   if (!base) {
     state.faceFusionStatus = { checked: true, configured: false, message: "Yerel FaceFusion adresi geçersiz." };
   } else {
     try {
       const response = await engineFetch("/health", { headers: { Accept: "application/json" } });
       const health = await response.json().catch(() => ({}));
+      // R139: the status centre shows what the engine reported, even when it is not usable.
+      state.engineHealth = response.ok && health && typeof health === "object" ? health : null;
       if (response.status === 401) {
         throw new Error("Eşleştirme kodu gerekli veya hatalı. Motor bağlantısı bölümünden kodu gir.");
       }
@@ -634,7 +642,49 @@ async function checkFaceFusionStatus() {
     elements.engineTitle.textContent = "Yerel düzenleme motoru çevrimdışı";
     elements.engineDescription.textContent = state.faceFusionStatus.message;
   }
+  state.engineHealthAt = Date.now();
+  renderEngineCentre();
   updateSwapAvailability();
+}
+
+// R139: engine and GPU status centre, read from /health only (no extra requests).
+function renderEngineCentre() {
+  if (!elements.engineCentreList) return;
+  const rows = engineStatusRows(state.engineHealth, {
+    expectedRevision: EXPECTED_QUALITY_REVISION,
+    nowMs: Date.now(),
+    error: state.faceFusionStatus?.message || "",
+    remote: Boolean(state.engine?.remote),
+    describeResources
+  });
+  elements.engineCentreList.replaceChildren(...rows.flatMap((row) => {
+    const term = document.createElement("dt");
+    term.textContent = row.label;
+    const value = document.createElement("dd");
+    value.textContent = row.value;
+    value.dataset.tone = row.tone;
+    return [term, value];
+  }));
+  if (elements.engineCentreTime && state.engineHealthAt) {
+    elements.engineCentreTime.textContent = "Son okuma " + new Date(state.engineHealthAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  }
+}
+
+function initializeEngineCentre() {
+  if (!elements.engineCentre) return;
+  const refresh = async () => {
+    if (elements.engineCentreRefresh.disabled) return;
+    elements.engineCentreRefresh.disabled = true;
+    try {
+      await checkFaceFusionStatus();
+    } finally {
+      elements.engineCentreRefresh.disabled = false;
+    }
+  };
+  elements.engineCentreRefresh.addEventListener("click", refresh);
+  elements.engineCentre.addEventListener("toggle", () => {
+    if (elements.engineCentre.open && !state.isSwapping) refresh();
+  });
 }
 function createObjectURL(blob) {
   return URL.createObjectURL(blob);
@@ -4840,6 +4890,7 @@ async function initializeApp() {
   initializeInspector();
   initializeHistoryKeeper();
   initializeTouchUp();
+  initializeEngineCentre();
 
   // The sculpture's opening animation gets the first seconds to itself; the
   // heavy work (face model, 25 reference photos) starts once the page is

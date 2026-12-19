@@ -5,8 +5,8 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R137** (`c3fa81e`, `retake-shell-v132`); R138 PR'ı birleşince v133 beklenir | 18 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (194 dosya) |
-| Kalite hattı (motor, main) | `portrait-quality-20261216-r133` (R137); R138 motoru değiştirmedi | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
+| Web (Hosting) | **Canlıda R138** (`dd112a2`, `retake-shell-v133`); R139 PR'ı birleşince v134 beklenir | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (195 dosya) |
+| Kalite hattı (motor, main) | `portrait-quality-20261216-r133` (R137); R138–R139 motoru değiştirmedi | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125, R128, R129) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
 | Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
@@ -170,3 +170,7 @@ Motor r133 (`/api/jobs/<id>/cancel`, güvenli noktada `JobCancelled`, temizlik v
 ### R138 — bölgesel düzeltme fırçası
 
 Yalnız web (v133): "Düzelt" penceresi, geri al/yinele, sonuç yeni görünüm olarak eklenir. Motor değişmedi. Gerçek telefonda bellek ve dokunmatik fırça denemesi yapılmadı.
+
+### R139 — motor ve GPU durum merkezi
+
+Yalnız web (v134): motor kartı altında `/health`'ten okunan durum satırları. Motor değişmedi. PC'deki motorun gerçek yanıtıyla bu oturumda denenmedi (motora buradan erişilemiyor); satırlar test verisiyle doğrulandı.

@@ -31,6 +31,7 @@ try:
     from .native_texture_finish import native_texture_candidate
     from .managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from .job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
+    from .model_integrity import BackgroundModelCheck
     from .retake_auto_update import public_summary as auto_update_public, read_state as read_auto_update_state, state_path as auto_update_state_path
     from .ultra_step_budget import InJobPatience, StepHistory, StepPlan, REFINE_NEAR_MISS
     from . import generative_portrait as generative
@@ -87,6 +88,7 @@ except ImportError:
     from native_texture_finish import native_texture_candidate
     from managed_flux2 import MODEL as MANAGED_FLUX, ManagedFluxError, managed_diagnostics, flux_job_blocked, claim_flux_attempt, note_flux_success, note_flux_failure
     from job_result_store import LocalResultStore, TTL_SECONDS as DISK_RESULT_TTL_SECONDS
+    from model_integrity import BackgroundModelCheck
     from retake_auto_update import public_summary as auto_update_public, read_state as read_auto_update_state, state_path as auto_update_state_path
     from ultra_step_budget import InJobPatience, StepHistory, StepPlan, REFINE_NEAR_MISS
     import generative_portrait as generative
@@ -211,7 +213,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r134"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r135"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -5255,6 +5257,40 @@ def free_disk_mb(folder: str | None = None, usage: Any = shutil.disk_usage) -> f
         return None
 
 
+MODEL_CHECK_DELAY_SECONDS = 120
+MODEL_CHECK_RETRY_SECONDS = 60
+
+
+def model_integrity_summary(server: Any) -> dict[str, Any]:
+    """R143: the background model check's result for /health (names and counts only)."""
+    check = getattr(server, "model_check", None)
+    if check is None:
+        return {"status": "off"}
+    try:
+        return check.summary()
+    except Exception:
+        return {"status": "unmeasured"}
+
+
+def start_model_integrity_check(server: Any, *, sleep: Any = time.sleep) -> threading.Thread | None:
+    """R143: one CRC pass over the FaceFusion models, after start-up and only while
+    no job runs, so it never slows a job. It reports; it never deletes or downloads."""
+    if os.environ.get("RETAKE_MODEL_INTEGRITY", "").strip().lower() in {"0", "off", "false", "no"}:
+        server.model_check = None
+        return None
+    server.model_check = BackgroundModelCheck(Path(server.facefusion_dir) / ".assets" / "models")
+
+    def wait_then_check() -> None:
+        sleep(MODEL_CHECK_DELAY_SECONDS)
+        while INFERENCE_LOCK.locked():
+            sleep(MODEL_CHECK_RETRY_SECONDS)
+        server.model_check.run()
+
+    thread = threading.Thread(target=wait_then_check, name="retake-model-integrity", daemon=True)
+    thread.start()
+    return thread
+
+
 def low_disk_refusal(usage: Any = shutil.disk_usage, folders: tuple[str, ...] | None = None) -> str | None:
     """A Turkish refusal when a job folder has less than the minimum free; None otherwise.
     An unreadable disk never blocks a job (the job's own errors still apply)."""
@@ -5742,6 +5778,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             # R141: free space where jobs write; a job is refused below the minimum.
             "disk_free_mb": (lambda free: round(free) if free is not None else None)(free_disk_mb()),
             "disk_min_mb": min_free_disk_mb(),
+            # R143: FaceFusion model CRC check, once after start-up while idle.
+            "model_integrity": model_integrity_summary(self.server),
             # R118: opt-in persistent realism worker (RETAKE_PERSISTENT_REALISM=1), default off.
             "persistent_realism": persistent_realism_enabled(),
             # R119: opt-in self-correction executor (RETAKE_SELF_CORRECTION=1), default off.
@@ -6223,6 +6261,7 @@ def main() -> int:
     server.pairing_token = load_pairing_token(args.pairing_token_file) if args.enable_pairing else ""  # type: ignore[attr-defined]
     # Retain only completed engine PNGs locally, with a bounded expiry.
     server.result_store = None if os.environ.get("RETAKE_LOCAL_RESULT_RECOVERY", "").strip().lower() in {"0", "off", "false", "no"} else LocalResultStore()
+    start_model_integrity_check(server)
     if server.result_store is not None:
         server.result_store.prune()
     server.identity_cache = IdentityReportCache()  # type: ignore[attr-defined]

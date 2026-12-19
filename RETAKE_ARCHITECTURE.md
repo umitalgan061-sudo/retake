@@ -61,6 +61,7 @@ Kazanan seçimi `prefer_ultra_candidate` (kimlik önce, `IDENTITY_BAND` 0.010) i
 | R120 bakış, R121 dudak/diş tonu, R122 sakal onarımı | `tools/retake_appearance.py` ve ilgili modüller | Bayrak, kapalı |
 | R123 sahneye uyarlanmış ten tonu | `photo_naturalness.scene_tone_settings` | `RETAKE_SCENE_TONE=1`, kapalı |
 | R124 önce anatomi (ölçülmüş anatomi vetosu az olan aday, kimlik bandı içindeyse kazanır) | `tools/identity_method.py` | `RETAKE_ANATOMY_FIRST=1`, kapalı; `X-Retake-Identity-Method` her zaman gölge rapor |
+| R145 güvenilirlik matrisi | `retake_full_validation.reliability_matrix` | 12 durum, `/health` + yerel denetimler; gözlenemeyen durum tamam sayılmaz |
 | R144 güncellemede düşük disk | `retake_auto_update.check_once` `low-disk` | 1024 MB altında betik çalışmaz, commit suçlanmaz; web v139 |
 | R143 model bütünlüğü | `tools/model_integrity.py` + `facefusion_local_server.start_model_integrity_check` + `describeModels` | `RETAKE_MODEL_INTEGRITY` (varsayılan açık, yalnız rapor), motor r135, web v138 |
 | R142 yarım kalan iş | `src/job-delivery.js` `parsePendingJob`/`orphanJobState` + `app.js` `checkOrphanJob` | `sessionStorage` `retake-pending-job-v1` (yalnız kimlik/tür/zaman), `beforeunload`, iptal ucu; web v137 |

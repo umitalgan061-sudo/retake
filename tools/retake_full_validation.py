@@ -175,6 +175,90 @@ def auto_update_state(ctx: doctor.Context) -> dict[str, Any]:
     return {"enabled": True, "result": result if re.fullmatch(r"[a-z-]{1,32}", result) else None, "minutes_ago": minutes}
 
 
+# R145: the twelve failure cases of the reliability programme, each with its guard,
+# the test that proves the guard, and what this computer shows right now.
+# Nothing here simulates a failure on the user's PC; "bilgi" means the guard
+# exists but this report cannot observe it, never that it was tested here.
+RELIABILITY_CASES = (
+    ("gpu-oom", "GPU belleği yetmezse", "FLUX belleği tek kez boşaltıp yeniden dener; gerçekçilik süreci çökerse aday atlanır, iş bozulmaz",
+     "tests/test_r63_flux_oom_retry.py"),
+    ("no-cuda", "CUDA yoksa", "web işi başlatmaz ve nedenini söyler; doktor uyarır", "tests/test_retake_doctor.py"),
+    ("corrupt-model", "Model bozuksa", "CRC denetimi (bu araç ve motorun açılış sonrası denetimi); hiçbir model silinmez",
+     "tests/test_r143_model_integrity.py"),
+    ("engine-crash", "Motor çökerse", "gerçekçilik süreci yeniden başlatılır; işin hatası Türkçe döner, web yeniden bağlanmayı dener",
+     "tests/test_r99_realism_crash.py"),
+    ("browser-refresh", "Sayfa yenilenirse", "çıkışta onay; motorda kalan iş görünür ve durdurulabilir", "tests/r142-orphan-job.test.js"),
+    ("offline", "İnternet yoksa", "uygulama kabuğu önbellekten açılır; yerel motor internet gerektirmez (eşleştirilmiş tünel gerektirir)",
+     "tests/job-delivery.test.js"),
+    ("half-finished", "İş yarıda kalırsa", "biten sonuç bilgisayarda sınırlı süre saklanır; indirme yeniden denenir, iş yeniden başlatılmaz",
+     "tests/test_job_result_store.py"),
+    ("concurrent", "Aynı anda iki iş", "tek GPU kilidi; ikinci iş 409 ile reddedilir", "tests/test_engine_server.py"),
+    ("version-mismatch", "Sürümler uyuşmazsa", "web, motorun kalite paketini karşılaştırır ve eskiyse uyarır", "tests/r139-engine-centre.test.js"),
+    ("failed-update", "Güncelleme başarısızsa", "yalnız testten geçmiş commit kurulur; doğrulanamazsa geri alınır ve o commit engellenir",
+     "tests/test_auto_update.py"),
+    ("low-disk", "Disk dolarsa", "motor işi baştan reddeder (507); güncelleme bekler", "tests/test_r141_low_disk.py"),
+    ("hosting-quota", "Firebase kotası", "yayın sürüm saklama sınırına uyar; yayın iş akışı canlı dosyaları doğrular",
+     "tests/firebase-hosting-storage.test.js"),
+)
+
+
+def _row(case: tuple[str, str, str, str], status: str, now: str) -> dict[str, Any]:
+    key, label, guard, test = case
+    return {"case": key, "label": label, "guard": guard, "test": test, "status": status, "now": now}
+
+
+def reliability_matrix(report: dict[str, Any], health: dict | None) -> list[dict[str, Any]]:
+    health = health if isinstance(health, dict) else None
+    cases = {case[0]: case for case in RELIABILITY_CASES}
+    v = report.get("versions") or {}
+    rows: list[dict[str, Any]] = []
+    gpu = (health or {}).get("gpu") if health else None
+    if isinstance(gpu, dict) and gpu.get("measured") is True and isinstance(gpu.get("vram_free_mb"), (int, float)):
+        low = health.get("busy") is False and gpu["vram_free_mb"] < 2000
+        rows.append(_row(cases["gpu-oom"], "warn" if low else "info",
+                         f"motor boştayken {round(gpu['vram_free_mb'])} MB ekran belleği boş" if low else "koruma var; bu raporda bellek taşması denenmez"))
+    else:
+        rows.append(_row(cases["gpu-oom"], "unmeasured", "ekran belleği okunamadı"))
+    cuda = (health or {}).get("cuda") if health else None
+    rows.append(_row(cases["no-cuda"], "unmeasured" if cuda is None else ("ok" if cuda else "fail"),
+                     "motor okunamadı" if cuda is None else ("CUDA hazır" if cuda else "CUDA bulunamadı")))
+    models = report.get("models") or {}
+    model_status = {"ok": "ok", "fail": "fail", "info": "info"}.get(models.get("status"), "unmeasured")
+    model_now = {"ok": f"{len(models.get('verified') or [])} model doğrulandı", "fail": "bozuk: " + ", ".join((models.get("mismatched") or []) + (models.get("unreadable") or [])),
+                 "info": "karşılaştırma dosyası yok, doğrulanamadı"}.get(model_status, "denetlenmedi")
+    rows.append(_row(cases["corrupt-model"], model_status, model_now))
+    rows.append(_row(cases["engine-crash"], "info" if health else "fail",
+                     "motor yanıt veriyor; çökme bu raporda denenmez" if health else "motor şu an yanıt vermiyor"))
+    rows.append(_row(cases["browser-refresh"], "info", "web uygulamasında; bu raporda denenmez"))
+    rows.append(_row(cases["offline"], "info", "web uygulamasında; bu raporda denenmez"))
+    recovery = (health or {}).get("local_result_recovery") if health else None
+    rows.append(_row(cases["half-finished"], "unmeasured" if recovery is None else ("ok" if recovery else "warn"),
+                     "motor okunamadı" if recovery is None else ("sonuç kurtarma açık" if recovery else "sonuç kurtarma kapalı")))
+    busy = (health or {}).get("busy") if health else None
+    rows.append(_row(cases["concurrent"], "unmeasured" if busy is None else "info",
+                     "motor okunamadı" if busy is None else ("şu an bir iş çalışıyor" if busy else "motor boşta")))
+    match = v.get("engine_matches_repo")
+    rows.append(_row(cases["version-mismatch"], "unmeasured" if match is None else ("ok" if match else "warn"),
+                     "ölçülmedi" if match is None else ("motor depoyla aynı sürümde" if match else "motor depodan farklı sürümde")))
+    update = report.get("auto_update") or {}
+    result = update.get("result")
+    if not update.get("enabled"):
+        rows.append(_row(cases["failed-update"], "info", "otomatik güncelleme kurulu değil"))
+    else:
+        status = "fail" if result == "rollback-failed" else "warn" if result in ("rolled-back", "low-disk", "error") else "ok" if result else "unmeasured"
+        rows.append(_row(cases["failed-update"], status, f"son karar: {result or 'yok'}"))
+    free, minimum = (health or {}).get("disk_free_mb"), (health or {}).get("disk_min_mb")
+    if isinstance(free, (int, float)) and isinstance(minimum, (int, float)) and minimum > 0:
+        status = "fail" if free < minimum else "warn" if free < 3 * minimum else "ok"
+        rows.append(_row(cases["low-disk"], status, f"{round(free)} MB boş, iş için en az {round(minimum)} MB"))
+    else:
+        rows.append(_row(cases["low-disk"], "unmeasured", "motor disk alanını bildirmedi"))
+    site = v.get("site_matches_repo")
+    rows.append(_row(cases["hosting-quota"], "unmeasured" if site is None else ("ok" if site else "warn"),
+                     "ölçülmedi" if site is None else ("yayınlanan dosyalar depoyla aynı" if site else "yayınlanan dosyalar depodan farklı")))
+    return rows
+
+
 def catalog_state(root: Path) -> dict[str, Any]:
     swap = {row["slug"]: row for row in catalog.list_cases(root)}
     redraw = {row["slug"] for row in catalog.list_cases(root, "redraw")}
@@ -382,6 +466,7 @@ def build(ctx: doctor.Context, *, run_mode: str | None = None, scenarios: str = 
         "comparison": [],
         "user_pending": [],
     }
+    report["reliability"] = reliability_matrix(report, health)
     if run_mode:
         if report["engine"]["reachable"] and report["catalog"]["ready"]:
             report["benchmark"] = run_scenarios(run_mode, scenarios, ctx.offline, root)
@@ -504,6 +589,9 @@ def render_text(report: dict[str, Any]) -> str:
                 lines.append(f"  - {label}: kimlik {num('identity', '.4f')} · doğallık {num('naturalness', '.1f')} · "
                              f"süre {num('engine_seconds', '.0f')} sn · VRAM tepe {num('vram_peak', '.0f')} MB · RAM tepe {num('ram_peak', '.0f')} MB")
     lines += performance_lines(report)
+    if report.get("reliability"):
+        lines += ["", "[Güvenilirlik (12 durum; koruma ve bu bilgisayardaki durum)]"]
+        lines += [f"  {STATUS_TR.get(r['status'], r['status'])} {r['label']}: {r['now']} · koruma: {r['guard']}" for r in report["reliability"]]
     if report["comparison"]:
         lines += ["", "[Önceki doğrulamayla karşılaştırma]"] + ["  " + line for line in report["comparison"]]
     problems = [d for d in report["doctor"] if d["status"] in ("fail", "warn")]

@@ -28,6 +28,7 @@ Web ve iOS uygulamalarında kamera açılmaz. `getUserMedia`, WebRTC canlı vide
 - `src/result-history.js`: R136 isteğe bağlı kalıcı görünüm geçmişi (IndexedDB `retake-private-result-history`, tek oturum, varsayılan kapalı, ağ isteği yok).
 - `src/touch-up.js`: R138 bölgesel düzeltme fırçası (orijinale/sonuca boyama, geri al/yinele, yumuşak maske, birleştirme); sonuç yeni görünüm olarak eklenir, işlem tarayıcıda kalır, ağ isteği yok.
 - `src/engine-status.js`: R139 motor ve GPU durum merkezi; motorun `/health` yanıtını Türkçe satırlara çevirir, ölçülmeyeni "ölçülmedi" yazar, ağ isteği yapmaz.
+- `src/qc-centre.js`: R140 kalite kontrol merkezi; seçili görünümün ölçülmüş başlıklarından 10 kontrol satırı üretir, ölçülmeyeni "ölçülmedi" yazar, ağ isteği yapmaz.
 - \`sw.js\`: Uygulama kabuğu ve açıkça izin verilen MediaPipe varlıkları için önbellek.
 - \`manifest.webmanifest\`: PWA adı, başlangıç URL'si, kapsam ve tema.
 - \`tests/core.test.js\`: Node.js yerleşik test koşucusuyla yardımcı fonksiyon testleri.

@@ -131,6 +131,11 @@
             </div>
             <div id="resultTools" class="result-tools" hidden>
               <div id="qualityBadge" class="quality-badge" hidden></div>
+              <details id="qcCentre" class="qc-centre" hidden>
+                <summary>Kalite kontrol <span id="qcSummary" class="tool-hint"></span></summary>
+                <ul id="qcList" class="qc-list"></ul>
+                <p class="tool-hint">Yalnız motorun ve tarayıcının bu görünüm için ölçtükleri gösterilir; ölçülmeyen kontrol "ölçülmedi" yazar ve geçmiş sayılmaz.</p>
+              </details>
               <label class="tool-row" for="compareRange"><span>Önce / Sonra</span><span class="tool-hint">kaydır · ya da fotoğrafa basılı tut</span></label>
               <input id="compareRange" class="tool-range" type="range" min="0" max="100" value="0" aria-label="Önce ve sonra karşılaştırma">
               <label class="tool-row" for="strengthRange"><span>Dönüşüm gücü</span><b id="strengthValue">%100</b></label>

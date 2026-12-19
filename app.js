@@ -34,6 +34,7 @@ import {
   restoredShare, touchUpAction, undoStroke
 } from "./src/touch-up.js";
 import { engineStatusRows } from "./src/engine-status.js";
+import { QC_STATUS_TEXT, qcChecks, qcSummary } from "./src/qc-centre.js";
 import { alphaMaskFromRGBA, binaryExtentFromRGBA, compositeMaskedRGBA, compositePreblendedRGBA, inspectOutsideMaskIntegrity } from "./src/face-only.js";
 import { calculateReferenceWeight, getSimilarityTransform, weightedAverageRGBA, summarizeReferenceCoverage, describeReferenceBankCoverage } from "./src/identity-profile.js";
 import {
@@ -256,6 +257,9 @@ const elements = {
   originalImage: $("#originalImage"),
   resultTools: $("#resultTools"),
   qualityBadge: $("#qualityBadge"),
+  qcCentre: $("#qcCentre"),
+  qcSummary: $("#qcSummary"),
+  qcList: $("#qcList"),
   profileHealth: $("#profileHealth"),
   compareRange: $("#compareRange"),
   strengthRange: $("#strengthRange"),
@@ -1628,9 +1632,31 @@ function selectResult(index) {
   ].filter(Boolean).join(" · ");
   elements.qualityBadge.textContent = quality;
   elements.qualityBadge.hidden = !quality;
+  renderQcCentre(item);
   updateResultView();
   renderResultHistory();
   updateSwapAvailability();
+}
+
+// R140: quality-control centre for the shown look (measured checks only).
+function renderQcCentre(item) {
+  if (!elements.qcCentre) return;
+  const rows = qcChecks(item, { expectedRevision: EXPECTED_QUALITY_REVISION });
+  elements.qcCentre.hidden = rows.length === 0;
+  elements.qcSummary.textContent = qcSummary(rows).text;
+  elements.qcList.replaceChildren(...rows.map((entry) => {
+    const line = document.createElement("li");
+    line.dataset.status = entry.status;
+    const label = document.createElement("strong");
+    label.textContent = entry.label;
+    const badge = document.createElement("span");
+    badge.className = "qc-status";
+    badge.textContent = QC_STATUS_TEXT[entry.status];
+    const text = document.createElement("span");
+    text.textContent = entry.text;
+    line.append(label, badge, text);
+    return line;
+  }));
 }
 
 function addResult(blob, label, scores = {}, options = {}) {

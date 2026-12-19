@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R140 — kalite kontrol merkezi
+
+- `src/qc-centre.js`: seçili görünüm için on kontrol (kimlik, maske dışı, bölgesel ayrıntı, doğallık, ten/renk, saç, aksesuar kalıntısı, süre, GPU/bellek, kalite paketi) ve özet sayıları. Ağ ve DOM yok.
+- `index.html`/`app.js`/`styles.css`: sonuç araçlarında açılır "Kalite kontrol" bölümü. Kabuk v135.
+- Test: `tests/r140-qc-centre.test.js` (5).
+
 ## R139 — motor ve GPU durum merkezi
 
 - `src/engine-status.js`: `/health` → Türkçe satırlar (CUDA, kalite paketi uyumu, otomatik güncelleme kararları, GPU VRAM, meşguliyet, son iş, deneysel bayraklar, sonuç kurtarma, kişisel model). Ağ ve DOM yok.

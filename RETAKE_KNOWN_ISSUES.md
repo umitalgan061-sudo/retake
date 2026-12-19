@@ -1,6 +1,6 @@
 # Retake — bilinen sorunlar
 
-Son güncelleme: 19 Aralık 2026 (R138). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+Son güncelleme: 19 Aralık 2026 (R139). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
 
 | # | Sorun | Kaynak | Durum / plan |
 | --- | --- | --- | --- |

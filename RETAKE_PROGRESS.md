@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R139 — motor ve GPU durum merkezi
+
+- `src/engine-status.js`: `/health` → Türkçe satırlar (CUDA, kalite paketi uyumu, otomatik güncelleme kararları, GPU VRAM, meşguliyet, son iş, deneysel bayraklar, sonuç kurtarma, kişisel model). Ağ ve DOM yok.
+- `index.html`/`app.js`/`styles.css`: motor kartı altında açılır durum bölümü, "Yenile". Kabuk v134.
+- Test: `tests/r139-engine-centre.test.js` (5); otomatik güncelleme karar listesinin motorla eşleştiği testle denetlenir.
+
 ## R138 — bölgesel düzeltme fırçası
 
 - `src/touch-up.js`: fırça darbesi doğrulama, geri al/yinele geçmişi (en çok 200 darbe), yumuşak fırça maskesi, maske büyütme, birleştirme, orijinale dönen payın ölçümü, klavye kısayolları. Ağ çağrısı yok.

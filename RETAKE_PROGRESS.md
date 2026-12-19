@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R138 — bölgesel düzeltme fırçası
+
+- `src/touch-up.js`: fırça darbesi doğrulama, geri al/yinele geçmişi (en çok 200 darbe), yumuşak fırça maskesi, maske büyütme, birleştirme, orijinale dönen payın ölçümü, klavye kısayolları. Ağ çağrısı yok.
+- `index.html`/`app.js`/`styles.css`: "Düzelt" düğmesi ve düzeltme penceresi; kaydetme yeni görünüm ekler (kaynak korunur); yeniden çizilmiş fotoğrafta düğme gizli. Kabuk v133.
+- Test: `tests/r138-touch-up.test.js` (7).
+
 ## R137 — iş iptali
 
 - Motor: `JobCancelled` (BaseException), `raise_if_cancelled`, `mark_cancelled`; `run_job` ve `run_generative_job` geri çağrılarında güvenli nokta kontrolü; `POST /api/jobs/<id>/cancel` (`_cancel_job`, eşleştirme arkasında); iş durumunda `cancel_requested`/`cancelled`; `/health` → `job_cancel: true`. Kalite hattı r133.

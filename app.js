@@ -28,6 +28,11 @@ import {
 import {
   HISTORY_PREFERENCE_KEY, historyRecord, fitsHistoryBudget, describeSavedHistory, saveHistory, loadHistory, clearHistory
 } from "./src/result-history.js";
+import {
+  DEFAULT_BRUSH, MAX_POINTS_PER_STROKE, MAX_STROKES, addStroke, canRedo, canUndo, clampBrush, compositeTouchUp,
+  createTouchUpHistory, describeTouchUp, paintStroke, previewSize, rasterizeStrokes, redoStroke, resizeMask,
+  restoredShare, touchUpAction, undoStroke
+} from "./src/touch-up.js";
 import { alphaMaskFromRGBA, binaryExtentFromRGBA, compositeMaskedRGBA, compositePreblendedRGBA, inspectOutsideMaskIntegrity } from "./src/face-only.js";
 import { calculateReferenceWeight, getSimilarityTransform, weightedAverageRGBA, summarizeReferenceCoverage, describeReferenceBankCoverage } from "./src/identity-profile.js";
 import {
@@ -176,6 +181,18 @@ const elements = {
   useResultAsTargetButton: $("#useResultAsTargetButton"),
   inspectButton: $("#inspectButton"),
   favoriteButton: $("#favoriteButton"),
+  touchUpButton: $("#touchUpButton"),
+  touchUpDialog: $("#touchUpDialog"),
+  touchUpCanvas: $("#touchUpCanvas"),
+  touchUpRestore: $("#touchUpRestore"),
+  touchUpKeep: $("#touchUpKeep"),
+  touchUpBrush: $("#touchUpBrush"),
+  touchUpUndo: $("#touchUpUndo"),
+  touchUpRedo: $("#touchUpRedo"),
+  touchUpShowMask: $("#touchUpShowMask"),
+  touchUpCancel: $("#touchUpCancel"),
+  touchUpSave: $("#touchUpSave"),
+  touchUpNote: $("#touchUpNote"),
   inspectorDialog: $("#inspectorDialog"),
   inspectorFrame: $("#inspectorFrame"),
   inspectorLayer: $("#inspectorLayer"),
@@ -1157,6 +1174,221 @@ function bindInspectorSurface(surface) {
   }
 }
 
+// R138: regional touch-up. Paint where the result should go back to the
+// original photo; the outcome is added as a new look and the shown one stays.
+const touchUp = {
+  history: createTouchUpHistory(), mode: "restore", radius: DEFAULT_BRUSH, stroke: null, mask: null,
+  size: null, original: null, result: null, item: null, showMask: false, busy: false, frame: 0
+};
+
+function touchUpPixels(image, width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Düzeltme alanı oluşturulamadı.");
+  context.drawImage(image, 0, 0, width, height);
+  return context.getImageData(0, 0, width, height).data;
+}
+
+function renderTouchUp() {
+  touchUp.frame = 0;
+  const { size, mask } = touchUp;
+  if (!size || !mask) return;
+  const out = compositeTouchUp(touchUp.original, touchUp.result, mask, size.width, size.height);
+  if (touchUp.showMask) {
+    for (let i = 0; i < mask.length; i++) {
+      const weight = mask[i] * 0.45;
+      if (weight <= 0) continue;
+      out[i * 4] = Math.round(out[i * 4] * (1 - weight) + 255 * weight);
+      out[i * 4 + 1] = Math.round(out[i * 4 + 1] * (1 - weight) + 64 * weight);
+      out[i * 4 + 2] = Math.round(out[i * 4 + 2] * (1 - weight) + 64 * weight);
+    }
+  }
+  elements.touchUpCanvas.getContext("2d").putImageData(new ImageData(out, size.width, size.height), 0, 0);
+  showTouchUpState();
+}
+
+function scheduleTouchUpRender() {
+  if (!touchUp.frame) touchUp.frame = requestAnimationFrame(renderTouchUp);
+}
+
+function showTouchUpState() {
+  elements.touchUpUndo.disabled = !canUndo(touchUp.history);
+  elements.touchUpRedo.disabled = !canRedo(touchUp.history);
+  elements.touchUpSave.disabled = touchUp.busy || !canUndo(touchUp.history);
+  elements.touchUpRestore.setAttribute("aria-pressed", String(touchUp.mode === "restore"));
+  elements.touchUpKeep.setAttribute("aria-pressed", String(touchUp.mode === "keep"));
+  elements.touchUpShowMask.setAttribute("aria-pressed", String(touchUp.showMask));
+}
+
+function setTouchUpHistory(history) {
+  touchUp.history = history;
+  touchUp.mask = rasterizeStrokes(history.strokes, touchUp.size.width, touchUp.size.height);
+  scheduleTouchUpRender();
+}
+
+function setTouchUpBrush(value) {
+  touchUp.radius = clampBrush(value);
+  elements.touchUpBrush.value = String(Math.round(touchUp.radius * 100));
+}
+
+async function openTouchUp() {
+  const item = state.result;
+  if (!item || !state.target || item.generative || touchUp.busy) return;
+  touchUp.busy = true;
+  let original = null;
+  let result = null;
+  try {
+    [original, result] = await Promise.all([loadImage(state.target.file), loadImage(item.blob)]);
+    const size = previewSize(original.image.naturalWidth, original.image.naturalHeight);
+    touchUp.original = touchUpPixels(original.image, size.width, size.height);
+    touchUp.result = touchUpPixels(result.image, size.width, size.height);
+    touchUp.size = size;
+    touchUp.item = item;
+  } catch {
+    showToast("Düzeltme alanı hazırlanamadı; görünüm değişmedi.");
+    return;
+  } finally {
+    if (original) URL.revokeObjectURL(original.url);
+    if (result) URL.revokeObjectURL(result.url);
+    touchUp.busy = false;
+  }
+  touchUp.history = createTouchUpHistory();
+  touchUp.mask = new Float32Array(touchUp.size.width * touchUp.size.height);
+  touchUp.stroke = null;
+  touchUp.mode = "restore";
+  touchUp.showMask = false;
+  elements.touchUpCanvas.width = touchUp.size.width;
+  elements.touchUpCanvas.height = touchUp.size.height;
+  if (elements.inspectorDialog?.open) closeInspector();
+  if (!elements.touchUpDialog.open) elements.touchUpDialog.showModal();
+  renderTouchUp();
+}
+
+function finishTouchUp() {
+  if (elements.touchUpDialog.open) elements.touchUpDialog.close();
+  touchUp.original = touchUp.result = touchUp.mask = touchUp.item = null;
+  touchUp.history = createTouchUpHistory();
+}
+
+async function cancelTouchUp() {
+  if (touchUp.busy) return;
+  if (canUndo(touchUp.history)) {
+    const confirmed = await showAppDialog({
+      title: "Düzeltme kaydedilmedi",
+      message: "Boyadığın alanlar kaybolur. Görünümlerin değişmez.",
+      confirmLabel: "Kaydetmeden kapat",
+      cancelLabel: "Düzeltmeye dön",
+      danger: true
+    });
+    if (!confirmed) return;
+  }
+  finishTouchUp();
+}
+
+async function saveTouchUp() {
+  const item = touchUp.item;
+  if (!item || touchUp.busy || !canUndo(touchUp.history) || !state.target) return;
+  touchUp.busy = true;
+  showTouchUpState();
+  let original = null;
+  let result = null;
+  try {
+    [original, result] = await Promise.all([loadImage(state.target.file), loadImage(item.blob)]);
+    const width = original.image.naturalWidth;
+    const height = original.image.naturalHeight;
+    const fullMask = resizeMask(touchUp.mask, touchUp.size.width, touchUp.size.height, width, height);
+    const out = compositeTouchUp(touchUpPixels(original.image, width, height), touchUpPixels(result.image, width, height),
+      fullMask, width, height);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d").putImageData(new ImageData(out, width, height), 0, 0);
+    const blob = await new Promise((resolve, reject) => canvas.toBlob(
+      (value) => (value ? resolve(value) : reject(new Error("Görsel oluşturulamadı."))), "image/png"));
+    const share = restoredShare(touchUp.original, touchUp.result, touchUp.mask);
+    const strokes = touchUp.history.strokes.length;
+    touchUp.busy = false;
+    finishTouchUp();
+    addResult(blob, item.label + " · bölgesel düzeltme", { touchUp: { strokes, restoredShare: share } }, { protect: item });
+    showToast("Düzeltilmiş görünüm eklendi; önceki görünüm de geçmişte duruyor.");
+  } catch {
+    showToast("Düzeltme kaydedilemedi; görünümlerin değişmedi.");
+  } finally {
+    if (original) URL.revokeObjectURL(original.url);
+    if (result) URL.revokeObjectURL(result.url);
+    touchUp.busy = false;
+    if (elements.touchUpDialog.open) showTouchUpState();
+  }
+}
+
+function touchUpPoint(event) {
+  const box = elements.touchUpCanvas.getBoundingClientRect();
+  if (!box.width || !box.height) return null;
+  return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+}
+
+function endTouchUpStroke() {
+  const stroke = touchUp.stroke;
+  touchUp.stroke = null;
+  if (!stroke) return;
+  const history = addStroke(touchUp.history, stroke);
+  // The oldest stroke falls off at the cap: paint the mask again from the list.
+  if (history.strokes.length === MAX_STROKES) setTouchUpHistory(history);
+  else touchUp.history = history;
+  showTouchUpState();
+}
+
+function initializeTouchUp() {
+  if (!elements.touchUpDialog || !elements.touchUpButton) return;
+  elements.touchUpButton.addEventListener("click", openTouchUp);
+  elements.touchUpCancel.addEventListener("click", cancelTouchUp);
+  elements.touchUpSave.addEventListener("click", saveTouchUp);
+  elements.touchUpRestore.addEventListener("click", () => { touchUp.mode = "restore"; showTouchUpState(); });
+  elements.touchUpKeep.addEventListener("click", () => { touchUp.mode = "keep"; showTouchUpState(); });
+  elements.touchUpBrush.addEventListener("input", () => setTouchUpBrush(Number(elements.touchUpBrush.value) / 100));
+  elements.touchUpUndo.addEventListener("click", () => setTouchUpHistory(undoStroke(touchUp.history)));
+  elements.touchUpRedo.addEventListener("click", () => setTouchUpHistory(redoStroke(touchUp.history)));
+  elements.touchUpShowMask.addEventListener("click", () => { touchUp.showMask = !touchUp.showMask; scheduleTouchUpRender(); });
+  elements.touchUpDialog.addEventListener("cancel", (event) => { event.preventDefault(); cancelTouchUp(); });
+  elements.touchUpDialog.addEventListener("keydown", (event) => {
+    const action = touchUpAction(event);
+    if (!action || !touchUp.size) return;
+    event.preventDefault();
+    if (action === "undo") setTouchUpHistory(undoStroke(touchUp.history));
+    else if (action === "redo") setTouchUpHistory(redoStroke(touchUp.history));
+    else if (action === "brush-down") setTouchUpBrush(touchUp.radius - 0.01);
+    else if (action === "brush-up") setTouchUpBrush(touchUp.radius + 0.01);
+  });
+  const canvas = elements.touchUpCanvas;
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!touchUp.size || touchUp.busy || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const point = touchUpPoint(event);
+    if (!point) return;
+    canvas.setPointerCapture?.(event.pointerId);
+    touchUp.stroke = { mode: touchUp.mode, radius: touchUp.radius, points: [point], pointerId: event.pointerId };
+    paintStroke(touchUp.mask, touchUp.size.width, touchUp.size.height, { ...touchUp.stroke, points: [point] });
+    scheduleTouchUpRender();
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    const stroke = touchUp.stroke;
+    if (!stroke || stroke.pointerId !== event.pointerId) return;
+    const point = touchUpPoint(event);
+    if (!point) return;
+    const last = stroke.points[stroke.points.length - 1];
+    stroke.points.push(point);
+    paintStroke(touchUp.mask, touchUp.size.width, touchUp.size.height, { ...stroke, points: [last, point] });
+    scheduleTouchUpRender();
+    if (stroke.points.length >= MAX_POINTS_PER_STROKE) endTouchUpStroke();
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    canvas.addEventListener(type, (event) => {
+      if (touchUp.stroke?.pointerId === event.pointerId) endTouchUpStroke();
+    });
+  }
+}
+
 function initializeInspector() {
   if (!elements.inspectorDialog || !elements.inspectButton) return;
   elements.inspectButton.addEventListener("click", openInspector);
@@ -1279,10 +1511,14 @@ function selectResult(index) {
   elements.strengthRange.disabled = item.generative === true;
   if (item.generative) elements.strengthRange.value = "100";
   elements.useResultAsTargetButton.hidden = item.generative !== true;
+  // A regenerated photo is not a face layer over the original: painting the
+  // original back into it would ghost two heads, so touch-up is not offered.
+  if (elements.touchUpButton) elements.touchUpButton.hidden = item.generative === true;
   showFavoriteState(item);
   if (elements.inspectorDialog?.open) showInspectorItem();
   scheduleHistorySave();
   const quality = [
+    describeTouchUp(item.touchUp),
     describeSimilarity(item.similarity, item.before, item.referenceMedian),
     redrawIdentityScope(item.diagnostics || {}),
     describeFinalNativeGeometry(item.diagnostics || {}),
@@ -1417,6 +1653,11 @@ function addResult(blob, label, scores = {}, options = {}) {
     naturalness: scores.naturalness ?? null,
     identityModel: scores.identityModel || "",
     shapeTwin: scores.shapeTwin || "",
+    // R138: a touch-up of another look; its identity was not measured again.
+    touchUp: scores.touchUp && typeof scores.touchUp === "object"
+      ? { strokes: Number.isInteger(scores.touchUp.strokes) ? scores.touchUp.strokes : 0,
+          restoredShare: Number.isFinite(scores.touchUp.restoredShare) ? scores.touchUp.restoredShare : null }
+      : null,
     // R41: a regenerated full photo, not a face layer over the original.
     generative: scores.generative === true
   };
@@ -4598,6 +4839,7 @@ async function initializeApp() {
   initializeHoldToCompare();
   initializeInspector();
   initializeHistoryKeeper();
+  initializeTouchUp();
 
   // The sculpture's opening animation gets the first seconds to itself; the
   // heavy work (face model, 25 reference photos) starts once the page is

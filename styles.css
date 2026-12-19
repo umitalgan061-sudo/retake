@@ -748,3 +748,8 @@ h1 em { display: inline-block; color: var(--ink); font-family: var(--font-serif)
 .inspector-pane.is-panning { cursor: grabbing; }
 .inspector-pane figcaption { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; font-size: .8rem; color: #fff; border-radius: 6px; background: rgba(0,0,0,.6); pointer-events: none; }
 @media (max-width: 700px) { .inspector-side { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+/* R138: regional touch-up brush. */
+.touch-up-frame { position: relative; flex: 1 1 auto; min-height: 200px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 8px; background: #000; }
+.touch-up-frame canvas { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; touch-action: none; cursor: crosshair; }
+.touch-up-dialog #touchUpSave:not(:disabled) { color: var(--lime); border-color: var(--lime); }
+.inspector-actions button:disabled { opacity: .45; cursor: default; }

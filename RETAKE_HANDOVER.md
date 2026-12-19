@@ -76,6 +76,7 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R138: "Düzelt" → fırçayla seçilen yerler orijinale döner, sonuç yeni görünüm olarak eklenir; yalnız tarayıcıda, motor çağrılmaz. Bölgesel yeniden üretim yok (GPU testi gerekir).
 R137: bekleme ekranında "İptal et" → motor `/api/jobs/<id>/cancel`; iş bir sonraki güvenli noktada sonuçsuz durur, temizlik çalışır, GPU kilidi bırakılır. Motor r133.
 R136: "Son oturumu bu tarayıcıda sakla" (varsayılan kapalı) ile fotoğraf ve 6 görünüm IndexedDB'de tutulur, geri yüklenir veya onayla silinir; favori ♥.
 R135: İncele penceresinde "Karşılaştır" (orijinal veya başka aday) ve "Yan yana" düzeni (aynı yakınlaştırma); pencere sonucu indirilecek güçte gösterir.

@@ -61,6 +61,7 @@ Kazanan seçimi `prefer_ultra_candidate` (kimlik önce, `IDENTITY_BAND` 0.010) i
 | R120 bakış, R121 dudak/diş tonu, R122 sakal onarımı | `tools/retake_appearance.py` ve ilgili modüller | Bayrak, kapalı |
 | R123 sahneye uyarlanmış ten tonu | `photo_naturalness.scene_tone_settings` | `RETAKE_SCENE_TONE=1`, kapalı |
 | R124 önce anatomi (ölçülmüş anatomi vetosu az olan aday, kimlik bandı içindeyse kazanır) | `tools/identity_method.py` | `RETAKE_ANATOMY_FIRST=1`, kapalı; `X-Retake-Identity-Method` her zaman gölge rapor |
+| R138 bölgesel düzeltme | `src/touch-up.js` + `app.js` `openTouchUp`/`saveTouchUp` | Yalnız tarayıcı; önizleme maskesi (≤1024 px) tam çözünürlüğe büyütülür; yeni görünüm, kaynak korunur; web v133 |
 | R137 iş iptali | `facefusion_local_server.JobCancelled` / `_cancel_job` / `src/job-delivery.js` `cancelState` | Bayrak yok (yalnız kullanıcı isteyince), `POST /api/jobs/<id>/cancel`, `/health` `job_cancel`, motor r133, web v132 |
 | R136 isteğe bağlı kalıcı görünüm geçmişi | `src/result-history.js` / `app.js` `initializeHistoryKeeper` | `retake-keep-history-v1` (varsayılan kapalı), IndexedDB `retake-private-result-history`, web v131 |
 | R135 aday karşılaştırma ve yan yana düzen | `src/studio.js` `compareChoices`/`inspectorStrength` / `app.js` `bindInspectorSurface` | Bayrak yok (yalnız görünüm), web v130 |

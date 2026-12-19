@@ -26,6 +26,7 @@ Web ve iOS uygulamalarında kamera açılmaz. `getUserMedia`, WebRTC canlı vide
 - \`src/core.js\`: Görsel doğrulama, landmark sınır kutusu, aspect-ratio ve dosya boyutu yardımcıları.
 - `src/studio.js`: R134 sonuç inceleme penceresinin saf hesapları (yakınlaştırma/kaydırma sınırları, geçmişte gezinme, kısayollar, favori korumalı geçmiş tahliyesi) ve R135 aday karşılaştırma seçimi ile pencere gücü kuralı.
 - `src/result-history.js`: R136 isteğe bağlı kalıcı görünüm geçmişi (IndexedDB `retake-private-result-history`, tek oturum, varsayılan kapalı, ağ isteği yok).
+- `src/touch-up.js`: R138 bölgesel düzeltme fırçası (orijinale/sonuca boyama, geri al/yinele, yumuşak maske, birleştirme); sonuç yeni görünüm olarak eklenir, işlem tarayıcıda kalır, ağ isteği yok.
 - \`sw.js\`: Uygulama kabuğu ve açıkça izin verilen MediaPipe varlıkları için önbellek.
 - \`manifest.webmanifest\`: PWA adı, başlangıç URL'si, kapsam ve tema.
 - \`tests/core.test.js\`: Node.js yerleşik test koşucusuyla yardımcı fonksiyon testleri.

@@ -76,6 +76,7 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R149–R150: optimizasyon ve kararlı ilan gerçek GPU ölçümünü (R147) bekliyor; aday web v139 + motor r135. Kullanıcı adımları RETAKE_RELEASE_STATUS'ta.
 R148: yerel test karşılaştırması saç, ayrıntı kontrolü, baş kutusu dışı piksel ve FLUX yeniden denemesini de sürümler arasında karşılaştırır.
 R146: entegrasyon denetimi CI'da (başlıklar, durum alanları, kabuk listesi, modül yükleme, sürüm eşleşmesi); hata bulunmadı.
 R145: doğrulama raporunda 12 arıza durumunun koruması, kanıt testi ve bu PC'deki durumu; taklit yok.

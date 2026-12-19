@@ -1355,3 +1355,10 @@ R94 aday: mevcut yerel 25 referansın poz descriptor ve kalite ağırlıklarınd
 - Yapılan: `src/touch-up.js` `maskBounds`, `targetRegion`, `resizeMaskRegion`. Kaydetme sonucu tuvale bir kez çiziyor; yalnız boyanan kutunun tam çözünürlükteki karşılığını okuyup karıştırıyor. Kutu dışında maske tam sıfır olduğundan çıktı piksel piksel aynı.
 - Kanıt: `tests/r151-touch-up-region.test.js` dört farklı boyutta bölge maskesinin tam maskeyle birebir eşit olduğunu ve kutu dışında sıfır kaldığını, bölgesel karıştırmanın tam karıştırmayla aynı fotoğrafı verdiğini sınar. Web v140.
 - Ölçülmedi: telefonda gerçek bellek kullanımı.
+
+## R152 — sayfa yenilenince Ultra sonucunu geri getirme (19 Aralık 2026)
+
+- Sorun (bilinen sorun #17): uzun bir Ultra işi sırasında sayfa yenilenirse motor sonucu 24 saat saklasa da sayfa kırpım bilgisini kaybettiği için sonuç geri alınamıyordu.
+- Yapılan: `src/job-resume.js`. İş kabul edilince sekmenin sessionStorage'ına yalnız iş kimliği, yüz kırpımı, motor çizim boyutu, seçilen yüz ve fotoğrafın SHA-256 parmak izi ile piksel boyutu yazılır (fotoğraf, ad, yol, EXIF yok). Yenilemeden sonra aynı fotoğraf seçilirse sonuç indirilir ve normal yoldaki `applyGeneratedFacePatch` ile yerleştirilir; iş sürüyorsa beş saniyede bir durum okunur ve bitince gelir. Sonuç başlıklarını okuyan kod (`scoresFromHeaders`) normal teslimatla ortak. Tanıya `browser-resume` satırı eklenir.
+- Sınırlar: yalnız Ultra yüz düzenleme (yeniden çizim adayları bellekte tutulduğu için kapsam dışı), aynı sekme, karşılaştırma ölçümü yeniden yapılmaz. Hiçbir iş yeniden gönderilmez.
+- Kanıt: `tests/r152-resume-after-refresh.test.js`. Web v141. Gerçek tarayıcıda yenileme denemesi yapılmadı.

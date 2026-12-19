@@ -212,3 +212,6 @@ R91 #223 merge 5e1e9e7, PR CI 50022958520 başarılı. R92 aday web v92/motor r8
 
 ### R151
 Bölgesel düzeltme kaydı yalnız boyanan kutuyu tam çözünürlükte işler (web v140). Motor değişmedi (r135).
+
+### R152
+Ultra yüz düzenleme sonucu sayfa yenilemesinden sonra aynı fotoğraf seçilince geri gelir (`src/job-resume.js`, web v141). Motor değişmedi (r135).

@@ -5,7 +5,7 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R143** (`013b6a1`, `retake-shell-v138`); R144 PR'ı birleşince v139 beklenir | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (197 dosya) |
+| Web (Hosting) | **Canlıda R144** (`cd373a8`, `retake-shell-v139`); R145 web'i değiştirmez | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (197 dosya) |
 | Kalite hattı (motor, main) | `portrait-quality-20261216-r135` (R143); R144 motoru değiştirmedi | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125, R128, R129) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
@@ -194,3 +194,7 @@ Motor r135 (açılıştan sonra boştayken tek CRC denetimi, yalnız rapor), web
 ### R144 — güncellemede düşük disk
 
 Otomatik güncelleme aracı: 1 GB altında `low-disk` ile bekler. Web v139 (etiket). Motor değişmedi. PC'deki güncelleme aracı bir sonraki başarılı güncellemeyle bu kuralı alır; bu oturumda doğrulanmadı.
+
+### R145 — güvenilirlik matrisi
+
+Yalnız yerel doğrulama aracı: raporda 12 durumluk güvenilirlik bölümü. Web ve motor değişmedi. Kullanıcının bilgisayarında çalıştırılmadı; `cd C:\AI\retake; .\tools\retake_full_validation.ps1` ile görülebilir.

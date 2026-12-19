@@ -324,6 +324,11 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R145 — güvenilirlik matrisi
+
+- `tools/retake_full_validation.py`: `RELIABILITY_CASES` (12 durum: koruma + test dosyası), `reliability_matrix(report, health)`; raporda `reliability` alanı ve "[Güvenilirlik]" bölümü.
+- Test: `tests/test_r145_reliability_matrix.py` (4).
+
 ## R144 — güncellemede düşük disk
 
 - `tools/retake_auto_update.py`: `UPDATE_MIN_FREE_MB = 1024`, `disk_free_mb`, yeni karar `low-disk` (güncel değilse ve disk azsa, betik çalışmadan).

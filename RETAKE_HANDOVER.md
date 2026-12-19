@@ -76,6 +76,7 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R145: doğrulama raporunda 12 arıza durumunun koruması, kanıt testi ve bu PC'deki durumu; taklit yok.
 R144: otomatik güncelleme depo sürücüsünde 1 GB'tan az boş alan varsa `low-disk` kararıyla bekler; hiçbir şey değişmez.
 R143: motor açılıştan 2 dk sonra boştayken FaceFusion modellerini bir kez CRC ile denetler; /health model_integrity, durum merkezinde Modeller satırı. Silme/indirme yok. Motor r135.
 R142: iş sürerken yenileme/çıkış onay ister; yenilemeden sonra motorda kalan iş görünür ve durdurulabilir (yalnız iş kimliği sessionStorage'da). Sonuç geri getirilmez.

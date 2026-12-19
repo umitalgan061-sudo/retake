@@ -91,6 +91,25 @@ export function describeDisk(free, minimum) {
   return { value: `${gb(free)} boş (iş için en az ${gb(minimum)})`, tone: free < minimum * 3 ? "warn" : "ok" };
 }
 
+/** R143: the engine's background CRC check of the FaceFusion models. */
+export function describeModels(summary) {
+  if (!summary || typeof summary !== "object") return { value: "ölçülmedi", tone: "muted" };
+  const names = (list) => (Array.isArray(list) ? list : []).filter((name) => /^[A-Za-z0-9 ._+-]{1,60}$/.test(name)).join(", ");
+  const count = (value) => (Number.isInteger(value) && value >= 0 ? value : 0);
+  if (summary.status === "pending") return { value: "denetim henüz yapılmadı (motor boştayken bir kez yapılır)", tone: "muted" };
+  if (summary.status === "off") return { value: "denetim kapalı", tone: "muted" };
+  if (summary.status === "fail") {
+    const broken = [names(summary.mismatched), names(summary.unreadable)].filter(Boolean).join(", ");
+    return { value: `bozuk veya okunamayan model: ${broken || "adı okunamadı"}; doğrulama aracını çalıştır`, tone: "bad" };
+  }
+  if (summary.status === "ok") {
+    const unhashed = count(summary.unhashed);
+    return { value: `${count(summary.verified)} model doğrulandı` + (unhashed ? `, ${unhashed} model doğrulanamadı (karşılaştırma dosyası yok)` : ""), tone: "ok" };
+  }
+  if (summary.status === "info") return { value: "karşılaştırma dosyası olmadığı için doğrulanamadı", tone: "muted" };
+  return { value: "ölçülmedi", tone: "muted" };
+}
+
 export function describeAutoUpdate(update, nowMs) {
   if (!update || typeof update !== "object") return { value: "bilinmiyor", tone: "muted" };
   if (update.enabled !== true) return { value: "kapalı (motor elle güncellenir)", tone: "muted" };
@@ -137,6 +156,7 @@ export function engineStatusRows(health, { expectedRevision = "", nowMs = Date.n
   rows.push({ label: "Otomatik güncelleme", ...update });
   rows.push({ label: "GPU", ...describeGpu(health.gpu) });
   rows.push({ label: "Disk", ...describeDisk(health.disk_free_mb, health.disk_min_mb) });
+  rows.push({ label: "Modeller", ...describeModels(health.model_integrity) });
   rows.push(health.busy === true
     ? { label: "Şu an", value: "bir iş çalışıyor", tone: "warn" }
     : health.busy === false ? { label: "Şu an", value: "boşta", tone: "ok" } : { label: "Şu an", value: "bilinmiyor", tone: "muted" });

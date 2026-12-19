@@ -324,6 +324,13 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R143 — model bütünlüğü
+
+- Yeni `tools/model_integrity.py` (`crc32_file`, `model_integrity`, `public_summary`, `BackgroundModelCheck`); `retake_full_validation.py` bunu kullanır.
+- Motor: `start_model_integrity_check` (2 dk gecikme, yalnız boştayken, tek geçiş), `/health` → `model_integrity`. Kalite hattı r135.
+- Web: durum merkezinde "Modeller" satırı (`describeModels`). Kabuk v138.
+- Test: `tests/test_r143_model_integrity.py` (5), `tests/r143-model-row.test.js` (1).
+
 ## R142 — yarım kalan iş
 
 - `src/job-delivery.js`: `pendingJobRecord`, `parsePendingJob` (2 saat sınırı), `orphanJobState`.

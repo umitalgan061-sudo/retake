@@ -34,7 +34,6 @@ import re
 import subprocess
 import sys
 import time
-import zlib
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable
@@ -71,42 +70,7 @@ STAMP = re.compile(r"\d{8}-\d{6}")
 
 # ------------------------------------------------------------------ pieces
 
-def crc32_file(path: Path, chunk: int = 4 * 1024 * 1024) -> str:
-    value = 0
-    with path.open("rb") as handle:
-        while True:
-            block = handle.read(chunk)
-            if not block:
-                break
-            value = zlib.crc32(block, value)
-    return format(value & 0xFFFFFFFF, "08x")
-
-
-def model_integrity(models_dir: Path | None, *, hasher: Callable[[Path], str] = crc32_file) -> dict[str, Any]:
-    """CRC32 of each FaceFusion model against its ``.hash`` file. Model names only."""
-    if models_dir is None or not models_dir.is_dir():
-        return {"status": "unmeasured", "reason": "model klasörü yok"}
-    verified, mismatched, unhashed, unreadable = [], [], [], []
-    for path in sorted(models_dir.glob("*.onnx")):
-        name = path.stem[:60]
-        hash_file = path.with_suffix(".hash")
-        try:
-            expected = hash_file.read_text(encoding="utf-8", errors="replace").strip().lower() if hash_file.is_file() else None
-        except OSError:
-            expected = None
-        if not expected or not HASH.fullmatch(expected):
-            unhashed.append(name)
-            continue
-        try:
-            actual = hasher(path)
-        except OSError:
-            unreadable.append(name)
-            continue
-        (verified if actual == expected else mismatched).append(name)
-    total = len(verified) + len(mismatched) + len(unhashed) + len(unreadable)
-    status = "fail" if mismatched or unreadable else ("ok" if verified else ("info" if total else "unmeasured"))
-    return {"status": status, "total": total, "verified": verified, "mismatched": mismatched,
-            "unhashed": unhashed, "unreadable": unreadable}
+from model_integrity import crc32_file, model_integrity  # noqa: E402,F401  (R143: shared with the engine)
 
 
 def gpu_facts(run: Callable[[list[str], float], tuple[int, str]]) -> dict[str, Any]:

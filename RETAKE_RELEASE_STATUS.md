@@ -198,3 +198,7 @@ Otomatik güncelleme aracı: 1 GB altında `low-disk` ile bekler. Web v139 (etik
 ### R145 — güvenilirlik matrisi
 
 Yalnız yerel doğrulama aracı: raporda 12 durumluk güvenilirlik bölümü. Web ve motor değişmedi. Kullanıcının bilgisayarında çalıştırılmadı; `cd C:\AI\retake; .\tools\retake_full_validation.ps1` ile görülebilir.
+
+### R146 — entegrasyon denetimi
+
+Yalnız test (CI koruması). Web ve motor değişmedi; entegrasyon hatası bulunmadı.

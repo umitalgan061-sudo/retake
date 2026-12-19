@@ -61,6 +61,7 @@ Kazanan seçimi `prefer_ultra_candidate` (kimlik önce, `IDENTITY_BAND` 0.010) i
 | R120 bakış, R121 dudak/diş tonu, R122 sakal onarımı | `tools/retake_appearance.py` ve ilgili modüller | Bayrak, kapalı |
 | R123 sahneye uyarlanmış ten tonu | `photo_naturalness.scene_tone_settings` | `RETAKE_SCENE_TONE=1`, kapalı |
 | R124 önce anatomi (ölçülmüş anatomi vetosu az olan aday, kimlik bandı içindeyse kazanır) | `tools/identity_method.py` | `RETAKE_ANATOMY_FIRST=1`, kapalı; `X-Retake-Identity-Method` her zaman gölge rapor |
+| R140 kalite kontrol merkezi | `src/qc-centre.js` + `app.js` `renderQcCentre` | Sonuç başlıkları ve tarayıcı maske denetimi; ölçülmeyen "ölçülmedi"; web v135 |
 | R139 motor/GPU durum merkezi | `src/engine-status.js` + `app.js` `renderEngineCentre` | Yalnız mevcut `/health`; ölçülmeyen alan "ölçülmedi"; web v134 |
 | R138 bölgesel düzeltme | `src/touch-up.js` + `app.js` `openTouchUp`/`saveTouchUp` | Yalnız tarayıcı; önizleme maskesi (≤1024 px) tam çözünürlüğe büyütülür; yeni görünüm, kaynak korunur; web v133 |
 | R137 iş iptali | `facefusion_local_server.JobCancelled` / `_cancel_job` / `src/job-delivery.js` `cancelState` | Bayrak yok (yalnız kullanıcı isteyince), `POST /api/jobs/<id>/cancel`, `/health` `job_cancel`, motor r133, web v132 |

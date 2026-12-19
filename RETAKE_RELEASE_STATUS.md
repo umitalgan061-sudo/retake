@@ -5,8 +5,8 @@ güncellendiği anlamına gelmez.
 
 | Bileşen | Sürüm | Doğrulama |
 | --- | --- | --- |
-| Web (Hosting) | **Canlıda R144** (`cd373a8`, `retake-shell-v139`); R145 web'i değiştirmez | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (197 dosya) |
-| Kalite hattı (motor, main) | `portrait-quality-20261216-r135` (R143); R144 motoru değiştirmedi | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
+| Web (Hosting) | **Canlıda R144** (`cd373a8`, `retake-shell-v139`); R145–R148 web'i değiştirmedi | 19 Aralık: merge sonrası otomatik yayın, yayın iş akışı canlı bayt doğrulaması `verified=true` (158/158 örnek dosya, 0 fark) ve tüm yayın kümesi parmak izi (197 dosya); R145, R146 ve R148 birleşmelerinden sonra da aynı doğrulama yeşil |
+| Kalite hattı (motor, main) | `portrait-quality-20261216-r135` (R143); R144–R148 motoru değiştirmedi | GitHub main. Bu, PC'deki motorun güncellendiği anlamına gelmez. |
 | Yerel motor (PC) | **r125 (R124)**, 18 Aralık 16:11, kullanıcının `retake_full_validation.ps1` raporu | O anda main r126'ydı (5 dk önce birleşmişti); otomatik güncelleme açık, son kontrol tamam. RTX A4000 16 GB, sürücü 580.97, motorda CUDA açık; 15 FaceFusion modeli CRC32 ile doğrulandı, 0 uyuşmazlık. Test kataloğu boş. |
 | Deneysel motor bayrakları (R118–R125, R128, R129) | Hepsi **varsayılan kapalı** | Gerçek GPU A/B yapılmadı. Doğrulama raporu her bayrağın açık/kapalı olduğunu motorun `/health` yanıtından okur. |
 | Kişisel LoRA | deneme modu | Bağımsız doğrulama fotoğraflarıyla GPU A/B yapılmadı; varsayılan değil. |
@@ -206,3 +206,25 @@ Yalnız test (CI koruması). Web ve motor değişmedi; entegrasyon hatası bulun
 ### R148 — sürüm başına görsel karşılaştırma
 
 Yalnız yerel test aracı. Web ve motor değişmedi. R147 (gerçek GPU benchmarkı) kullanıcının bilgisayarında bekliyor.
+
+### R149–R150 — optimizasyon ve kararlı sürüm: durum
+
+**R149 (optimizasyon) gerçek GPU ölçümünü bekliyor.** Bu ortamda GPU yok; ölçülmemiş hız kazancı iddia edilmez ve kaliteyi düşüren hızlandırma açılmaz. Ölçüm altyapısı hazır: aşama süreleri ve darboğaz sınıflaması (`X-Retake-Stage-Timing`, `X-Retake-Stage-Resources`), sürüm karşılaştırması (R148) ve tek komutluk doğrulama raporu. Optimizasyon adayları ancak R147 çalışmalarındaki ölçülen en uzun aşamalara göre seçilecek.
+
+**R150 (kararlı sürüm) adayı: web `retake-shell-v139` + motor `portrait-quality-20261216-r135`.** Kararlı ilan edilmedi, çünkü programın kuralı gereği gerçek GPU testi (R147) olmadan başarı ilan edilmez. Aday için durum:
+
+| Katman | Durum |
+| --- | --- |
+| Web | Canlıda, bayt bayt doğrulandı (158/158, 197 dosya parmak izi) |
+| Motor (main) | r135; CI yeşil (Linux testleri + Windows açılış testi) |
+| Motor (kullanıcının PC'si) | Son doğrulanan r125 (18 Aralık 16:11); r135'e otomatik güncelleme bu oturumda doğrulanmadı |
+| Deneysel bayraklar | Hepsi kapalı |
+| Kişisel LoRA | Deneme modu, varsayılan değil |
+| Gerçek GPU benchmarkı | Yapılmadı (kullanıcının bilgisayarında bekliyor) |
+
+Kararlı ilan için kullanıcının bilgisayarında yapılacaklar (sırayla):
+
+1. `cd C:\AI\retake; .\tools\retake_full_validation.ps1` — motorun r135'e geçtiğini, modellerin ve diskin durumunu ve 12 güvenilirlik satırını gösterir.
+2. Web uygulamasında 14 senaryodan en az birkaçını "Test kataloğuna kaydet" ile kaydet.
+3. `cd C:\AI\retake; .\tools\retake_full_validation.ps1 -Calistir hizli` (ardından gerekirse `-Calistir tam`) — gerçek GPU kimlik, doğallık, süre, VRAM/RAM, saç, ayrıntı ve başarısızlık ölçümleri.
+4. Stüdyo özelliklerini telefonda ve bilgisayarda dene: inceleme, karşılaştırma, kalıcı geçmiş, iptal, bölgesel düzeltme, durum merkezi, kalite kontrol.

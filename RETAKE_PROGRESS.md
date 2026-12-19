@@ -324,6 +324,10 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R146 — entegrasyon denetimi
+
+- `tests/test_r146_integration_audit.py` (7): okunan başlıklar açık, açılmayan başlıklar bilinçli listede, iş durumu ve `/health` alanları motorda, kabuk listesi tam ve dosyalar mevcut, her modül yükleniyor, web/motor sürümleri ve kabuk sürümleri eşleşiyor. Bulunan entegrasyon hatası yok.
+
 ## R145 — güvenilirlik matrisi
 
 - `tools/retake_full_validation.py`: `RELIABILITY_CASES` (12 durum: koruma + test dosyası), `reliability_matrix(report, health)`; raporda `reliability` alanı ve "[Güvenilirlik]" bölümü.

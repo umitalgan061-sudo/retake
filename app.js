@@ -130,7 +130,7 @@ import {
   saveCachedProfile
 } from "./src/profile-storage.js";
 
-import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult, earlyFinishState, cancelState } from "./src/job-delivery.js";
+import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult, earlyFinishState, cancelState, PENDING_JOB_KEY, pendingJobRecord, parsePendingJob, orphanJobState } from "./src/job-delivery.js";
 
 const MAX_PREVIEW_EDGE = 2048;
 const MAX_REFERENCE_EDGE = 2048;
@@ -290,6 +290,9 @@ const elements = {
   outputStatus: $("#outputStatus"),
   engineTitle: $("#engineTitle"),
   engineDescription: $("#engineDescription"),
+  orphanJobNote: $("#orphanJobNote"),
+  orphanJobText: $("#orphanJobText"),
+  orphanJobCancel: $("#orphanJobCancel"),
   engineCentre: $("#engineCentre"),
   engineCentreList: $("#engineCentreList"),
   engineCentreTime: $("#engineCentreTime"),
@@ -3333,7 +3336,76 @@ function hideWaitStage() {
 
 // Long jobs are not tied to a single HTTP connection. Keep the original
 // engine and pairing context, even if settings change while a job runs.
-async function waitForEngineJob(jobId, total, readEngine = engineFetch) {
+async function waitForEngineJob(jobId, total, readEngine = engineFetch, kind = "swap") {
+  // R142: remember only the job id while waiting, so a refresh can find it again.
+  rememberPendingJob(jobId, kind);
+  try {
+    await pollEngineJob(jobId, total, readEngine);
+  } finally {
+    forgetPendingJob(jobId);
+  }
+}
+
+function rememberPendingJob(jobId, kind) {
+  state.activeJobId = jobId;
+  const record = pendingJobRecord(jobId, kind, Date.now());
+  try { if (record) sessionStorage.setItem(PENDING_JOB_KEY, record); } catch {}
+}
+
+function forgetPendingJob(jobId) {
+  if (state.activeJobId === jobId) state.activeJobId = null;
+  try {
+    const saved = parsePendingJob(sessionStorage.getItem(PENDING_JOB_KEY), Date.now());
+    if (!saved || saved.jobId === jobId) sessionStorage.removeItem(PENDING_JOB_KEY);
+  } catch {}
+}
+
+// R142: after a refresh, a job started by this tab may still hold the GPU.
+// Its result cannot be put back into this page (the photo is gone), so the
+// page says so and offers to stop it; it never restarts or re-sends anything.
+async function checkOrphanJob() {
+  let saved = null;
+  try { saved = parsePendingJob(sessionStorage.getItem(PENDING_JOB_KEY), Date.now()); } catch {}
+  if (!saved) {
+    try { sessionStorage.removeItem(PENDING_JOB_KEY); } catch {}
+    return;
+  }
+  if (!state.faceFusionStatus?.configured || state.activeJobId || !elements.orphanJobNote) return;
+  let view = "unknown";
+  try {
+    const response = await engineFetch("/api/jobs/" + encodeURIComponent(saved.jobId), { headers: { Accept: "application/json" } });
+    view = orphanJobState(response.status, await response.json().catch(() => null));
+  } catch {
+    return;
+  }
+  if (view === "unknown") return;
+  if (view !== "running") {
+    try { sessionStorage.removeItem(PENDING_JOB_KEY); } catch {}
+    if (view === "finished") showToast("Sayfa yenilenmeden önce başlatılan iş motorda bitti; sonucu bu sayfaya alınamadı. Aynı fotoğrafla yeniden başlatabilirsin.");
+    return;
+  }
+  elements.orphanJobText.textContent = "Sayfa yenilenmeden önce başlatılan bir iş motorda hâlâ sürüyor ve GPU'yu meşgul ediyor. Sonucu bu sayfaya alınamaz; yeni iş için durdurabilirsin.";
+  elements.orphanJobNote.hidden = false;
+  elements.orphanJobCancel.hidden = false;
+  elements.orphanJobCancel.disabled = false;
+  elements.orphanJobCancel.onclick = async () => {
+    elements.orphanJobCancel.disabled = true;
+    try {
+      const response = await engineFetch("/api/jobs/" + encodeURIComponent(saved.jobId) + "/cancel", { method: "POST" });
+      if (response.status !== 202 && response.status !== 409) throw new Error("not accepted");
+      try { sessionStorage.removeItem(PENDING_JOB_KEY); } catch {}
+      elements.orphanJobText.textContent = response.status === 202
+        ? "Durdurma istendi; iş bir sonraki güvenli noktada sonuçsuz durur. Çalışan GPU adımı önce biter."
+        : "İş zaten bitmiş; motor yeni iş alabilir.";
+      elements.orphanJobCancel.hidden = true;
+    } catch {
+      elements.orphanJobCancel.disabled = false;
+      showToast("Motor durdurma isteğini almadı; birazdan yeniden dene.");
+    }
+  };
+}
+
+async function pollEngineJob(jobId, total, readEngine) {
   while (true) {
     await new Promise((resolve) => window.setTimeout(resolve, JOB_POLL_INTERVAL_MS));
     const job = await readJobWithRetry(
@@ -3713,7 +3785,7 @@ async function runGenerativeEdit(options = {}) {
       throw new Error("Motor geçerli bir yeniden üretim işi döndürmedi.");
     }
     if (redrawScenario) showToast(describeBenchmarkCapture(redrawScenario, accepted.benchmark_capture, "redraw"));
-    await waitForEngineJob(accepted.job_id, accepted.total || candidates + 3, readEngine);
+    await waitForEngineJob(accepted.job_id, accepted.total || candidates + 3, readEngine, "redraw");
     setWaitProgress(1, 1, "Motor tamamladı · adaylar indiriliyor…");
     const jobPath = "/api/jobs/" + encodeURIComponent(accepted.job_id);
     const downloaded = await readJobWithRetry(signal => readEngine(jobPath + "/result", { signal }), readJobResult, { timeoutMs: 120_000 });
@@ -4923,7 +4995,13 @@ async function initializeApp() {
   // idle, or straight away when the user reaches for a photo.
   state.referencesLoading = true;
   updateSwapAvailability();
-  const engineCheck = checkFaceFusionStatus();
+  const engineCheck = checkFaceFusionStatus().then(checkOrphanJob);
+  // R142: leaving or refreshing while a job runs loses its result; ask first.
+  window.addEventListener("beforeunload", (event) => {
+    if (!state.activeJobId) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
   await whenPageSettled(HEAVY_INIT_DELAY_MS);
   await Promise.allSettled([
     // Skip the default pool if the user already started loading their own.

@@ -82,6 +82,15 @@ export function describeGpu(gpu) {
   return { value: parts.join(" · "), tone: used / total >= 0.9 ? "warn" : "ok" };
 }
 
+/** R141: free space where jobs write; the engine refuses a job below the minimum. */
+export function describeDisk(free, minimum) {
+  if (!finite(free, 0, 1e9)) return { value: "ölçülmedi", tone: "muted" };
+  const gb = (mb) => (mb / 1024).toFixed(1).replace(".", ",") + " GB";
+  if (!finite(minimum, 1, 1e6)) return { value: `${gb(free)} boş`, tone: "ok" };
+  if (free < minimum) return { value: `${gb(free)} boş; iş için en az ${gb(minimum)} gerekiyor, yeni iş reddedilir`, tone: "bad" };
+  return { value: `${gb(free)} boş (iş için en az ${gb(minimum)})`, tone: free < minimum * 3 ? "warn" : "ok" };
+}
+
 export function describeAutoUpdate(update, nowMs) {
   if (!update || typeof update !== "object") return { value: "bilinmiyor", tone: "muted" };
   if (update.enabled !== true) return { value: "kapalı (motor elle güncellenir)", tone: "muted" };
@@ -127,6 +136,7 @@ export function engineStatusRows(health, { expectedRevision = "", nowMs = Date.n
   const update = describeAutoUpdate(health.auto_update, nowMs);
   rows.push({ label: "Otomatik güncelleme", ...update });
   rows.push({ label: "GPU", ...describeGpu(health.gpu) });
+  rows.push({ label: "Disk", ...describeDisk(health.disk_free_mb, health.disk_min_mb) });
   rows.push(health.busy === true
     ? { label: "Şu an", value: "bir iş çalışıyor", tone: "warn" }
     : health.busy === false ? { label: "Şu an", value: "boşta", tone: "ok" } : { label: "Şu an", value: "bilinmiyor", tone: "muted" });

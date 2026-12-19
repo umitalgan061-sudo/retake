@@ -324,6 +324,12 @@ R58 ise reddedilen büyük başın fotoğraf ölçeğine küçültülünce ne ol
   durumlarda görsel karşılaştırma kullanıcıyla yapılmadan açılmaz.
 - Sürüm `portrait-quality-20261216-r59`, kabuk `retake-shell-v66`.
 
+## R141 — düşük disk koruması
+
+- Motor: `min_free_disk_mb`, `free_disk_mb`, `low_disk_refusal`; `/api/face-swap` ve `/api/generate` GPU kilidinden önce 507 döner; `/health` → `disk_free_mb`, `disk_min_mb`. Kalite hattı r134.
+- Web: durum merkezinde "Disk" satırı (`describeDisk`). Kabuk v136.
+- Test: `tests/test_r141_low_disk.py` (5), `tests/r141-disk-row.test.js` (1).
+
 ## R140 — kalite kontrol merkezi
 
 - `src/qc-centre.js`: seçili görünüm için on kontrol (kimlik, maske dışı, bölgesel ayrıntı, doğallık, ten/renk, saç, aksesuar kalıntısı, süre, GPU/bellek, kalite paketi) ve özet sayıları. Ağ ve DOM yok.

@@ -211,7 +211,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r133"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r134"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -5233,6 +5233,39 @@ class JobCancelled(BaseException):
 
 JOB_CANCELLED_TEXT = "İş isteğinle iptal edildi; sonuç üretilmedi. Aynı ayarlarla yeniden başlatabilirsin."
 
+# R141: a job writes candidates, caches and the recovered result; starting one on a
+# nearly full disk fails half-way. Refuse up front instead (less applying, safe).
+DEFAULT_MIN_FREE_DISK_MB = 2048
+
+
+def min_free_disk_mb() -> int:
+    raw = os.environ.get("RETAKE_MIN_FREE_DISK_MB", "").strip()
+    try:
+        value = int(raw) if raw else DEFAULT_MIN_FREE_DISK_MB
+    except ValueError:
+        value = DEFAULT_MIN_FREE_DISK_MB
+    return min(51200, max(512, value))
+
+
+def free_disk_mb(folder: str | None = None, usage: Any = shutil.disk_usage) -> float | None:
+    """Free space where jobs write temporary files; None when it cannot be read."""
+    try:
+        return float(usage(folder or tempfile.gettempdir()).free) / (1024 * 1024)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def low_disk_refusal(usage: Any = shutil.disk_usage, folders: tuple[str, ...] | None = None) -> str | None:
+    """A Turkish refusal when a job folder has less than the minimum free; None otherwise.
+    An unreadable disk never blocks a job (the job's own errors still apply)."""
+    minimum = min_free_disk_mb()
+    for folder in folders or (tempfile.gettempdir(), str(Path.home())):
+        free = free_disk_mb(folder, usage)
+        if free is not None and free < minimum:
+            return (f"Diskte yer az: iş için en az {minimum} MB boş alan gerekiyor, {round(free)} MB var. "
+                    "Geçici dosyaları temizleyip yeniden dene; fotoğrafların ve modellerin silinmedi.")
+    return None
+
 
 def raise_if_cancelled(job: dict[str, Any]) -> None:
     if job.get("cancel_requested") is True:
@@ -5706,6 +5739,9 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             # R117: a running Ultra search can be finished early with its best verified candidate.
             "early_finish": True,
             "job_cancel": True,
+            # R141: free space where jobs write; a job is refused below the minimum.
+            "disk_free_mb": (lambda free: round(free) if free is not None else None)(free_disk_mb()),
+            "disk_min_mb": min_free_disk_mb(),
             # R118: opt-in persistent realism worker (RETAKE_PERSISTENT_REALISM=1), default off.
             "persistent_realism": persistent_realism_enabled(),
             # R119: opt-in self-correction executor (RETAKE_SELF_CORRECTION=1), default off.
@@ -5902,6 +5938,10 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
 
     def _generate(self) -> None:
         """R41: start a regeneration job (same origin, host and pairing checks as face-swap)."""
+        disk = low_disk_refusal()
+        if disk:
+            self._send_json(507, {"ok": False, "low_disk": True, "error": disk})
+            return
         if not INFERENCE_LOCK.acquire(blocking=False):
             self._send_json(409, {"ok": False, "error": "Retake şu anda başka bir fotoğrafı işliyor."})
             return
@@ -6024,6 +6064,10 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             return
         if self.path != "/api/face-swap":
             self._send_json(404, {"ok": False, "error": "Uç nokta bulunamadı."})
+            return
+        disk = low_disk_refusal()
+        if disk:
+            self._send_json(507, {"ok": False, "low_disk": True, "error": disk})
             return
         if not INFERENCE_LOCK.acquire(blocking=False):
             self._send_json(409, {"ok": False, "error": "Retake şu anda başka bir fotoğrafı işliyor."})

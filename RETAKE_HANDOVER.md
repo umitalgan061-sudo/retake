@@ -76,6 +76,7 @@ R59 (gölge): teslim edilen adaylar arasında kimlik + baş ölçeği + doğall�
 seçimin hangi adayı alacağı `X-Retake-Redraw-Multi-Metric` ile raporlanır; aynı rapor yeter.
 R60: yeniden çizilen yüzün ten kayması `X-Retake-Redraw-Tone` ile ölçülür; düzeltme
 `RETAKE_REDRAW_TONE_MATCH=1` deneysel bayrağında, varsayılan kapalı.
+R141: diskte 2048 MB'tan az boş alan varsa motor işi baştan 507 ile reddeder (RETAKE_MIN_FREE_DISK_MB); durum merkezinde Disk satırı. Motor r134.
 R140: sonuç araçlarında "Kalite kontrol": seçili görünüm için 10 kontrol, tamam/uyarı/sorun/bilgi/ölçülmedi. Yalnız ölçülmüş başlıklar.
 R139: motor kartı altında "Motor ve GPU durumu": `/health`'ten CUDA, kalite paketi uyumu, otomatik güncelleme, VRAM, son iş, deneysel bayraklar. Ek istek yok.
 R138: "Düzelt" → fırçayla seçilen yerler orijinale döner, sonuç yeni görünüm olarak eklenir; yalnız tarayıcıda, motor çağrılmaz. Bölgesel yeniden üretim yok (GPU testi gerekir).

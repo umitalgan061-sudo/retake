@@ -61,6 +61,7 @@ Kazanan seçimi `prefer_ultra_candidate` (kimlik önce, `IDENTITY_BAND` 0.010) i
 | R120 bakış, R121 dudak/diş tonu, R122 sakal onarımı | `tools/retake_appearance.py` ve ilgili modüller | Bayrak, kapalı |
 | R123 sahneye uyarlanmış ten tonu | `photo_naturalness.scene_tone_settings` | `RETAKE_SCENE_TONE=1`, kapalı |
 | R124 önce anatomi (ölçülmüş anatomi vetosu az olan aday, kimlik bandı içindeyse kazanır) | `tools/identity_method.py` | `RETAKE_ANATOMY_FIRST=1`, kapalı; `X-Retake-Identity-Method` her zaman gölge rapor |
+| R141 düşük disk koruması | `facefusion_local_server.low_disk_refusal` + `src/engine-status.js` `describeDisk` | `RETAKE_MIN_FREE_DISK_MB` (varsayılan 2048), 507 GPU kilidinden önce, motor r134, web v136 |
 | R140 kalite kontrol merkezi | `src/qc-centre.js` + `app.js` `renderQcCentre` | Sonuç başlıkları ve tarayıcı maske denetimi; ölçülmeyen "ölçülmedi"; web v135 |
 | R139 motor/GPU durum merkezi | `src/engine-status.js` + `app.js` `renderEngineCentre` | Yalnız mevcut `/health`; ölçülmeyen alan "ölçülmedi"; web v134 |
 | R138 bölgesel düzeltme | `src/touch-up.js` + `app.js` `openTouchUp`/`saveTouchUp` | Yalnız tarayıcı; önizleme maskesi (≤1024 px) tam çözünürlüğe büyütülür; yeni görünüm, kaynak korunur; web v133 |

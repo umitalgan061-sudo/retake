@@ -474,6 +474,23 @@ def summarize(headers: dict[str, str]) -> dict[str, Any]:
         "adaptive": adaptive.get("status"),
         "adaptive_saved_s": _number(adaptive.get("saved_s"), 0, 10 ** 6),
         "features": {label: bool(str(h.get(key) or "").strip()) for label, key in FEATURES},
+        # R148: per-version visual checks beside identity and naturalness.
+        **visual_checks(h),
+    }
+
+
+def visual_checks(h: dict[str, Any]) -> dict[str, Any]:
+    """Hair match, regional detail gate, pixels changed outside a redraw's head
+    box and whether FLUX had to retry; ``None`` when the header is absent."""
+    hair = re.match(r"^v1;status=(similar|differs|unmeasured);", str(h.get("x-retake-hair-match") or ""))
+    gate = str(h.get("x-retake-detail-gate") or "")
+    outside = re.fullmatch(r"v1;candidates=\d{1,2};changed=(\d{1,9});max=\d{1,3}", str(h.get("x-retake-redraw-outside") or ""))
+    retry = h.get("x-retake-flux-retry")
+    return {
+        "hair": hair.group(1) if hair else None,
+        "detail_gate": "passed" if gate == "passed" else "failed" if gate.startswith("failed:") else None,
+        "outside_changed": int(outside.group(1)) if outside else None,
+        "flux_retry": None if retry is None else bool(str(retry).strip()),
     }
 
 

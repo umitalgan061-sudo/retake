@@ -1,6 +1,6 @@
 # Retake — bilinen sorunlar
 
-Son güncelleme: 19 Aralık 2026 (R151). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+Son güncelleme: 19 Aralık 2026 (R152). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
 
 | # | Sorun | Kaynak | Durum / plan |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ Son güncelleme: 19 Aralık 2026 (R151). "Kullanıcı gözlemi" satırları kull
 | 8 | Kişisel LoRA bağımsız doğrulanmadı | R52 | Deneme modunda; yeni eğitim yok, A/B kullanıcı onayıyla |
 | 9 | Canlı siteye bu oturumdan doğrudan erişim yok (vekil sunucu 403) | Ortam sınırı | Yayın iş akışının canlı bayt doğrulaması (`verified`, 158/158) kullanılır |
 | 10 | PR #153 açık | Geçmiş | Kapatma kararı kullanıcıda |
-| 17 | Sayfa yenilenince sürmekte olan işin sonucu sayfaya geri getirilemez | R142 incelemesi | Kısmen çözüldü: iş görünür ve durdurulabilir, çıkışta onay istenir. Sonucu geri getirmek orijinal fotoğrafın yeniden seçilmesini ve aynı kırpımın doğrulanmasını gerektirir; yapılmadı |
+| 17 | Sayfa yenilenince sürmekte olan işin sonucu sayfaya geri getirilemez | R142 incelemesi | Büyük ölçüde çözüldü (R152): Ultra yüz düzenleme işinde aynı sekmede yenileme sonrası aynı fotoğraf yeniden seçilince (SHA-256 ve piksel boyutu eşleşirse) motorun sakladığı sonuç indirilip aynı kırpımla yerleştirilir; iş sürüyorsa bitince gelir. Kapsam dışı: yeniden çizim adayları, portre modu, sekme kapatılınca (sessionStorage) ve karşılaştırma ölçümleri yeniden yapılmaz. Gerçek tarayıcıda denenmedi |
 | 16 | Bölgesel yeniden üretim yok; bölgesel düzeltme yalnız orijinale geri boyar. Çok büyük fotoğraflarda (≈12 MP üstü) kaydetme sırasında tarayıcı belleği yüksek kullanılır | R138 incelemesi | Bölgesel yeniden üretim motor değişikliği ve GPU testi ister (gölge mod). R151: kaydetme artık yalnız boyanan alanı tam çözünürlükte okuyup karıştırıyor; tam boy maske ve piksel kopyaları kalktı. Telefonda gerçek bellek ölçümü yapılmadı |
 | 15 | İptal, çalışan GPU adımını kesmez; yerel yeniden çizimde FLUX adayları bitmeden iptal gerçekleşmez | R137 incelemesi | Bilinçli sınır. İptal güvenli noktalarda çalışır; gerçek GPU'da iptalden durmaya kadar geçen süre ölçülmedi |
 | 14 | Sonuç geçmişi ve favoriler sayfa yenilenince kaybolur | R134 incelemesi | Kısmen çözüldü (R136). "Son oturumu bu tarayıcıda sakla" açıksa en yeni oturum geri yüklenebilir; varsayılan kapalı olduğundan açılmadıkça davranış aynı. Yalnız bir oturum saklanır; telefonda gerçek tarayıcı denemesi yapılmadı |

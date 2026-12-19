@@ -130,6 +130,7 @@ import {
   saveCachedProfile
 } from "./src/profile-storage.js";
 
+import { RESUME_KEY, resumeRecord, parseResume, photoMatches, resumeJobState, resumableResult, resumeNotice } from "./src/job-resume.js";
 import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult, earlyFinishState, cancelState, PENDING_JOB_KEY, pendingJobRecord, parsePendingJob, orphanJobState } from "./src/job-delivery.js";
 
 const MAX_PREVIEW_EDGE = 2048;
@@ -1922,6 +1923,8 @@ async function setTargetPhoto(file) {
     showToast(transparent
       ? detectionMessage + " Bu fotoğrafın arka planı silinmiş (saydam): Retake yalnız yüzü değiştirir, arka planı geri getiremez. Arka planın görünmesi için orijinal fotoğrafı seç."
       : detectionMessage);
+    // R152: a result left by a refresh comes back only onto this same photo.
+    checkResumeJob();
   } catch (error) {
     if (token === state.targetLoadToken) {
       state.targetLoading = false;
@@ -3402,7 +3405,7 @@ async function checkOrphanJob() {
   if (view === "unknown") return;
   if (view !== "running") {
     try { sessionStorage.removeItem(PENDING_JOB_KEY); } catch {}
-    if (view === "finished") showToast("Sayfa yenilenmeden önce başlatılan iş motorda bitti; sonucu bu sayfaya alınamadı. Aynı fotoğrafla yeniden başlatabilirsin.");
+    if (view === "finished" && savedResume()?.jobId !== saved.jobId) showToast("Sayfa yenilenmeden önce başlatılan iş motorda bitti; sonucu bu sayfaya alınamadı. Aynı fotoğrafla yeniden başlatabilirsin.");
     return;
   }
   elements.orphanJobText.textContent = "Sayfa yenilenmeden önce başlatılan bir iş motorda hâlâ sürüyor ve GPU'yu meşgul ediyor. Sonucu bu sayfaya alınamaz; yeni iş için durdurabilirsin.";
@@ -3415,6 +3418,7 @@ async function checkOrphanJob() {
       const response = await engineFetch("/api/jobs/" + encodeURIComponent(saved.jobId) + "/cancel", { method: "POST" });
       if (response.status !== 202 && response.status !== 409) throw new Error("not accepted");
       try { sessionStorage.removeItem(PENDING_JOB_KEY); } catch {}
+      if (response.status === 202) forgetResume(saved.jobId);
       elements.orphanJobText.textContent = response.status === 202
         ? "Durdurma istendi; iş bir sonraki güvenli noktada sonuçsuz durur. Çalışan GPU adımı önce biter."
         : "İş zaten bitmiş; motor yeni iş alabilir.";
@@ -3424,6 +3428,158 @@ async function checkOrphanJob() {
       showToast("Motor durdurma isteğini almadı; birazdan yeniden dene.");
     }
   };
+}
+
+// ---- R152: put an Ultra result back after a page refresh ------------------
+let resumeBusy = false;
+let resumeAgain = false;
+
+async function photoFingerprint(target) {
+  if (!globalThis.crypto?.subtle || !target?.file?.arrayBuffer || !target.image) return null;
+  try {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", await target.file.arrayBuffer());
+    const sha256 = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+    return { sha256, width: target.image.naturalWidth, height: target.image.naturalHeight };
+  } catch {
+    return null;
+  }
+}
+
+async function rememberResume(jobId, crop, render, target, faceIndex) {
+  const photo = await photoFingerprint(target);
+  const record = photo ? resumeRecord({ jobId, crop, render, photo, faceIndex, startedAt: Date.now() }) : null;
+  try { if (record) sessionStorage.setItem(RESUME_KEY, record); } catch { return null; }
+  return record ? jobId : null;
+}
+
+function savedResume() {
+  try { return parseResume(sessionStorage.getItem(RESUME_KEY), Date.now()); } catch { return null; }
+}
+
+function forgetResume(jobId) {
+  if (!jobId) return;
+  try {
+    const saved = savedResume();
+    if (!saved || saved.jobId === jobId) sessionStorage.removeItem(RESUME_KEY);
+  } catch {}
+}
+
+function showResumeNote(text, { cancellable = null } = {}) {
+  if (!elements.orphanJobNote) return;
+  if (!text) {
+    elements.orphanJobNote.hidden = true;
+    return;
+  }
+  elements.orphanJobText.textContent = text;
+  elements.orphanJobNote.hidden = false;
+  if (cancellable === false) elements.orphanJobCancel.hidden = true;
+}
+
+// Called after the engine check on load and after every photo pick. It never
+// starts or re-sends a job: it only reads the stored job and, for the same
+// photo, downloads the finished result and composes it as the normal path does.
+async function checkResumeJob() {
+  const saved = savedResume();
+  if (!saved) {
+    try { sessionStorage.removeItem(RESUME_KEY); } catch {}
+    return;
+  }
+  if (resumeBusy) {
+    resumeAgain = true;
+    return;
+  }
+  if (state.isSwapping || state.activeJobId || !state.faceFusionStatus?.configured) return;
+  resumeBusy = true;
+  try {
+    let view = await readResumeJob(saved.jobId);
+    if (view === "gone" || view === "failed") {
+      forgetResume(saved.jobId);
+      if (view === "failed") showResumeNote("");
+      return;
+    }
+    if (view === "unknown") return;
+    const target = state.target;
+    const matched = Boolean(target) && photoMatches(saved, await photoFingerprint(target));
+    if (state.target !== target) return;
+    showResumeNote(resumeNotice(view, matched), { cancellable: view === "running" ? null : false });
+    if (!matched) return;
+    // Like the normal wait, a long job is followed to its actual outcome.
+    while (view === "running") {
+      await new Promise((resolve) => window.setTimeout(resolve, 5000));
+      if (state.target !== target || savedResume()?.jobId !== saved.jobId) return;
+      view = await readResumeJob(saved.jobId);
+    }
+    if (view !== "done") {
+      if (view === "gone" || view === "failed") {
+        forgetResume(saved.jobId);
+        showResumeNote(view === "failed" ? "Sayfa yenilenmeden önceki iş motorda tamamlanamadı; aynı fotoğrafla yeniden başlatabilirsin." : "");
+      }
+      return;
+    }
+    if (state.target !== target || state.isSwapping) return;
+    showResumeNote(resumeNotice("done", true), { cancellable: false });
+    await recoverResumedResult(saved, target);
+  } finally {
+    resumeBusy = false;
+    // A photo picked while this ran is checked once it has finished.
+    if (resumeAgain) {
+      resumeAgain = false;
+      window.setTimeout(checkResumeJob, 0);
+    }
+  }
+}
+
+async function readResumeJob(jobId) {
+  try {
+    const response = await engineFetch("/api/jobs/" + encodeURIComponent(jobId), { headers: { Accept: "application/json" } });
+    return resumeJobState(response.status, await response.json().catch(() => null));
+  } catch {
+    return "unknown";
+  }
+}
+
+async function recoverResumedResult(saved, target) {
+  state.isSwapping = true;
+  updateSwapAvailability();
+  let generated = null;
+  try {
+    const downloaded = await readJobWithRetry(
+      (signal) => engineFetch("/api/jobs/" + encodeURIComponent(saved.jobId) + "/result", { signal }),
+      readJobResult, { timeoutMs: 120_000, reconnectMs: 60_000 });
+    const headers = downloaded.response.headers;
+    if (!resumableResult((name) => headers.get(name))) {
+      throw new Error("Bu sonuç türü sayfaya geri getirilemiyor");
+    }
+    if (state.target !== target) return;
+    if (saved.faceIndex < target.faces.length && state.selectedFaceIndex !== saved.faceIndex) {
+      state.selectedFaceIndex = saved.faceIndex;
+      renderFaceChips();
+      drawTargetPreview();
+    }
+    generated = await loadImage(downloaded.blob);
+    const delivered = await applyGeneratedFacePatch(generated.image, saved.crop,
+      headers.get("X-Retake-Compositing") === "preblended", true, saved.render);
+    if (state.target !== target) return;
+    const scores = scoresFromHeaders(headers);
+    scores.diagnostics = { ...(scores.diagnostics || {}),
+      "browser-resume": "page-refresh:same-photo-sha256",
+      "browser-png-verification": delivered.pngVerified ? "decoded-visible-pixels-verified" : "not-verified" };
+    const label = (scores.ultraDepth && scores.ultraDepth !== "standard" ? `Ultra ${depthLabel(scores.ultraDepth)}` : "Ultra-420") +
+      " · sayfa yenilemesinden geri getirildi";
+    addResult(delivered.blob, label, { ...scores, faceEdit: delivered.faceEdit, nativeFinish: delivered.nativeFinish,
+      portraitGeometry: delivered.portraitGeometry, sourcePortraitQuality: delivered.sourcePortraitQuality });
+    forgetResume(saved.jobId);
+    showResumeNote("");
+    showToast("Sayfa yenilenmeden önceki Ultra sonucu geri getirildi. Karşılaştırma ölçümleri bu görünüm için yeniden yapılmadı.");
+  } catch (error) {
+    forgetResume(saved.jobId);
+    showResumeNote("Sayfa yenilenmeden önceki işin sonucu geri getirilemedi (" + (error?.message || "bilinmeyen hata") +
+      "). Aynı fotoğrafla yeniden başlatabilirsin.", { cancellable: false });
+  } finally {
+    if (generated) URL.revokeObjectURL(generated.url);
+    state.isSwapping = false;
+    updateSwapAvailability();
+  }
 }
 
 async function pollEngineJob(jobId, total, readEngine) {
@@ -4141,6 +4297,81 @@ async function measureRedrawHeadScale(blob, face, sourceGeometry, sourceHeight) 
   }
 }
 
+// R152: the measurements a face-edit result carries in its headers. Shared by the
+// normal delivery and by the recovery after a page refresh, so both give the
+// same fields (missing headers stay empty, never a guessed value).
+function scoresFromHeaders(headers, shapeSummary = null) {
+  const detailScore = parseSimilarity(headers.get("X-Retake-Detail-Score"));
+  return {
+    portraitStatus: headers.get("X-Retake-Portrait-Edit"),
+    portraitProvider: headers.get("X-Retake-Portrait-Provider"),
+    portraitCount: Number(headers.get("X-Retake-Portrait-References")),
+    nimEditor: headers.get('X-Retake-NIM-Editor') || '',
+    nvidiaJudge: headers.get("X-Retake-NVIDIA-Judge") || "",
+    nvidiaJudgeVotes: Number.parseInt(headers.get("X-Retake-NVIDIA-Judge-Votes") || "", 10),
+    nvidiaJudgeAgreement: Number.parseFloat(headers.get("X-Retake-NVIDIA-Judge-Agreement") || ""),
+    fluxStatus: headers.get("X-Retake-FLUX-Status") || "",
+    fluxIdentityDelta: headers.get("X-Retake-FLUX-Identity-Delta"),
+    fluxDetailDelta: headers.get("X-Retake-FLUX-Detail-Delta"),
+    fluxStrength: headers.get("X-Retake-FLUX-Strength"),
+    fluxBlendMode: headers.get("X-Retake-FLUX-Blend-Mode") || "",
+    fluxSkinGain: Number.parseFloat(headers.get("X-Retake-FLUX-Skin-Gain") || ""),
+    identityAspiration: parseSimilarity(headers.get("X-Retake-Identity-Aspiration")),
+    finalistAttempts: Number.parseInt(headers.get("X-Retake-Finalist-Attempts") || "",10),
+    nvidiaJudgeError: headers.get("X-Retake-NVIDIA-Judge-Error") || "",
+    nvidiaJudgeReason: headers.get("X-Retake-NVIDIA-Judge-Reason") || "",
+    nvidiaJudgeModels: headers.get("X-Retake-NVIDIA-Judge-Models") || "",
+    nvidiaJudgeLayout: headers.get("X-Retake-NVIDIA-Judge-Layout") || "",
+    nvidiaJudgeFinalists: Number.parseInt(headers.get("X-Retake-NVIDIA-Judge-Finalists") || "",10),
+    nvidiaJudgeRetryAttempts: Number.parseInt(headers.get("X-Retake-NVIDIA-Judge-Retry-Attempts") || "",10),
+    detailGate: headers.get("X-Retake-Detail-Gate") || "",
+    detailRegions: headers.get("X-Retake-Detail-Regions") || "",
+    regionalEdit: headers.get("X-Retake-Regional-Edit") || "",
+    inputPreparation: headers.get("X-Retake-Input-Preparation") || "",
+    lowerTexture: headers.get("X-Retake-Lower-Texture") || "",
+    referenceAppearance: headers.get("X-Retake-Reference-Appearance"),
+    neckStatus: headers.get("X-Retake-Neck-Status") || "",
+    neckPixels: Number.parseInt(headers.get("X-Retake-Neck-Pixels") || "",10),
+    neckEvidence: headers.get("X-Retake-Neck-Evidence") || "",
+    photoBalance: headers.get("X-Retake-Photo-Balance") === "on",
+    similarity: parseSimilarity(headers.get("X-Retake-Similarity")),
+    before: parseSimilarity(headers.get("X-Retake-Similarity-Before")),
+    realFace: headers.get("X-Retake-Real-Face") === "on",
+    lowerFace: headers.get("X-Retake-Lower-Face-Transfer") === "on",
+    completeIdentity: headers.get("X-Retake-Complete-Identity") === "on",
+    jawFocused: headers.get("X-Retake-Jaw-Focused") === "on",
+    rimCleanup: headers.get("X-Retake-Rim-Cleanup") === "on",
+    upperSeam: headers.get("X-Retake-Upper-Seam") || "",
+    upperSeamGain: Number.parseFloat(headers.get("X-Retake-Upper-Seam-Border-Gain") || ""),
+    identitySelection: headers.get("X-Retake-Identity-Selection") || "",
+    realism: headers.get("X-Retake-Realism") === "on",
+    texture: headers.get("X-Retake-Texture-Source") || "average",
+    detailScore,
+    referenceMedian: parseSimilarity(headers.get("X-Retake-Identity-Photo-Level"))
+      ?? parseSimilarity(headers.get("X-Retake-Identity-Median-Similarity")),
+    identitySufficient: headers.get("X-Retake-Identity-Sufficient") || "",
+    selfFidelity: headers.get("X-Retake-Self-Fidelity") || "",
+    ultraSchedule: headers.get("X-Retake-Ultra-Schedule") || "",
+    calibrationSamples: Number.parseInt(headers.get("X-Retake-Calibration-Samples") || "", 10),
+    ultraDepth: headers.get("X-Retake-Ultra-Depth") || "",
+    fineFeatures: headers.get("X-Retake-Fine-Features") || "",
+    ultraTiming: headers.get("X-Retake-Ultra-Timing") || "",
+    // Measurements only (no image, name or path) for the copied report.
+    diagnostics: { ...collectDiagnosticHeaders(headers), ...(shapeSummary ? { "retake-face-shape": shapeSummary } : {}) },
+    fineDetail: headers.get("X-Retake-Fine-Detail") || "",
+    catchlights: headers.get("X-Retake-Catchlights") || "",
+    sclera: headers.get("X-Retake-Sclera") || "",
+    ultraRefinements: headers.get("X-Retake-Ultra-Refinements") || "",
+    realismFinalists: Number.parseInt(headers.get("X-Retake-Ultra-Realism-Finalists") || "", 10),
+    naturalness: parseNaturalness(
+      headers.get("X-Retake-Naturalness"), headers.get("X-Retake-Naturalness-Checks")
+    ),
+    shapeTwin: headers.get("X-Retake-Shape-Twin") || "",
+    identityModel: /^[a-z0-9_]{3,40}$/.test(headers.get("X-Retake-Identity-Model") || "")
+      ? headers.get("X-Retake-Identity-Model") : ""
+  };
+}
+
 async function runFaceFusionEdit(options = {}) {
   // Also used as a click handler: only an explicit benchmark flag counts.
   const benchmark = options?.benchmark === true;
@@ -4228,6 +4459,7 @@ async function runFaceFusionEdit(options = {}) {
   if (direct || qualityDepth !== "standard" || benchmark) startLongJob();
 
   let generatedUrl = null;
+  let resumeJobId = null;
   try {
     const targetSnapshot = state.target;
     const exactReference = await findExactReferenceFile(targetSnapshot.file, state.references);
@@ -4329,6 +4561,10 @@ async function runFaceFusionEdit(options = {}) {
       const accepted = await response.json();
       if (typeof accepted.job_id !== "string" || !/^[a-zA-Z0-9_-]{8,128}$/.test(accepted.job_id)) throw new Error("Motor geçerli işlem kimliği döndürmedi.");
       if (scenario) showToast(describeBenchmarkCapture(scenario, accepted.benchmark_capture));
+      // R152: keep what is needed to put this result back after a refresh.
+      if (!direct && !useOpenaiPortrait && !benchmark) {
+        resumeJobId = await rememberResume(accepted.job_id, crop, targetSize, targetSnapshot, consentFace);
+      }
       await waitForEngineJob(accepted.job_id, accepted.total || 4, readEngine);
       setWaitProgress(1, 1, "Motor tamamladı · sonuç indiriliyor…");
       const downloaded = await readJobWithRetry(
@@ -4349,74 +4585,7 @@ async function runFaceFusionEdit(options = {}) {
     const attemptedRounds = Number(response.headers.get("X-Retake-Ultra-Attempted"));
     const winnerRound = Number(response.headers.get("X-Retake-Ultra-Winner"));
     const detailScore = parseSimilarity(response.headers.get("X-Retake-Detail-Score"));
-    const scores = {
-      portraitStatus: response.headers.get("X-Retake-Portrait-Edit"),
-      portraitProvider: response.headers.get("X-Retake-Portrait-Provider"),
-      portraitCount: Number(response.headers.get("X-Retake-Portrait-References")),
-      nimEditor: response.headers.get('X-Retake-NIM-Editor') || '',
-      nvidiaJudge: response.headers.get("X-Retake-NVIDIA-Judge") || "",
-      nvidiaJudgeVotes: Number.parseInt(response.headers.get("X-Retake-NVIDIA-Judge-Votes") || "", 10),
-      nvidiaJudgeAgreement: Number.parseFloat(response.headers.get("X-Retake-NVIDIA-Judge-Agreement") || ""),
-      fluxStatus: response.headers.get("X-Retake-FLUX-Status") || "",
-      fluxIdentityDelta: response.headers.get("X-Retake-FLUX-Identity-Delta"),
-      fluxDetailDelta: response.headers.get("X-Retake-FLUX-Detail-Delta"),
-      fluxStrength: response.headers.get("X-Retake-FLUX-Strength"),
-      fluxBlendMode: response.headers.get("X-Retake-FLUX-Blend-Mode") || "",
-      fluxSkinGain: Number.parseFloat(response.headers.get("X-Retake-FLUX-Skin-Gain") || ""),
-      identityAspiration: parseSimilarity(response.headers.get("X-Retake-Identity-Aspiration")),
-      finalistAttempts: Number.parseInt(response.headers.get("X-Retake-Finalist-Attempts") || "",10),
-      nvidiaJudgeError: response.headers.get("X-Retake-NVIDIA-Judge-Error") || "",
-      nvidiaJudgeReason: response.headers.get("X-Retake-NVIDIA-Judge-Reason") || "",
-      nvidiaJudgeModels: response.headers.get("X-Retake-NVIDIA-Judge-Models") || "",
-      nvidiaJudgeLayout: response.headers.get("X-Retake-NVIDIA-Judge-Layout") || "",
-      nvidiaJudgeFinalists: Number.parseInt(response.headers.get("X-Retake-NVIDIA-Judge-Finalists") || "",10),
-      nvidiaJudgeRetryAttempts: Number.parseInt(response.headers.get("X-Retake-NVIDIA-Judge-Retry-Attempts") || "",10),
-      detailGate: response.headers.get("X-Retake-Detail-Gate") || "",
-      detailRegions: response.headers.get("X-Retake-Detail-Regions") || "",
-      regionalEdit: response.headers.get("X-Retake-Regional-Edit") || "",
-      inputPreparation: response.headers.get("X-Retake-Input-Preparation") || "",
-      lowerTexture: response.headers.get("X-Retake-Lower-Texture") || "",
-      referenceAppearance: response.headers.get("X-Retake-Reference-Appearance"),
-      neckStatus: response.headers.get("X-Retake-Neck-Status") || "",
-      neckPixels: Number.parseInt(response.headers.get("X-Retake-Neck-Pixels") || "",10),
-      neckEvidence: response.headers.get("X-Retake-Neck-Evidence") || "",
-      photoBalance: response.headers.get("X-Retake-Photo-Balance") === "on",
-      similarity: parseSimilarity(response.headers.get("X-Retake-Similarity")),
-      before: parseSimilarity(response.headers.get("X-Retake-Similarity-Before")),
-      realFace: response.headers.get("X-Retake-Real-Face") === "on",
-      lowerFace: response.headers.get("X-Retake-Lower-Face-Transfer") === "on",
-      completeIdentity: response.headers.get("X-Retake-Complete-Identity") === "on",
-      jawFocused: response.headers.get("X-Retake-Jaw-Focused") === "on",
-      rimCleanup: response.headers.get("X-Retake-Rim-Cleanup") === "on",
-      upperSeam: response.headers.get("X-Retake-Upper-Seam") || "",
-      upperSeamGain: Number.parseFloat(response.headers.get("X-Retake-Upper-Seam-Border-Gain") || ""),
-      identitySelection: response.headers.get("X-Retake-Identity-Selection") || "",
-      realism: response.headers.get("X-Retake-Realism") === "on",
-      texture: response.headers.get("X-Retake-Texture-Source") || "average",
-      detailScore,
-      referenceMedian: parseSimilarity(response.headers.get("X-Retake-Identity-Photo-Level"))
-        ?? parseSimilarity(response.headers.get("X-Retake-Identity-Median-Similarity")),
-      identitySufficient: response.headers.get("X-Retake-Identity-Sufficient") || "",
-      selfFidelity: response.headers.get("X-Retake-Self-Fidelity") || "",
-      ultraSchedule: response.headers.get("X-Retake-Ultra-Schedule") || "",
-      calibrationSamples: Number.parseInt(response.headers.get("X-Retake-Calibration-Samples") || "", 10),
-      ultraDepth: response.headers.get("X-Retake-Ultra-Depth") || "",
-      fineFeatures: response.headers.get("X-Retake-Fine-Features") || "",
-      ultraTiming: response.headers.get("X-Retake-Ultra-Timing") || "",
-      // Measurements only (no image, name or path) for the copied report.
-      diagnostics: { ...collectDiagnosticHeaders(response.headers), ...(shapeSummary ? { "retake-face-shape": shapeSummary } : {}) },
-      fineDetail: response.headers.get("X-Retake-Fine-Detail") || "",
-      catchlights: response.headers.get("X-Retake-Catchlights") || "",
-      sclera: response.headers.get("X-Retake-Sclera") || "",
-      ultraRefinements: response.headers.get("X-Retake-Ultra-Refinements") || "",
-      realismFinalists: Number.parseInt(response.headers.get("X-Retake-Ultra-Realism-Finalists") || "", 10),
-      naturalness: parseNaturalness(
-        response.headers.get("X-Retake-Naturalness"), response.headers.get("X-Retake-Naturalness-Checks")
-      ),
-      shapeTwin: response.headers.get("X-Retake-Shape-Twin") || "",
-      identityModel: /^[a-z0-9_]{3,40}$/.test(response.headers.get("X-Retake-Identity-Model") || "")
-        ? response.headers.get("X-Retake-Identity-Model") : ""
-    };
+    const scores = scoresFromHeaders(response.headers, shapeSummary);
     showProfileHealth(
       response.headers.get("X-Retake-Identity-Median-Similarity"),
       response.headers.get("X-Retake-Identity-Outliers")
@@ -4511,6 +4680,8 @@ async function runFaceFusionEdit(options = {}) {
     showToast(error.message || "FaceFusion yüz değiştirme başarısız.");
     setRuntimeStatus(cancelled ? "FaceFusion · iptal edildi" : "FaceFusion · hata");
   } finally {
+    // R152: delivered here or failed here; either way nothing is left to put back.
+    forgetResume(resumeJobId);
     if (generatedUrl) URL.revokeObjectURL(generatedUrl);
     endLongJob();
     hideWaitStage();
@@ -5016,7 +5187,7 @@ async function initializeApp() {
   // idle, or straight away when the user reaches for a photo.
   state.referencesLoading = true;
   updateSwapAvailability();
-  const engineCheck = checkFaceFusionStatus().then(checkOrphanJob);
+  const engineCheck = checkFaceFusionStatus().then(checkOrphanJob).then(checkResumeJob);
   // R142: leaving or refreshing while a job runs loses its result; ask first.
   window.addEventListener("beforeunload", (event) => {
     if (!state.activeJobId) return;

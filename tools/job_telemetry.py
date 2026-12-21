@@ -577,3 +577,56 @@ class ResourceSampler:
             parts.append(f"gpu_idle={round(100 * idle / gpu_samples)}")
         parts += [f"samples={sum(int(bucket['n']) for bucket in self.stages.values())}", f"interval={self.interval:g}"]
         return ";".join(parts)
+
+
+class PartTimer:
+    """R153 (report only): wall seconds of named parts inside one stage.
+
+    The first real GPU job (21 Dec) spent 674 s in the composite stage over 24
+    rounds while the GPU sat idle 84 % of the time; the stage timing could not
+    say which part. Parts are summed over all rounds of a job. Nothing here
+    changes a decision, and a failure never breaks the job.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.perf_counter) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self.seconds: dict[str, float] = {}
+        self.counts: dict[str, int] = {}
+        self.items: dict[str, int] = {}
+
+    def add(self, key: str, seconds: float, items: int | None = None) -> None:
+        if not KEY.match(str(key)):
+            return
+        try:
+            value = max(0.0, float(seconds))
+        except (TypeError, ValueError):
+            return
+        with self._lock:
+            self.seconds[key] = self.seconds.get(key, 0.0) + value
+            self.counts[key] = self.counts.get(key, 0) + 1
+            if isinstance(items, int) and items >= 0:
+                self.items[key] = self.items.get(key, 0) + items
+
+    def lap(self) -> Callable[[str, int | None], None]:
+        """A stopwatch: each call files the time since the previous one under ``key``."""
+        state = {"since": self._clock()}
+
+        def mark(key: str, items: int | None = None) -> None:
+            now = self._clock()
+            self.add(key, now - state["since"], items)
+            state["since"] = now
+        return mark
+
+    def header(self) -> str:
+        """``v1;blends=301.2x24/96;choose=40.1x24;…`` (seconds × entries / items) or ``v1;status=empty``."""
+        with self._lock:
+            if not self.seconds:
+                return "v1;status=empty"
+            parts = []
+            for key, value in sorted(self.seconds.items(), key=lambda item: -item[1])[:12]:
+                text = f"{key}={value:.1f}x{self.counts.get(key, 0)}"
+                if key in self.items:
+                    text += f"/{self.items[key]}"
+                parts.append(text)
+            return ";".join(["v1", *parts])

@@ -1362,3 +1362,20 @@ R94 aday: mevcut yerel 25 referansın poz descriptor ve kalite ağırlıklarınd
 - Yapılan: `src/job-resume.js`. İş kabul edilince sekmenin sessionStorage'ına yalnız iş kimliği, yüz kırpımı, motor çizim boyutu, seçilen yüz ve fotoğrafın SHA-256 parmak izi ile piksel boyutu yazılır (fotoğraf, ad, yol, EXIF yok). Yenilemeden sonra aynı fotoğraf seçilirse sonuç indirilir ve normal yoldaki `applyGeneratedFacePatch` ile yerleştirilir; iş sürüyorsa beş saniyede bir durum okunur ve bitince gelir. Sonuç başlıklarını okuyan kod (`scoresFromHeaders`) normal teslimatla ortak. Tanıya `browser-resume` satırı eklenir.
 - Sınırlar: yalnız Ultra yüz düzenleme (yeniden çizim adayları bellekte tutulduğu için kapsam dışı), aynı sekme, karşılaştırma ölçümü yeniden yapılmaz. Hiçbir iş yeniden gönderilmez.
 - Kanıt: `tests/r152-resume-after-refresh.test.js`. Web v141. Gerçek tarayıcıda yenileme denemesi yapılmadı.
+
+## R147 — ilk gerçek GPU işi (21 Aralık 2026, kullanıcının PC'si)
+
+- Kaynak: kullanıcının yapıştırdığı tanı raporu (görsel, ad, yol içermez). RTX A4000 16 GB; PC'deki motor `4a1512d`, kalite sürümü r135 (otomatik güncelleme "güncel"). Bu, PC motorunun ilk doğrulanmış r135 kanıtı.
+- İş: En yüksek derinlik, 24/24 doğrulanmış tur, toplam 2643 sn (44 dk). Giriş zor: yüz 133 px, yaklaşık 26° dönük. Baştan çizim denendi, tamamlanamadı; yüz değiştirme ile teslim edildi.
+- Aşama süreleri: birleştirme 674 sn ×24, son fotogerçekçilik 483 sn ×6, kimlik geçişi 444 sn ×24, ölçüm 348 sn ×24, ek finalist 294 sn ×6. Birleştirme ve son fotogerçekçilikte GPU örneklerin %80–84'ünde boşta; motorun tahmini "bekleme" (işlemci, disk veya süreç başlatma).
+- Kaynaklar: VRAM tepe 7,5/16,4 GB; sistem RAM tepe 32,2/32,5 GB (o anda Retake 12,6 GB, diğer programlar 19,6 GB). Bellek bütçesi eşiği hiç aşılmadı.
+- Gölge ölçümler: uyarlamalı tur bütçesi 8. turda durup ~14 dk kazanacak, seçilen aday değişmeyecekti (kayıp 0,0000). Gerçekçilik işçisi açık kalsaydı ~35 sn kazanılırdı (tahmin).
+- Kalite: kimlik kosinüsü 0,820 (giriş −0,027; kişinin kendi fotoğraflarının düzeyi 0,8925). Doğallık 77/100 (ışık 54 en zayıf). Uyarılar: sakal kişinin kendisinden açık (+24 L) ve yumuşamış, dudak cilde göre açık. NVIDIA jürisi 502 verdi, seçim yerel yapıldı.
+- Not: kullanıcının gönderdiği beş sonuç dosyası bayt bayt aynı; ayrı işler mi aynı sonucun tekrar kaydı mı, kullanıcıya soruldu.
+- Bu tek iş varsayılan değiştirmek için yeterli kanıt değil; hiçbir bayrak açılmadı.
+
+## R153 — birleştirme adımının iç süreleri (21 Aralık 2026)
+
+- Neden: R147 işinde birleştirme 674 sn sürdü ve GPU boştaydı; aşama süresi hangi parçanın uzun sürdüğünü göstermiyordu.
+- Yapılan: `tools/job_telemetry.py` `PartTimer`; `process_swap` birleştirme adımını dört parçaya ayırarak ölçer: ton ve referans karışımları (üretilen dosya sayısıyla), karışım seçimi (kimlik ölçümü), baş ve çene uyarlaması, yedek kimlik adayları. Tüm turların toplamı `X-Retake-Composite-Timing` başlığında, tanı raporunda "Birleştirme adımının içi" satırında. Yalnız rapor; hiçbir karar değişmedi. Motor r136, web v142.
+- Kanıt: `tests/test_r153_composite_timing.py`, `tests/r153-composite-timing.test.js`. Gerçek değerler kullanıcının bir sonraki işinden gelecek.

@@ -215,3 +215,6 @@ Bölgesel düzeltme kaydı yalnız boyanan kutuyu tam çözünürlükte işler (
 
 ### R152
 Ultra yüz düzenleme sonucu sayfa yenilemesinden sonra aynı fotoğraf seçilince geri gelir (`src/job-resume.js`, web v141). Motor değişmedi (r135).
+
+### R147 / R153
+21 Ara: ilk gerçek GPU işi (PC motoru r135 doğrulandı, En yüksek 44 dk; birleştirme 674 sn, GPU boşta). R153 birleştirme adımının iç parçalarını ölçer (motor r136, web v142, yalnız rapor). Kullanıcıya beş aynı sonuç dosyasının ayrı işler olup olmadığı soruldu.

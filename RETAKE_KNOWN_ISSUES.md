@@ -1,15 +1,15 @@
 # Retake — bilinen sorunlar
 
-Son güncelleme: 19 Aralık 2026 (R152). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+Son güncelleme: 19 Aralık 2026 (R153, ilk gerçek GPU işi). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
 
 | # | Sorun | Kaynak | Durum / plan |
 | --- | --- | --- | --- |
 | 1 | Plaj fotoğrafında kaynak fotoğrafın saçı kaldı; yalnız yüz değişti | Kullanıcı gözlemi | Kısmen. R126: kök neden yüz değiştirmenin saçı girişten bırakması; artık `X-Retake-Hair-Match` ölçer ve farklıysa "Baştan çiz" (tam baş + kimlik) önerilir. Ayrı yüz+saç maskesi yok: saç segmentasyon modeli ve GPU doğrulaması gerekir |
 | 2 | Paris fotoğrafında güneş gözlüğü kalıntısı (çerçeve, sap, koyu göz çevresi) | Kullanıcı gözlemi | Kısmen. Koru/kaldır/otomatik R71'den beri var; R127 ikinci bakış her yeniden çizim adayında kalıntıyı ölçüp etikete ve tanıya yazar (kaldır isteğinde kalıntı olası/yok/belirsiz, otomatikte yarım çerçeve). Seçimi değiştiren kapı ve piksel temizliği GPU kanıtı bekliyor |
-| 3 | Ultra iş ~27 dakika sürdü | Kullanıcı raporu | Açık. R131: doğrulama aracı senaryo tekrarında aşama sürelerini ve en uzun aşamaları raporluyor; GPU ölçümü kullanıcıda, ölçüm olmadan hız iddiası yok |
+| 3 | Ultra iş uzun sürüyor (~27 dk; 21 Ara En yüksek derinlik 44 dk) | Kullanıcı raporu, gerçek GPU ölçümü | Açık. 21 Ara tek iş: birleştirme 674 sn ×24 (GPU örneklerin %84'ünde boşta, darboğaz işlemci tarafı), son fotogerçekçilik 483 sn, kimlik geçişi 444 sn, ölçüm 348 sn. Gölge uyarlamalı tur bütçesi 8. turda durup 16 tur / ~14 dk kazanacak, seçilen aday değişmeyecekti (tek iş; varsayılan değişmedi). R153 birleştirme adımının iç parçalarını ölçüyor; hızlandırma bir sonraki ölçümle seçilecek |
 | 4 | Ham ArcFace kosinüsü başarı yüzdesi gibi okunabiliyor | Program incelemesi | Açık. R125: bağımsız veriyle kalibrasyon; raporda yüzde gösterilmez |
 | 5 | Göz/ağız onarımı kaynak kimliği geri getirebilir | Program incelemesi | R120–R122 gerçek akışta, bayrak arkasında; ortak kimlik tabanı toplam kaybı 0,004 ile sınırlar. R128: `X-Retake-Restoration-Identity` her onarımın kimlik etkisini her işte gösterir; yeniden çizimde ifade kilidi bayrak arkasında (GPU A/B bekliyor). R129: öz düzeltme ek turu komşu bölgeyi (bakış, dudak tonu) bozuyorsa uygulanmaz |
-| 6 | PC'deki motor sürümü bulut oturumundan görülemiyor | Ortam sınırı | `retake_full_validation.ps1` "Motor" satırı ile kullanıcı doğrular (18 Ara 16:11: r125, main r126; beklenen gecikme) |
+| 6 | PC'deki motor sürümü bulut oturumundan görülemiyor | Ortam sınırı | `retake_full_validation.ps1` "Motor" satırı veya tanı raporundaki otomatik güncelleme alanı ile doğrulanır. 21 Ara: PC'de `4a1512d` (r135) kurulu, güncel |
 | 11 | Doğrulama aracı v1 web sitesini "ölçülmedi" gösterdi: yayın işareti commit değil dosya parmak izi taşıyor | Kullanıcı raporu 18 Ara | R125 PR'ında düzeltildi: yayınlanan dosya parmak izi depoyla karşılaştırılıyor |
 | 7 | Test kataloğunda çoğu senaryo kayıtlı değil (kayıt yalnız PC'de) | Ortam sınırı | Kullanıcı web uygulamasından kaydeder; araç eksikleri listeler |
 | 8 | Kişisel LoRA bağımsız doğrulanmadı | R52 | Deneme modunda; yeni eğitim yok, A/B kullanıcı onayıyla |

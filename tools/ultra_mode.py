@@ -957,6 +957,24 @@ def with_refinement(parsed: tuple, variation: int, params: Any = None,
 
 REALISM_SEED_BASE = 7
 REALISM_SEED_STRIDE = 100
+# R154: an explicit re-run of the same photo and settings. The first real GPU
+# runs (21 Dec) gave byte-identical results five times: every model step is
+# deterministic, so the same inputs repeat the same 44-minute job. A re-run
+# moves every realism finalist to new diffusion seeds; plans and gates stay.
+RERUN_SEED_STRIDE = 10_000
+MAX_RERUN_ATTEMPT = 999
+
+
+def realism_finalist_seed(position: int, rerun: int = 0) -> int | None:
+    """Diffusion seed base of a realism finalist; None keeps the worker default.
+
+    ``rerun`` 0 is the first run and gives exactly the old seeds (None for the
+    first finalist, base + stride × position for the others).
+    """
+    position = max(0, int(position))
+    if isinstance(rerun, bool) or not isinstance(rerun, int) or not 0 < rerun <= MAX_RERUN_ATTEMPT:
+        return None if position == 0 else REALISM_SEED_BASE + REALISM_SEED_STRIDE * position
+    return REALISM_SEED_BASE + RERUN_SEED_STRIDE * rerun + REALISM_SEED_STRIDE * position
 
 
 # The realism worker accepts at most two seeds per identical input

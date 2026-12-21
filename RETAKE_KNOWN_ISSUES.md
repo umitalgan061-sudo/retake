@@ -1,6 +1,6 @@
 # Retake — bilinen sorunlar
 
-Son güncelleme: 19 Aralık 2026 (R153, ilk gerçek GPU işi). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
+Son güncelleme: 21 Aralık 2026 (R154). "Kullanıcı gözlemi" satırları kullanıcının gönderdiği sonuçlardan gelir; kök neden bu oturumda GPU ile doğrulanmamıştır.
 
 | # | Sorun | Kaynak | Durum / plan |
 | --- | --- | --- | --- |
@@ -21,3 +21,4 @@ Son güncelleme: 19 Aralık 2026 (R153, ilk gerçek GPU işi). "Kullanıcı göz
 | 14 | Sonuç geçmişi ve favoriler sayfa yenilenince kaybolur | R134 incelemesi | Kısmen çözüldü (R136). "Son oturumu bu tarayıcıda sakla" açıksa en yeni oturum geri yüklenebilir; varsayılan kapalı olduğundan açılmadıkça davranış aynı. Yalnız bir oturum saklanır; telefonda gerçek tarayıcı denemesi yapılmadı |
 | 13 | Öğrenilmiş Ultra sırasının gerçekten daha iyi olduğu bağımsız veriyle gösterilmedi | R133 incelemesi | Açık. R133 her beşinci işi bağımsız test yapar ve uyumu raporlar; karar etkisi yok. Veri kullanıcının GPU işlerinden birikecek |
 | 12 | Uçtan uca tekrar tarayıcı aşamalarını kapsamıyor (baş ölçeği seçimi, tam çözünürlükte yerleştirme) | R132 incelemesi | Açık. Motor tekrarı kaydedilen isteği oynatır; tarayıcı aşamaları web testleriyle sınanır. Yeniden çizim raporunda yazılı |
+| 18 | Aynı fotoğraf aynı ayarlarla tekrar çalıştırılınca bayt bayt aynı sonuç çıktı (5 iş) | Kullanıcı, 21 Ara | R154: önce sorulur; gerçekçilik adımı yeni tohumlarla çalışır. Yüz değiştirme turları belirlenimci; farkın büyüklüğü gerçek GPU'da ölçülmedi |

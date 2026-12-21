@@ -242,6 +242,8 @@ def replay_body(body: bytes, content_type: str, depth: str | None = None, kind: 
             if not isinstance(metadata, dict):
                 raise ValueError("invalid metadata")
             metadata.pop("benchmarkCase", None)
+            # R154: a replay is a first run; the re-run seed offset is not part of the case.
+            metadata.pop("rerunAttempt", None)
             if kind == "redraw" and (metadata.get("provider") != "local" or metadata.get("consent") is not True
                                      or metadata.get("calibrationVariant") is not None):
                 raise ValueError("redraw capture is not a local FLUX request")

@@ -1,4 +1,4 @@
-# Retake — uçtan uca benchmark (R132)
+# Retake — uçtan uca benchmark (R132; ilk gerçek GPU işi R147, 21 Aralık)
 
 Bu belge **nasıl ölçüldüğünü** ve **neyin ölçülmediğini** kaydeder. Sayı yalnız kullanıcının PC'sinde gerçek GPU ile üretilmiş bir rapordan gelir; bu oturumda (bulut) GPU yoktur, burada hiçbir hız veya kalite sonucu üretilmez.
 
@@ -64,3 +64,19 @@ Her çalışma `run.json` içine koşullarını yazar: deneysel bayraklar, kimli
 ## R134–R145 — benchmark etkisi yok
 
 Web görünümü (inceleme, karşılaştırma, kalıcı geçmiş) ve iş iptali eklendi; iptal istenmedikçe motor yolu aynı, tekrar oynatma değişmedi, yeni ölçüm yok.
+
+## İlk gerçek GPU işi (21 Aralık 2026)
+
+Kaynak: kullanıcının tanı raporu, RTX A4000 16 GB, motor r135. Tek iş; senaryo kataloğundan değil.
+
+| Ölçü | Değer |
+| --- | --- |
+| Derinlik / tur | En yüksek, 24/24 doğrulanmış |
+| Toplam süre | 2643 sn (44 dk) |
+| En uzun aşamalar | birleştirme 674 sn ×24 · son fotogerçekçilik 483 sn ×6 · kimlik geçişi 444 sn ×24 · ölçüm 348 sn ×24 |
+| GPU | VRAM tepe 7524 MB, ortalama kullanım %12; birleştirmede örneklerin %84'ünde boşta |
+| Sistem RAM | tepe 32196/32458 MB (diğer programlar 19,6 GB) |
+| Kimlik kosinüsü | 0,820 (giriş −0,027; kişinin fotoğraf düzeyi 0,8925) — yüzde değildir |
+| Doğallık | 77/100 (ışık 54, kenar 72, doku 73) |
+| Uyarılar | sakal açık ve yumuşamış, dudak açık |
+| Gölge: uyarlamalı tur | 8. turda dururdu, ~14 dk kazanç, seçim değişmezdi |

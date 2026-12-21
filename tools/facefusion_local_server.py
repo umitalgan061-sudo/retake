@@ -52,7 +52,7 @@ try:
     from .ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
     from .retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from .image_intelligence import analyze_target
-    from .job_telemetry import StageClock, ResourceSampler, gpu_snapshot
+    from .job_telemetry import StageClock, ResourceSampler, PartTimer, gpu_snapshot
     from .memory_budget import MemoryBudget, activate as activate_memory_budget, checkpoint as memory_checkpoint
     from .realism_crash import record_crash, crash_header, record_launch, reload_header
     from .job_telemetry import system_memory
@@ -109,7 +109,7 @@ except ImportError:
     from ultra_quality import fuse_reinforcement_detail, check_photo_detail, self_fidelity, regional_edit_statistics, choose_detail_safe_tie, select_verified_regional_candidate, check_detail_gate, balance_with_original, check_reinforcement_detail, select_sufficient_realism, reinforcement_wanted
     from retake_output_transport import prepare_inference_target, encode_preblended_result, prepare_small_face_inference, prepare_visible_identity_probe, verify_visible_checkpoint
     from image_intelligence import analyze_target
-    from job_telemetry import StageClock, ResourceSampler, gpu_snapshot
+    from job_telemetry import StageClock, ResourceSampler, PartTimer, gpu_snapshot
     from memory_budget import MemoryBudget, activate as activate_memory_budget, checkpoint as memory_checkpoint
     from realism_crash import record_crash, crash_header, record_launch, reload_header
     from job_telemetry import system_memory
@@ -213,7 +213,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r135"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r136"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -2302,6 +2302,9 @@ def process_swap(
                 print(f"Tek fotoğraftan doku adayı atlandı: {error}", flush=True)
 
         progress(4)
+        # R153 (report only): where the composite stage's time goes, summed over rounds.
+        composite_parts = caches.get("composite_parts")
+        part_lap = composite_parts.lap() if composite_parts is not None else (lambda key, items=None: None)
         # Identity-first compositing: a few blends from seamless (photo's skin
         # tone pulled in) to faithful (the swap's own skin kept). Those whose
         # border stays invisible are scored with ArcFace; the one closest to
@@ -2407,7 +2410,9 @@ def process_swap(
         if not blends:
             raise NoOpSwapError(noop_text('Yapay zekâ ve gerçek referans adaylarının hiçbirinde yeterli yüz içi değişim oluşmadı.'),
                                 reason="small-change" if small_change_rejections else "unchanged")
+        part_lap("blends", len(blends))
         chosen_blend = choose_composite(facefusion_dir, centroid, blends, labels, measure=measure_identity)
+        part_lap("choose")
         used_real_face = chosen_blend in transplanted
         used_lower_face = transplanted.get(chosen_blend) == "lower"
         used_full_face = transplanted.get(chosen_blend) == "full"
@@ -2447,6 +2452,7 @@ def process_swap(
         # head reshaping. This is a separately masked, harmonized PNG, never
         # an unmasked raw FaceFusion output. It can rescue cases where
         # beautifying and geometric edits have pulled the person off-identity.
+        part_lap("geometry")
         identity_fallback = temp_dir / "retake-identity-only.png"
         identity_border_report: dict[str, Any] = {}
         try:
@@ -2552,6 +2558,7 @@ def process_swap(
                     except Exception as error:
                         print(f"[Retake] Yüz şekli ikizi atlandı ({label}): {error}", flush=True)
 
+        part_lap("rescue", len(identity_regional_candidates) + (1 if identity_fallback is not None else 0))
         # Select the best verified local identity BEFORE loading diffusion.
         # Rendering head-fit before selecting identity-beard or a shape twin
         # caused the editor to refine a different face than the eventual winner.
@@ -5321,6 +5328,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
     direct = job.get("direct_portrait", False)
     # R56 (Package B, report only): where the time went and the device memory peak.
     clock = StageClock(queued=time.time() - float(job.get("created") or time.time()))
+    composite_parts = PartTimer()  # R153 (report only)
     sampler = ResourceSampler(stage=lambda: clock.current).start()
     budget = MemoryBudget()  # R104: shadow by default
     activate_memory_budget(budget)
@@ -5432,7 +5440,8 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
                 "nim_editors": configured_editors() if getattr(server, "dynamic_editors", False) else getattr(server, "nim_editors", None),
                 "nvidia_judge": getattr(server, "judge_factory", build_judge)(),
                 "calibration": getattr(server, "calibration", None),
-                "step_history": getattr(server, "step_history", None)
+                "step_history": getattr(server, "step_history", None),
+                "composite_parts": composite_parts
             },
             on_hold=hold, on_finalist=finalist, on_judge=judging, on_phase=phase,
             should_finish=lambda: job.get("finish_requested") is True
@@ -5441,7 +5450,12 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
         job["result"] = result
         # R40: when the result was produced, so a report generated later (a
         # recovered result after an engine update) can say how old it is.
+        try:
+            composite_timing = composite_parts.header()[:300]
+        except Exception as error:  # report only
+            composite_timing = f"v1;status=error:{type(error).__name__}"[:80]
         job["headers"] = {**headers, **photo_headers, **job_telemetry_headers(clock, sampler, server, budget),
+                          "X-Retake-Composite-Timing": composite_timing,
                           "X-Retake-Finished-At": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         job["step"] = job["total"]
         job["minimum_remaining_seconds"] = 0.0
@@ -5623,7 +5637,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Memory-Budget, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Expression-Lock, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Memory-Budget, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Expression-Lock, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing, X-Retake-Composite-Timing"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")

@@ -15,10 +15,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r135";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r136";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v141";
+export const WEB_SHELL_VERSION = "retake-shell-v142";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -579,6 +579,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (workerTiming) lines.push(workerTiming);
   const stageTiming = describeStageTiming(headers["x-retake-stage-timing"]);
   if (stageTiming) lines.push(stageTiming);
+  const compositeTiming = describeCompositeTiming(headers["x-retake-composite-timing"]);
+  if (compositeTiming) lines.push(compositeTiming);
   const resources = describeResources(headers["x-retake-resources"]);
   if (resources) lines.push(resources);
   const stageResources = describeStageResources(headers["x-retake-stage-resources"]);
@@ -1147,6 +1149,29 @@ const STAGE_NAMES = {
   "realism-final": "son fotogerçekçilik", extra: "ek finalist", judge: "NVIDIA jürisi",
   hold: "en az süre beklemesi", analysis: "fotoğraf analizi", generate: "aday üretimi"
 };
+
+const COMPOSITE_PART_NAMES = {
+  blends: "ton ve referans karışımları", choose: "karışım seçimi (kimlik ölçümü)",
+  geometry: "baş ve çene uyarlaması", rescue: "yedek kimlik adayları"
+};
+
+/**
+ * R153 (report only): where the composite stage's time went, summed over every
+ * round of the job (extra finalists included). Item counts are files built.
+ */
+export function describeCompositeTiming(value) {
+  const text = String(value || "");
+  if (!/^v1(;[a-z][a-z-]{0,23}=\d{1,6}\.\d(x\d{1,4})?(\/\d{1,6})?){1,12}$/.test(text)) return "";
+  const parts = text.split(";").slice(1).map(part => {
+    const match = /^([a-z][a-z-]*)=(\d+\.\d)(?:x(\d+))?(?:\/(\d+))?$/.exec(part);
+    return match ? { key: match[1], seconds: Number(match[2]), rounds: match[3] ? Number(match[3]) : null,
+      items: match[4] ? Number(match[4]) : null } : null;
+  }).filter(part => part && COMPOSITE_PART_NAMES[part.key]);
+  if (!parts.length) return "";
+  const shown = parts.map(part => `${COMPOSITE_PART_NAMES[part.key]} ${Math.round(part.seconds)} sn`
+    + (part.rounds ? ` ×${part.rounds}` : "") + (part.items !== null ? ` (${part.items} dosya)` : ""));
+  return `Birleştirme adımının içi (motor ölçümü, tüm turların toplamı): ${shown.join(" · ")}.`;
+}
 
 /** R56 (Package B, report only): engine wall-clock seconds per stage. */
 export function describeStageTiming(value) {

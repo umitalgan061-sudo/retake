@@ -130,6 +130,7 @@ import {
   saveCachedProfile
 } from "./src/profile-storage.js";
 
+import { RERUN_STORAGE_KEY, rerunInputKey, readRuns, previousRuns, recordRun, serializeRuns, rerunPlan, rerunDialog } from "./src/rerun.js";
 import { RESUME_KEY, resumeRecord, parseResume, photoMatches, resumeJobState, resumableResult, resumeNotice } from "./src/job-resume.js";
 import { JOB_POLL_INTERVAL_MS, readJobWithRetry, readJobStatus, readJobResult, earlyFinishState, cancelState, PENDING_JOB_KEY, pendingJobRecord, parsePendingJob, orphanJobState } from "./src/job-delivery.js";
 
@@ -590,6 +591,8 @@ async function checkFaceFusionStatus() {
         benchmarkRedraw: health.benchmark_redraw === true,
         benchmarkRedrawCases: Array.isArray(health.benchmark_redraw_cases) ? health.benchmark_redraw_cases.filter(v => benchmarkCase(v)) : [],
         ultraDepths: health.ultra_depths && typeof health.ultra_depths === "object" ? health.ultra_depths : null,
+        // R154: a re-run of the same photo and settings gets new realism seeds.
+        rerunSeeds: health.rerun_seeds === true,
         finalFaceEditProof: health.final_face_edit_proof === true,
         personalModel: Boolean(health.personal_model),
         message: describeQualityCompatibility(health.quality_revision) || (health.final_face_edit_proof !== true
@@ -3752,6 +3755,42 @@ function restoreEditMethod() {
   }
 }
 
+// ---- R154: re-running the same photo and settings ----------------------
+function loadRuns() {
+  try { return readRuns(window.localStorage.getItem(RERUN_STORAGE_KEY)); } catch { return []; }
+}
+
+function rememberRun(key, revision) {
+  try { window.localStorage.setItem(RERUN_STORAGE_KEY, serializeRuns(recordRun(loadRuns(), key, revision, Date.now()))); } catch { /* private mode */ }
+}
+
+// Returns null when the person chose not to run, otherwise { attempt, key }.
+// Only hashes leave this function; the photo never does.
+async function prepareRerun() {
+  const target = state.target;
+  const faceIndex = state.selectedFaceIndex;
+  const none = { attempt: 0, key: null };
+  if (!target?.file?.arrayBuffer || !Number.isInteger(faceIndex) || !state.referenceSetKey || !globalThis.crypto?.subtle) return none;
+  let key = null;
+  try {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", await target.file.arrayBuffer());
+    const fileHash = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+    key = await rerunInputKey(fileHash, { referenceKey: state.referenceSetKey, faceIndex, depth: selectedQualityDepth(),
+      method: selectedEditMethod(), judge: isNvidiaJudgeEnabled(), full: isRealFaceEnabled() });
+  } catch {
+    key = null;
+  }
+  if (!key || state.target !== target || state.selectedFaceIndex !== faceIndex) return none;
+  const plan = rerunPlan(previousRuns(loadRuns(), key), { revision: state.faceFusionStatus.qualityRevision || "",
+    supported: state.faceFusionStatus.rerunSeeds === true });
+  if (plan.ask) {
+    const minutes = depthMinutes(selectedQualityDepth(), state.faceFusionStatus?.ultraDepths)?.[1];
+    const approved = await showAppDialog(rerunDialog(plan, minutes));
+    if (!approved || state.isSwapping || state.target !== target || state.selectedFaceIndex !== faceIndex) return null;
+  }
+  return { attempt: plan.attempt, key };
+}
+
 async function runPrimaryEdit(options = {}) {
   const automatic = options?.automatic === true;
   if (state.isSwapping) return;
@@ -3762,6 +3801,9 @@ async function runPrimaryEdit(options = {}) {
     showToast(describeEditRoute(route));
     return;
   }
+  // R154: the same inputs already ran? Ask first; a re-run gets a new search.
+  const rerun = await prepareRerun();
+  if (!rerun) return;
   if (route.route === "redraw") {
     // R70: uncertain analysis is not a frontal face. Until a local GPU A/B
     // validates the new route, ask before using the existing redraw path.
@@ -3779,7 +3821,7 @@ async function runPrimaryEdit(options = {}) {
     // padel runs only one of four candidates kept the head size (2,19 · 1,11 ·
     // 2,37 · 2,66): two more seeds give two more chances (~+1 min).
     const candidates = Math.min(AUTO_REDRAW_CANDIDATES, Number(info?.max_candidates) || AUTO_REDRAW_CANDIDATES);
-    return runGenerativeEdit({ automatic, provider: "local", polish: true, fallbackToSwap: !hasAccessoryPreference(accessories), route, candidates, accessories });
+    return runGenerativeEdit({ automatic, provider: "local", polish: true, fallbackToSwap: !hasAccessoryPreference(accessories), route, candidates, accessories, rerun });
   }
   const note = describeEditRoute(route);
   if (note) showToast(note);
@@ -3792,7 +3834,7 @@ async function runPrimaryEdit(options = {}) {
   const external = elements.openaiPortraitToggle.checked || isNvidiaJudgeEnabled();
   const earlyRecovery = allowEarlyRecovery({enabled, method, local:Boolean(info?.providers?.local),
     remote:state.engine.remote===true, external, ask:askBeforeRun(), accessories});
-  const outcome = await runFaceFusionEdit({ automatic, route: `${method}:swap:${route.reason}`, earlyRecovery });
+  const outcome = await runFaceFusionEdit({ automatic, route: `${method}:swap:${route.reason}`, earlyRecovery, rerun });
   if (!outcome || state.isSwapping || target !== state.target || faceIndex !== state.selectedFaceIndex ||
       bank !== state.referenceLoadToken || engine !== state.engine || method !== selectedEditMethod()) return outcome;
   const current = state.faceFusionStatus.generative;
@@ -4130,7 +4172,8 @@ async function runGenerativeEdit(options = {}) {
     const scales = (rejectedScales || []).map((scale) => Number.isFinite(scale) ? scale.toFixed(2) : "na").join(",");
     await runFaceFusionEdit({
       automatic: options.automatic === true,
-      route: headSizeRejected ? `redraw-rejected:head-size:${scales}` : "redraw-failed"
+      route: headSizeRejected ? `redraw-rejected:head-size:${scales}` : "redraw-failed",
+      rerun: options.rerun
     });
   }
 }
@@ -4513,6 +4556,11 @@ async function runFaceFusionEdit(options = {}) {
     if (options?.chain === "redraw-polish" && !direct && !benchmark) metadata.redrawPolish = true;
     // Only an engine that understands depths gets one (older ones reject nothing, but say nothing either).
     if (supportsQualityDepth()) metadata.qualityDepth = qualityDepth;
+    // R154: a confirmed re-run of the same inputs (count of earlier delivered runs).
+    if (Number.isInteger(options?.rerun?.attempt) && options.rerun.attempt > 0 && !direct && !benchmark &&
+        options?.chain !== "redraw-polish" && state.faceFusionStatus.rerunSeeds === true) {
+      metadata.rerunAttempt = Math.min(999, options.rerun.attempt);
+    }
     if (targetLandmarks) metadata.targetLandmarks = targetLandmarks;
     // R105: one capture per pick; the self-test benchmark and portrait jobs are never captured.
     const benchmarkSelect = document.getElementById("benchmarkCaseSelect");
@@ -4638,6 +4686,10 @@ async function runFaceFusionEdit(options = {}) {
     const qualityComparison = createQualityBaseline(await withComparisonOutput(compareContext, delivered.blob),scores.diagnostics);
     addResult(delivered.blob, resultLabel + (options.redrawDiagnostics?.["browser-redraw-accessories"] ? " · aksesuar kontrolü bekliyor" : ""), {...scores,qualityComparison,faceEdit:delivered.faceEdit,nativeFinish:delivered.nativeFinish,portraitGeometry:delivered.portraitGeometry,sourcePortraitQuality:delivered.sourcePortraitQuality});
     if (!direct) elements.disabledNote.textContent = "Ultra Mod her işlemde yeni adayları karşılaştırır; yalnızca en iyi doğrulanmış fotoğraf gösterilir.";
+    // R154: one more delivered run of these inputs on this engine version.
+    if (options?.rerun?.key && !direct && !benchmark) {
+      rememberRun(options.rerun.key, validQualityRevision(response.headers.get("X-Retake-Quality-Revision")) || state.faceFusionStatus.qualityRevision || "");
+    }
     const scoreText = [
       describeSimilarity(scores.similarity, scores.before, scores.referenceMedian),
       describeNaturalness(scores.naturalness)

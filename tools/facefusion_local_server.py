@@ -72,7 +72,7 @@ try:
         identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, low_identity_plateau_header, experimental_low_identity_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
-        REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
+        REALISM_SEED_STRIDE, MAX_RERUN_ATTEMPT, realism_finalist_seed, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
         input_identity_status, input_matched_mode, input_matched_search_stop, input_matched_realism_converged,
         level_reached_search_stop, level_reached_realism_converged,
         input_matched_identity_met
@@ -129,7 +129,7 @@ except ImportError:
         identity_aspiration, identity_gain, needs_extra_finalist, extra_search_reason, visual_refinement_base, choose_extra_variations, defer_flux_retry, plan_extra_spec, judge_quality_guard, verified_candidate_score, adaptive_search_stop, low_identity_plateau_header, experimental_low_identity_stop, max_realism_converged, naturalness_from_headers, finishing_visual_guard,
         ULTRA_EXTRA_START_BUDGET_SECONDS, ULTRA_DEPTHS, ULTRA_DEFAULT_DEPTH, ultra_depth, depth_summary,
         RefinePlanner, with_refinement, normalize_refinement, finalist_specs, ExtraSearchBudget, REALISM_SEED_BASE,
-        REALISM_SEED_STRIDE, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
+        REALISM_SEED_STRIDE, MAX_RERUN_ATTEMPT, realism_finalist_seed, format_ultra_timing, reference_appearance_from_headers, fine_quality_from_headers,
         input_identity_status, input_matched_mode, input_matched_search_stop, input_matched_realism_converged,
         level_reached_search_stop, level_reached_realism_converged,
         input_matched_identity_met
@@ -213,7 +213,7 @@ HYBRID_PROFILE_VERSION = "retake_hybrid_25_reference_ultra_v22"
 # r10: on top of main's r9 — HyperSwap 1b identity model (alternating with
 # AlphaFace), naturalness guard on regional transfers, detail-fused
 # reinforcement; resets the learned variant order of the AlphaFace era.
-QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r136"
+QUALITY_PIPELINE_REVISION = "portrait-quality-20261216-r137"
 # R38: Ultra learning (variant order) is keyed to this epoch, not to every
 # quality revision. Bump it only when the meaning of a variant or of the
 # scheduling proxy (identity, detail, naturalness, rim fraction, appearance)
@@ -551,7 +551,15 @@ def _validate_metadata(metadata: Any, reference_count: int) -> dict[str, Any]:
         raise ValueError("Adaptif bitirme seçeneği true/false olmalı.")
     adaptive_profile = adaptive_profile and quality_depth in ("deep", "max") and not (
         self_test or direct or redraw_polish or nvidia_judge or openai_portrait)
+    # R154: the browser counts earlier runs of the same photo and settings; a
+    # re-run gets new realism seeds instead of repeating the same result.
+    rerun_attempt = metadata.get("rerunAttempt", 0)
+    if type(rerun_attempt) is not int or not 0 <= rerun_attempt <= MAX_RERUN_ATTEMPT:
+        raise ValueError("Yeniden çalıştırma sayısı 0 ile 999 arasında bir tam sayı olmalı.")
+    if self_test or direct or redraw_polish:
+        rerun_attempt = 0
     return {
+        "rerunAttempt": rerun_attempt,
         'qualityDepth': quality_depth,
         'adaptiveRecovery': adaptive_recovery,
         "adaptiveProfile": adaptive_profile,
@@ -1924,6 +1932,17 @@ def blend_lower_face(
     if not cv2.imwrite(str(output_path), rgba):
         raise RuntimeError("Hibrit yüz sonucu ve semantik alfa maskesi diske yazılamadı.")
     return used_real_face
+
+
+def rerun_header(parsed: Any) -> dict[str, str]:
+    """R154 (report): ``v1;attempt=2;realism_seed_base=20007`` on a re-run, nothing on a first run."""
+    try:
+        attempt = parsed[6].get("rerunAttempt", 0) if isinstance(parsed, tuple) and len(parsed) == 7 else 0
+    except (AttributeError, TypeError):
+        return {}
+    if type(attempt) is not int or not 0 < attempt <= MAX_RERUN_ATTEMPT:
+        return {}
+    return {"X-Retake-Rerun": f"v1;attempt={attempt};realism_seed_base={realism_finalist_seed(0, attempt)}"}
 
 
 def restoration_identity_header(audit) -> str:
@@ -4560,7 +4579,8 @@ def run_ultra_search(
             if has_nim:
                 editor_attempted.add(spec)
             # Another finalist also gets other diffusion seeds.
-            seed = None if position == 0 else REALISM_SEED_BASE + REALISM_SEED_STRIDE * position
+            # R154: a re-run of the same photo and settings moves all of them to new seeds.
+            seed = realism_finalist_seed(position, metadata.get("rerunAttempt", 0))
             step_started = clock()
             try:
                 if on_finalist is not None:
@@ -5456,6 +5476,7 @@ def run_job(job: dict[str, Any], server: Any, parsed: tuple) -> None:
             composite_timing = f"v1;status=error:{type(error).__name__}"[:80]
         job["headers"] = {**headers, **photo_headers, **job_telemetry_headers(clock, sampler, server, budget),
                           "X-Retake-Composite-Timing": composite_timing,
+                          **rerun_header(parsed),
                           "X-Retake-Finished-At": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         job["step"] = job["total"]
         job["minimum_remaining_seconds"] = 0.0
@@ -5637,7 +5658,7 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "X-Retake-Generative-Aspect, X-Retake-Generative-Instruction, X-Retake-Generative-Cost, X-Retake-Generative-Rank, "
             "X-Retake-Generative-Region, X-Retake-Generative-Attempt, "
             "X-Retake-Redraw-Engine-Scales, X-Retake-Redraw-Engine-Gate, X-Retake-Redraw-Output-Aspect, "
-            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Memory-Budget, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Expression-Lock, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing, X-Retake-Composite-Timing"
+            "X-Retake-Stage-Timing, X-Retake-Resources, X-Retake-Stage-Resources, X-Retake-Memory-Budget, X-Retake-Redraw-Rescale-Shadow, X-Retake-Redraw-Multi-Metric, X-Retake-Redraw-Tone, X-Retake-Redraw-Tone-Repair, X-Retake-Redraw-Protected-Faces, X-Retake-Redraw-Transitions, X-Retake-Redraw-Pose, X-Retake-Redraw-Gaze, X-Retake-Redraw-Light, X-Retake-Redraw-Proportions, X-Retake-Redraw-Box, X-Retake-Redraw-Outside, X-Retake-Redraw-Eyewear-Shadow, X-Retake-Redraw-Expression-Lock, X-Retake-Redraw-Eyewear-Repair, X-Retake-Redraw-Semantic, X-Retake-Redraw-Worker-Timing, X-Retake-Composite-Timing, X-Retake-Rerun"
         )
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Cache-Control", "no-store")
@@ -5819,6 +5840,8 @@ class RetakeFaceFusionHandler(BaseHTTPRequestHandler):
             "last_job_cleanup": getattr(self.server, 'last_job_cleanup', None),
             "job_result_ttl_seconds": JOB_RESULT_TTL_SECONDS,
             "local_result_recovery": getattr(self.server, "result_store", None) is not None,
+            # R154: a re-run of the same photo and settings gets new realism seeds.
+            "rerun_seeds": True,
             "local_result_ttl_seconds": DISK_RESULT_TTL_SECONDS if getattr(self.server, "result_store", None) is not None else 0,
             "paired": bool(self.server.pairing_token),  # type: ignore[attr-defined]
             "providers": providers,

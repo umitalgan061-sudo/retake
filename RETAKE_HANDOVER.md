@@ -218,3 +218,6 @@ Ultra yüz düzenleme sonucu sayfa yenilemesinden sonra aynı fotoğraf seçilin
 
 ### R147 / R153
 21 Ara: ilk gerçek GPU işi (PC motoru r135 doğrulandı, En yüksek 44 dk; birleştirme 674 sn, GPU boşta). R153 birleştirme adımının iç parçalarını ölçer (motor r136, web v142, yalnız rapor). Kullanıcıya beş aynı sonuç dosyasının ayrı işler olup olmadığı soruldu.
+
+### R154
+Aynı girdiler tekrar çalıştırılınca önce sorulur; motor gerçekçilik finalistlerine yeni tohum verir (`src/rerun.js`, `ultra_mode.realism_finalist_seed`). Motor r137, web v143.

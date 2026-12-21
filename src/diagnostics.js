@@ -3,6 +3,7 @@
 // image, a file name, a folder path, a token or a pairing code.
 import { describeSeamAndTone, describeInputIdentity, describeGenerative, relativeIdentity } from "./quality.js";
 import { describeHeadScale } from "./generative.js";
+import { describeRerun } from "./rerun.js";
 
 const HEALTH_KEYS = Object.freeze([
   "engine", "version", "model", "ultra_rounds", "ultra_min_seconds", "quality_depths",
@@ -15,10 +16,10 @@ const HEALTH_KEYS = Object.freeze([
 ]);
 const SECRET_NAME = /token|secret|key|pairing|auth|cookie|password/i;
 const MAX_VALUE = 300;
-export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r136";
+export const EXPECTED_QUALITY_REVISION = "portrait-quality-20261216-r137";
 export const WEB_QUALITY_REVISION = EXPECTED_QUALITY_REVISION;
 // R82: the browser shell and engine model revision are independent.
-export const WEB_SHELL_VERSION = "retake-shell-v142";
+export const WEB_SHELL_VERSION = "retake-shell-v143";
 
 export function resultShellEvidence(headers = {}) {
   return { ...headers, "browser-result-shell": WEB_SHELL_VERSION };
@@ -581,6 +582,8 @@ export function buildDiagnosticReport({ headers = {}, health = null, depth = "",
   if (stageTiming) lines.push(stageTiming);
   const compositeTiming = describeCompositeTiming(headers["x-retake-composite-timing"]);
   if (compositeTiming) lines.push(compositeTiming);
+  const rerun = describeRerun(headers["x-retake-rerun"]);
+  if (rerun) lines.push(rerun);
   const resources = describeResources(headers["x-retake-resources"]);
   if (resources) lines.push(resources);
   const stageResources = describeStageResources(headers["x-retake-stage-resources"]);

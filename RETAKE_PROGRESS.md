@@ -1379,3 +1379,11 @@ R94 aday: mevcut yerel 25 referansın poz descriptor ve kalite ağırlıklarınd
 - Neden: R147 işinde birleştirme 674 sn sürdü ve GPU boştaydı; aşama süresi hangi parçanın uzun sürdüğünü göstermiyordu.
 - Yapılan: `tools/job_telemetry.py` `PartTimer`; `process_swap` birleştirme adımını dört parçaya ayırarak ölçer: ton ve referans karışımları (üretilen dosya sayısıyla), karışım seçimi (kimlik ölçümü), baş ve çene uyarlaması, yedek kimlik adayları. Tüm turların toplamı `X-Retake-Composite-Timing` başlığında, tanı raporunda "Birleştirme adımının içi" satırında. Yalnız rapor; hiçbir karar değişmedi. Motor r136, web v142.
 - Kanıt: `tests/test_r153_composite_timing.py`, `tests/r153-composite-timing.test.js`. Gerçek değerler kullanıcının bir sonraki işinden gelecek.
+
+## R154 — aynı fotoğrafı tekrar çalıştırma (21 Aralık 2026)
+
+- Sorun: kullanıcı aynı fotoğrafı aynı ayarlarla beş kez çalıştırdı (onayladı: ayrı işler); beş sonuç bayt bayt aynıydı. Her model adımı belirlenimci olduğu için aynı girdi aynı 44 dakikalık işi tekrarlıyordu.
+- Yapılan (web): `src/rerun.js`. Ana düğmede iş başlamadan fotoğrafın SHA-256'sı, referans seti, seçilen yüz, derinlik, yöntem ve jüri/tam yüz anahtarından bir iş anahtarı çıkar; teslim edilen her iş bu tarayıcıda sayılır (yalnız özet ve sayı, en çok 20 kayıt). Aynı girdiler aynı motor sürümünde daha önce çalıştıysa önce sorulur ("Farklı aramayla başlat" / "Vazgeç"); sayı motora `rerunAttempt` olarak gider.
+- Yapılan (motor): `rerunAttempt` 0–999 doğrulanır, öz-test, doğrudan portre ve yeniden çizim pekiştirmesinde 0'dır. Gerçekçilik finalistleri yeni difüzyon tohumlarıyla çalışır (`realism_finalist_seed`); ilk çalıştırmada tohumlar birebir eskisi gibi. Plan ve kalite kapıları değişmez. Rapor `X-Retake-Rerun`; test kataloğu kaydı bu alanı saklamaz. Motor r137, web v143.
+- Sınır: yüz değiştirme turları belirlenimci kalır; sonuç ancak seçilen aday gerçekçilik adımından geliyorsa değişir. Daha iyi olacağı garanti değil ve gerçek GPU'da denenmedi.
+- Kanıt: `tests/r154-rerun.test.js`, `tests/test_r154_rerun_seeds.py`.

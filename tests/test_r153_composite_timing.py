@@ -55,7 +55,7 @@ class WiringTest(unittest.TestCase):
         self.assertIn("composite_parts = PartTimer()  # R153", source)
         self.assertIn('"composite_parts": composite_parts', source)
         self.assertIn('"X-Retake-Composite-Timing": composite_timing', source)
-        self.assertIn("X-Retake-Redraw-Worker-Timing, X-Retake-Composite-Timing\"", source)
+        self.assertIn("X-Retake-Redraw-Worker-Timing, X-Retake-Composite-Timing", source)
 
     def test_timing_never_decides(self):
         source = (ROOT / "tools" / "facefusion_local_server.py").read_text(encoding="utf-8")

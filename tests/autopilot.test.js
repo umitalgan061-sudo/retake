@@ -33,6 +33,7 @@ test("upload does not preselect face 1; clicking a detected face selects the int
   assert.match(app, /elements\.targetCanvas\.addEventListener\("click"/);
   assert.match(app, /if \(candidates\[0\]\) selectTargetFace\(candidates\[0\]\.index\)/);
   assert.match(selection, /state\.selectedFaceIndex = index;/);
+  assert.match(selection, /state\.autoRunTargetToken = null;/);
   assert.match(selection, /updateSwapAvailability\(\);/);
 });
 

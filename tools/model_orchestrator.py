@@ -71,14 +71,82 @@ def paths(health: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+
+# Inspired by Open Generative AI's workflow/studio separation, but mapped only
+# to Retake stages that already exist in this repository. This catalog reports
+# capabilities; it does not start jobs, install models, or route user photos.
+def workflows(health: dict[str, Any], path_rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    h = health if isinstance(health, dict) else {}
+    rows = path_rows if path_rows is not None else paths(h)
+    by_id = {row["id"]: row for row in rows}
+    def available(key: str) -> bool:
+        return by_id.get(key, {}).get("available") is True
+
+    return [
+        {
+            "id": "identity_swap",
+            "available": available("swap"),
+            "mode": "existing_local_pipeline",
+            "external": False, "paid": False, "consent_required": False,
+            "calibrated": False,
+            "stages": ["FaceFusion kimlik aktarımı", "ArcFace kimlik kapısı", "maske ve kompozisyon kalite kontrolü"],
+        },
+        {
+            "id": "local_head_redraw",
+            "available": available("redraw"),
+            "mode": "existing_local_pipeline",
+            "external": False, "paid": False, "consent_required": False,
+            "calibrated": False,
+            "stages": ["poz ve referans eşleme", "yerel FLUX kafa yeniden çizimi", "kimlik pekiştirme", "aday kalite kapıları"],
+        },
+        {
+            "id": "local_nim_refinement",
+            "available": available("nim_editor"),
+            "mode": "optional_local_pipeline",
+            "external": False, "paid": False, "consent_required": False,
+            "calibrated": False,
+            "stages": ["yerel NIM düzenleme", "orijinal alfa maskesini koruma", "kimlik ve piksel kalite kapıları"],
+        },
+        {
+            "id": "external_visual_review",
+            "available": available("external_judge"),
+            "mode": "explicitly_approved_external_review",
+            "external": True, "paid": False, "consent_required": True,
+            "calibrated": False,
+            "stages": ["işe özel kullanıcı onayı", "izin verilen finalistlerin görsel değerlendirmesi", "yerel nihai kalite kapısı"],
+        },
+        {
+            "id": "video_generation",
+            "available": False,
+            "mode": "not_integrated",
+            "external": False, "paid": False, "consent_required": False,
+            "calibrated": False,
+            "reason_code": "no_video_generation_runtime",
+            "stages": [],
+        },
+        {
+            "id": "lip_sync",
+            "available": False,
+            "mode": "not_integrated",
+            "external": False, "paid": False, "consent_required": False,
+            "calibrated": False,
+            "reason_code": "no_lip_sync_runtime",
+            "stages": [],
+        },
+    ]
+
 def summary(health: dict[str, Any]) -> dict[str, Any]:
     """`orchestration` block for /health."""
     rows = paths(health)
+    workflow_rows = workflows(health, rows)
     return {
         "paths": rows,
+        "workflows": workflow_rows,
         "available": [row["id"] for row in rows if row["available"]],
+        "available_workflows": [row["id"] for row in workflow_rows if row["available"]],
         # Guarantees the map checks, so a regression is visible in the report.
         "paid_automatic": any(row["paid"] and row["default"] for row in rows),
         "external_default": any(row["external"] and row["default"] for row in rows),
+        "workflow_external_automatic": any(row["external"] and row["available"] and not row["consent_required"] for row in workflow_rows),
         "calibration": "none",
     }

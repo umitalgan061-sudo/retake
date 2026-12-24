@@ -21,3 +21,23 @@ test("R130 warns when a paid path looks automatic and appears in the report", ()
   const report = buildDiagnosticReport({ health: { orchestration: block } });
   assert.match(report, /Bu bilgisayardaki düzenleme yolları/);
 });
+
+
+test("R130 reports only known media workflows and explicitly marks unsupported video paths", () => {
+  const value = {
+    paths: block.paths,
+    workflows: [
+      { id: "identity_swap", available: true },
+      { id: "local_head_redraw", available: true },
+      { id: "external_visual_review", available: true },
+      { id: "video_generation", available: false },
+      { id: "lip_sync", available: false },
+      { id: "evil<script>", available: true }
+    ],
+    paid_automatic: false, external_default: false, workflow_external_automatic: false
+  };
+  const text = describeOrchestration(value);
+  assert.match(text, /İş akışları: yerel kimlik aktarımı, yerel kafa yeniden çizimi, NVIDIA görsel jüri \(işe özel onay\), video üretimi bağlı değil \(yapılandırılmadı\), lip-sync bağlı değil \(yapılandırılmadı\)/);
+  assert.doesNotMatch(text, /evil|script/);
+  assert.match(describeOrchestration({ ...value, workflow_external_automatic: true }), /UYARI/);
+});

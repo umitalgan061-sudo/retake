@@ -1933,14 +1933,28 @@ export function hairRedrawAdvice(value, route) {
 // never taken from the payload, so the report cannot carry other text.
 const ORCHESTRATION_LABELS = { swap: "yüz değiştirme", redraw: "yerel baştan çizim", realism: "gerçekçilik işçisi",
   personal_lora: "kişisel LoRA", nim_editor: "yerel NIM", external_judge: "harici değerlendirme", paid_redraw: "ücretli API" };
+const WORKFLOW_LABELS = Object.freeze({
+  identity_swap: "yerel kimlik aktarımı",
+  local_head_redraw: "yerel kafa yeniden çizimi",
+  local_nim_refinement: "yerel NIM ayrıntı düzenleme",
+  external_visual_review: "NVIDIA görsel jüri (işe özel onay)",
+  video_generation: "video üretimi bağlı değil",
+  lip_sync: "lip-sync bağlı değil"
+});
 export function describeOrchestration(value) {
   const rows = Array.isArray(value?.paths) ? value.paths : null;
   if (!rows) return "";
   const available = rows.filter((row) => row?.available === true && Object.hasOwn(ORCHESTRATION_LABELS, row.id));
-  if (!available.length) return "";
   const names = available.map((row) => ORCHESTRATION_LABELS[row.id] + (row.paid ? " (yalnız açık seçimle)" : row.external ? " (yalnız onayla)" : ""));
-  const warn = value.paid_automatic === true || value.external_default === true ? " UYARI: ücretli veya dışarı gönderen bir yol varsayılan görünüyor." : "";
-  return "Bu bilgisayardaki düzenleme yolları: " + names.join(", ") + ". Hiçbiri GPU ile kalibre edilmedi." + warn;
+  const workflowRows = Array.isArray(value?.workflows) ? value.workflows : [];
+  const workflowNames = workflowRows.filter((row) => row && Object.hasOwn(WORKFLOW_LABELS, row.id))
+    .map((row) => row.available === true ? WORKFLOW_LABELS[row.id] : WORKFLOW_LABELS[row.id] + " (yapılandırılmadı)");
+  if (!available.length && !workflowNames.length) return "";
+  const pathText = available.length ? "Bu bilgisayardaki düzenleme yolları: " + names.join(", ") + ". Hiçbiri GPU ile kalibre edilmedi." : "";
+  const workflowText = workflowNames.length ? " İş akışları: " + workflowNames.join(", ") + "." : "";
+  const warn = value.paid_automatic === true || value.external_default === true || value.workflow_external_automatic === true
+    ? " UYARI: ücretli veya dışarı gönderen bir yol varsayılan görünüyor." : "";
+  return pathText + workflowText + warn;
 }
 
 // R128: identity change of each accepted restoration from the photo's own

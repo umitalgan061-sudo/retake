@@ -7,7 +7,7 @@ import pathlib
 import unittest
 
 from tools import retake_full_validation as validation
-from tools.model_orchestrator import PATHS, paths, summary
+from tools.model_orchestrator import PATHS, paths, summary, workflows
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SERVER = (ROOT / "tools" / "facefusion_local_server.py").read_text(encoding="utf-8")
@@ -49,6 +49,28 @@ class MapTest(unittest.TestCase):
         self.assertFalse(row(empty, "swap")["available"])
         self.assertFalse(row(empty, "redraw")["available"])
         self.assertFalse(row(empty, "paid_redraw")["available"])
+
+    def test_workflow_catalog_uses_only_real_local_paths_and_marks_missing_media_engines(self):
+        rows = workflows(FULL)
+        by_id = {item["id"]: item for item in rows}
+        self.assertTrue(by_id["identity_swap"]["available"])
+        self.assertTrue(by_id["local_head_redraw"]["available"])
+        self.assertFalse(by_id["local_nim_refinement"]["available"])  # managed FLUX is not a separate NIM editor
+        self.assertTrue(by_id["external_visual_review"]["available"])
+        self.assertTrue(by_id["external_visual_review"]["consent_required"])
+        self.assertFalse(by_id["external_visual_review"]["default"] if "default" in by_id["external_visual_review"] else False)
+        self.assertFalse(by_id["video_generation"]["available"])
+        self.assertEqual(by_id["video_generation"]["reason_code"], "no_video_generation_runtime")
+        self.assertFalse(by_id["lip_sync"]["available"])
+        self.assertTrue(all(item["calibrated"] is False for item in rows))
+        self.assertEqual(summary(FULL)["available_workflows"], ["identity_swap", "local_head_redraw", "external_visual_review"])
+        self.assertFalse(summary(FULL)["workflow_external_automatic"])
+
+    def test_workflows_disappear_when_engine_capabilities_are_missing(self):
+        rows = {item["id"]: item for item in workflows({"error": "FaceFusion yok"})}
+        self.assertFalse(rows["identity_swap"]["available"])
+        self.assertFalse(rows["local_head_redraw"]["available"])
+        self.assertFalse(rows["external_visual_review"]["available"])
 
     def test_health_carries_the_block_and_survives_errors(self):
         self.assertIn('payload["orchestration"] = orchestration_summary(payload)', SERVER)

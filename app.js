@@ -510,7 +510,9 @@ function updateSwapAvailability() {
   const tag = elements.swapButton.querySelector(".button-state");
   if (tag) tag.textContent = state.isSwapping ? "İşleniyor" :
     (enabled ? "HAZIR" : !state.faceFusionStatus.configured ? "MOTOR BEKLENİYOR" :
-      referenceCount !== MAX_REFERENCE_FACES ? "PROFİL GEREKLİ" : "FOTOĞRAF EKLE");
+      referenceCount !== MAX_REFERENCE_FACES ? "PROFİL GEREKLİ" :
+      state.target && !state.target.faces.length ? "YÜZ BULUNAMADI" :
+      state.target && !hasTarget ? "YÜZ SEÇ" : "FOTOĞRAF EKLE");
   if (!state.isSwapping) {
     elements.disabledNote.textContent = state.referencesLoading
       ? "Yüz referansları hazırlanıyor…"
@@ -1913,7 +1915,9 @@ async function setTargetPhoto(file) {
     state.target = { file, image: loaded.image, url: loaded.url, faces, transparent };
     state.nextVariation = 0;
     state.targetLoading = false;
-    state.selectedFaceIndex = faces.length > 0 ? 0 : null;
+    // Never assume the first detected face is the user's intended target.
+    // A deliberate click on the face (or its chip) is required to start a job.
+    state.selectedFaceIndex = null;
     elements.targetEmpty.hidden = true;
     elements.targetPreview.hidden = false;
     elements.clearTarget.hidden = false;
@@ -1923,9 +1927,12 @@ async function setTargetPhoto(file) {
     renderFaceChips();
     updateSwapAvailability();
     // The background warning must not be overwritten by the detection toast.
+    const selectionMessage = faces.length
+      ? `${faces.length} yüz algılandı. Düzenlemek istediğin yüzün üzerine tıkla; motor yalnızca seçtiğin yüzü işleyecek.`
+      : detectionMessage;
     showToast(transparent
-      ? detectionMessage + " Bu fotoğrafın arka planı silinmiş (saydam): Retake yalnız yüzü değiştirir, arka planı geri getiremez. Arka planın görünmesi için orijinal fotoğrafı seç."
-      : detectionMessage);
+      ? selectionMessage + " Bu fotoğrafın arka planı silinmiş (saydam): Retake yalnız yüzü değiştirir, arka planı geri getiremez. Arka planın görünmesi için orijinal fotoğrafı seç."
+      : selectionMessage);
     // R152: a result left by a refresh comes back only onto this same photo.
     checkResumeJob();
   } catch (error) {
@@ -4188,10 +4195,15 @@ async function polishRegenerated(blob, redrawDiagnostics = null) {
     await setTargetPhoto(new File([blob], "retake-yeniden-cizim-" + Date.now() + ".png", { type: "image/png" }));
     // This target belongs to the chain: never auto-run it separately.
     state.autoRunTargetToken = state.targetLoadToken;
-    if (!state.target || !Number.isInteger(state.selectedFaceIndex)) {
-      showToast("Yeniden çizilen fotoğrafta yüz bulunamadı; kimlik pekiştirme atlandı.");
+    if (!state.target || state.target.faces.length !== 1) {
+      showToast("Yeniden çizilen fotoğrafta tek bir yüz doğrulanamadı; kimlik pekiştirme atlandı.");
       return;
     }
+    // This is an internal continuation of the already-selected face, not a
+    // fresh user upload. Select its sole detected face without starting a
+    // second automatic job.
+    selectTargetFace(0);
+    state.autoRunTargetToken = state.targetLoadToken;
     showToast("Yeniden çizilen fotoğraf hedef oldu · Retake yüz kimliğini Standart derinlikte pekiştiriyor.");
     // The redraw already brought the head; a Standard pass fixes the identity
     // (R40 keeps small edits when the redraw already matches the person).
@@ -4834,6 +4846,10 @@ async function runSelfTestBenchmark() {
         await setTargetPhoto(file);
         if (!state.target || state.target.file !== file) throw new Error("Fotoğraf hedef olarak yüklenemedi.");
         if (state.target.faces.length !== 1) throw new Error(`${state.target.faces.length} yüz algılandı; öz-test için tek yüz gerekir.`);
+        selectTargetFace(0);
+        // Keep the internal benchmark from triggering the normal autopilot
+        // when its final availability refresh runs.
+        state.autoRunTargetToken = state.targetLoadToken;
         const result = await runFaceFusionEdit({ benchmark: true });
         if (!result) throw new Error("İşlem başlatılamadı.");
         return result;

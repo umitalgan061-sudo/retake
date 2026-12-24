@@ -37,7 +37,7 @@ test("R130 reports only known media workflows and explicitly marks unsupported v
     paid_automatic: false, external_default: false, workflow_external_automatic: false
   };
   const text = describeOrchestration(value);
-  assert.match(text, /İş akışları: yerel kimlik aktarımı, yerel kafa yeniden çizimi, NVIDIA görsel jüri \(işe özel onay\), video üretimi bağlı değil, lip-sync bağlı değil/);
+  assert.match(text, /İş akışları: yerel kimlik aktarımı, yerel kafa yeniden çizimi, NVIDIA görsel jüri \(işe özel onay\), video üretimi bağlı değil \(yapılandırılmadı\), lip-sync bağlı değil \(yapılandırılmadı\)/);
   assert.doesNotMatch(text, /evil|script/);
   assert.match(describeOrchestration({ ...value, workflow_external_automatic: true }), /UYARI/);
 });

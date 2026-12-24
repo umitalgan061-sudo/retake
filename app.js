@@ -1857,6 +1857,9 @@ function selectTargetFace(index) {
   if (state.isSwapping || state.targetLoading) return;
   if (!state.target || !Number.isInteger(index) || !state.target.faces[index]) return;
   state.selectedFaceIndex = index;
+  // Every deliberate face pick is a new user-authorized run, including a
+  // different face in the same photo after an earlier result was delivered.
+  state.autoRunTargetToken = null;
   state.nextVariation = 0;
   clearResult();
   drawTargetPreview();

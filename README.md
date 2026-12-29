@@ -1,5 +1,9 @@
 # Retake — Kişisel Fotoğraf Stüdyosu
 
+## Yerel video yüz değiştirme
+
+Windows + NVIDIA GPU üzerinde video yüz değiştirme için [yerel video iş akışına](docs/VIDEO_WORKFLOW.md) bakın. İlk deneme 5 saniyelik önizleme üretir; tam video için `-PreviewSeconds 0` kullanılır.
+
 Retake, galeriden seçilen bir hedef fotoğraftaki yüzü aynı kişiye ait referans fotoğraflarıyla değiştirmek için geliştirilen kişisel bir fotoğraf stüdyosudur. Kamera açmaz ve hedef fotoğrafın tamamını yeniden üretmez.
 
 ## Referans portresi

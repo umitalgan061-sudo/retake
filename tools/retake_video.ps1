@@ -28,7 +28,7 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
     throw "FFmpeg bulunamadı. Önce FFmpeg kur ve PowerShell'i yeniden aç."
 }
 
-$Args = @(
+$PythonArgs = @(
     $PythonScript,
     "--input", (Resolve-Path $InputPath).Path,
     "--repo", $RepoRoot,
@@ -38,10 +38,10 @@ $Args = @(
     "--model", $Model
 )
 if ($OutputPath.Trim()) {
-    $Args += @("--output", $OutputPath)
+    $PythonArgs += @("--output", $OutputPath)
 }
 if ($KeepTemp) {
-    $Args += "--keep-temp"
+    $PythonArgs += "--keep-temp"
 }
 
 Write-Host "Retake video yüz değiştirme başlıyor..." -ForegroundColor Cyan

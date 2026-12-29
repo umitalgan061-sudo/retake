@@ -113,7 +113,10 @@ def main() -> None:
             "--face-mask-types", "box", "occlusion", "region",
             "--execution-providers", "cuda",
             "--execution-device-ids", "0",
-            "--output-image-quality", "100",
+            "--output-video-encoder", "libx264",
+            "--output-video-preset", "fast",
+            "--output-video-quality", "90",
+            "--output-video-fps", "30",
             "--log-level", "info"
         ]
         run(command, cwd=facefusion)
